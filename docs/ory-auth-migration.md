@@ -581,8 +581,7 @@ There's no distributed transaction between Kratos and the app.
 | 3 | Prod infrastructure: secrets delivery, backups (app → kratos → hydra), Caddy route allowlists and rate limits (custom build), prod compose and Ansible for Ory (internal admin network, separate DB roles, no `--dev`, no Mailpit). | 7–11 |
 | 4 | CI contract job, Playwright, cutover runbook and comms. | 4–6 |
 | **Core total** | | **27–39** |
-| SSO-1 | Option (a): institutions registry and admin UI, discovery and picker, linking from settings, `sso_required` check, mock IdP in CI, onboarding runbook. | 5–8 |
-| SSO-2 | (b) Polis: +6–10 · (c) OEL: +3–6 plus licence · (d) Ory Network: +8–12 plus subscription. | — |
+| SSO-1 | OIDC providers in Kratos OSS: institutions registry and admin UI, discovery and picker, linking from settings, `sso_required` check, mock IdP in CI, onboarding runbook. | 5–8 |
 
 **Main risks**
 1. **VM replacement and data loss** when secrets are added (§8.3). Highest severity.
@@ -720,25 +719,15 @@ Dump the app DB, then `kratos`, then `hydra`, and restore them together.
   - Whether a new provider takes effect without a restart is **unverified**.
 - **Organizations don't work in OSS.** `organization_id` on a provider and automatic account linking by email (`account_linking_mode: automatic`) are "only effective in the Ory Network" [src]. Organizations need Ory Network or the OEL ([docs](https://www.ory.com/docs/kratos/organizations), [OEL](https://www.ory.com/docs/oel/getting-started)).
 - **Kratos OSS has no SAML.** Its `saml` package contains only API model types [src].
-- **Ory Polis** (formerly BoxyHQ SAML Jackson; Apache-2.0, v26.2.0; [repo](https://github.com/ory/polis), [docs](https://ory.com/docs/polis)) bridges SAML and OIDC IdPs into an OIDC flow.
-  - **Caveat:** for direct connections, the user ID is whatever the IdP provides, not scoped per connection. Scoped federation is enterprise-only.
-  - Using Polis as an upstream provider for Kratos OSS isn't documented by Ory. **Unverified; spike it.**
 
-### 9.2 Options
+### 9.2 Scope: OIDC only
 
-| | (a) Kratos OSS, OIDC providers | (b) Kratos OSS + Polis OSS | (c) Ory Enterprise License | (d) Ory Network + organizations |
-|---|---|---|---|---|
-| Protocols | OIDC/OAuth2 | SAML 2.0 + OIDC | OIDC + SAML organizations, SCIM | Growth: OIDC, ≤3 orgs. Enterprise: SAML, SCIM |
-| Licence | $0 | $0 | Custom quote | Growth $9,350/yr; Enterprise custom ([pricing](https://www.ory.com/pricing)) |
-| Onboarding an institution | IdP app registration, a provider entry and secret in `kratos.yml`, a redeploy, and an app `institutions` row. Multi-tenant `microsoft` (`microsoft_tenant: organizations`) and `google` providers can serve many tenants without per-institution Kratos changes [inferred]. | A Polis connection plus a Kratos provider entry per institution, keeping subjects scoped | Org, connection and domains by API or config | Console/API and onboarding-portal links |
-| VM footprint | None extra | Polis Node.js container (~200–400 MB [inferred]), a `polis` DB, keys, a public SAML endpoint | Licensed images | Kratos and Hydra leave the VM |
-| Patch exposure | OSS cadence | OSS cadence across 3 components, one an internet-facing SAML parser | SLA patches | Managed |
-| Effort | 5–8 | +6–10 | +3–6 plus licence lead time | +8–12 |
-
-**Recommendation:**
-- Ship (a).
-- Build the app-side institution registry and linking UX so the protocol behind them can change.
-- When the first SAML-only institution arrives, choose (b) for a few institutions, or get a (c) quote if there will be many or SCIM is needed (D15).
+SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
+- An institution whose identity provider speaks only SAML can't use SSO. Its staff sign in with email and password like everyone else.
+- Entra ID, Google Workspace, Okta and AD FS all offer OIDC [inferred]. Academic federations such as eduGAIN are SAML-based, so institutions that only federate that way are out.
+- Ruled out with SAML: Ory Polis as a SAML bridge, the Ory Enterprise License, and Ory Network organizations.
+- **Onboarding an institution:** register an app in its IdP, add a provider entry and secret to `kratos.yml`, redeploy, and add an app `institutions` row. Multi-tenant `microsoft` (`microsoft_tenant: organizations`) and `google` providers can serve many tenants without per-institution Kratos changes [inferred] (D20).
+- **Cost:** no licence and no extra containers. Effort 5–8 person-days (SSO-1).
 
 ### 9.3 Linking and provisioning
 
@@ -755,7 +744,7 @@ Dump the app DB, then `kratos`, then `hydra`, and restore them together.
 ### 9.4 Plan changes for SSO
 
 - **Identity schema:** unchanged.
-- **App DB:** a new `institutions` table (`id, name, slug, email_domains, kratos_provider_ids, sso_required`) and `accounts.institution_id`, in Alembic `0020`.
+- **App DB:** a new `institutions` table (`id, name, slug, email_domains, kratos_provider_ids, sso_required`) and `accounts.institution_id`, in Alembic `0021`.
 - **Discovery:**
   - `GET /auth/sso/discover?email=`;
   - `/login` shows "Continue with <institution>", which submits `method=oidc`, `provider=<id>` and `upstream_parameters.login_hint`;
@@ -781,7 +770,8 @@ Dump the app DB, then `kratos`, then `hydra`, and restore them together.
 - **D24:** placeholder addresses for staff with no mailbox use `haputele.local` (2026-11-25).
 - **D7, D8, D21:** every account requires an email, never verified, and it needn't be a working mailbox (2026-11-25). Self-service recovery works wherever the mailbox is real; admins can always set passwords.
 - **D13:** throttling recovery and login is required before cutover (§3.7). The exact mechanism is a Phase 0 spike.
-- **D1:** run free OSS Ory only, with no Continuous Security License or OEL (2026-12-07). The patch lag is accepted and reduced as §8.5 describes. The SAML path (D15) is decided separately.
+- **D1:** run free OSS Ory only, with no Continuous Security License or OEL (2026-12-07). The patch lag is accepted and reduced as §8.5 describes.
+- **D15:** SAML is not supported; institutional SSO is OIDC only (2026-12-07, §9.2).
 
 **Open** (the recommended default applies unless changed)
 
@@ -794,7 +784,6 @@ Dump the app DB, then `kratos`, then `hydra`, and restore them together.
 | D10 | Custom UI on `@ory/client-fetch` or Ory Elements | Custom |
 | D11 | MFA | Later |
 | D14 | First-run setup keeps minting the app cookie directly | Yes |
-| D15 | SAML path: Polis, OEL or Network | When the first SAML institution arrives |
 | D16 | Per-institution SSO-only accounts, or keep a password as break-glass | Keep a password |
 | D17 | User links SSO in settings, or an admin pre-sets the subject | User links |
 | D18 | Hydra consent and logout go straight to backend endpoints, or through frontend pages | Backend endpoints |
