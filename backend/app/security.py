@@ -54,15 +54,36 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-def create_token(subject: str, role: str) -> tuple[str, datetime]:
+# Every token this app signs with JWT_SECRET names its purpose in `typ`, and
+# each decoder demands its own, so one kind of token can't stand in for
+# another: a setup JWT is never a session, and a session never a setup JWT.
+SESSION_TOKEN_TYPE = "session"
+SETUP_TOKEN_TYPE = "setup"
+
+
+def create_token(subject: str, role: str, session_version: int) -> tuple[str, datetime]:
+    """Mint a session JWT. `session_version` is the account's current
+    `accounts.session_version`; `current_user` rejects the token once the
+    column moves on."""
     expires = datetime.now(timezone.utc) + timedelta(minutes=settings.JWT_EXPIRE_MIN)
-    payload = {"sub": subject, "role": role, "exp": expires}
+    payload = {
+        "sub": subject,
+        "role": role,
+        "sv": session_version,
+        "typ": SESSION_TOKEN_TYPE,
+        "exp": expires,
+    }
     token = jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALG)
     return token, expires
 
 
-def decode_token(token: str) -> dict:
-    return jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALG])
+def decode_token(token: str, *, typ: str) -> dict:
+    """Verify signature and expiry, and that the token is of type `typ`.
+    Raises a `jwt.PyJWTError` subclass otherwise."""
+    payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALG])
+    if payload.get("typ") != typ:
+        raise jwt.InvalidTokenError(f"expected a {typ} token")
+    return payload
 
 
 def generate_csrf_token() -> str:

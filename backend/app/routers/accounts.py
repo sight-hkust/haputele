@@ -40,17 +40,25 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import Literal
 
+from ..config import settings
 from ..deps import CurrentUser, db_dep, require_role
 from ..errors import conflict, forbidden, not_found, unprocessable
 from ..models import (
     Account,
     AppointmentAttachment,
+    CaptureSession,
     Doctor,
     DoctorAvailability,
     QueueEntry,
 )
-from ..security import hash_password
+from ..security import (
+    create_token,
+    generate_csrf_token,
+    hash_password,
+    set_session_cookies,
+)
 from ..services.credentials import NewPassword, NewUsername
+from ..services.sessions import revoke_sessions
 
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
@@ -318,12 +326,26 @@ def reset_password(
 ) -> Response:
     """Set a new password for an operating account (handed to the user
     out-of-band — operating accounts carry no email for a reset link), or
-    change the sys-admin's own password."""
+    change the sys-admin's own password.
+
+    Either way every existing session of the account ends. When the
+    sys-admin changes their own password, this browser gets a fresh
+    session, so only the others are signed out."""
     account = _self_editable_account(db, username, user)
     # Password rules enforced by PasswordResetIn.password's type.
     account.password = hash_password(payload.password)
+    revoke_sessions(account)
     db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    if account.username == user.username:
+        token, _ = create_token(account.username, account.role, account.session_version)
+        set_session_cookies(
+            response,
+            session_token=token,
+            csrf_token=generate_csrf_token(),
+            max_age_seconds=settings.JWT_EXPIRE_MIN * 60,
+        )
+    return response
 
 
 @router.post("/{username}/disable", response_model=AccountRow)
@@ -338,6 +360,7 @@ def disable_account(
     account = _manageable_account(db, username, user)
     if account.disabled_at is None:
         account.disabled_at = datetime.now(timezone.utc)
+        revoke_sessions(account)
         db.commit()
         db.refresh(account)
     return _row(account, user)
@@ -362,14 +385,16 @@ def _account_is_referenced(db: Session, username: str) -> bool:
     """Whether any record pins this account via a RESTRICT foreign key.
 
     `accounts.username` is referenced by `doctor_availability.created_by`,
-    `appointment_attachments.uploaded_by`, and `queue_entries.created_by`,
-    none of which cascade — so a hard delete fails at the DB if any exist.
-    We pre-check rather than let the IntegrityError surface as a 500.
+    `appointment_attachments.uploaded_by`, `queue_entries.created_by` and
+    `capture_sessions.created_by`, none of which cascade — so a hard delete
+    fails at the DB if any exist. We pre-check rather than let the
+    IntegrityError surface as a 500.
     """
     for col in (
         DoctorAvailability.created_by,
         AppointmentAttachment.uploaded_by,
         QueueEntry.created_by,
+        CaptureSession.created_by,
     ):
         if db.scalar(select(col).where(col == username).limit(1)) is not None:
             return True
