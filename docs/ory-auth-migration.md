@@ -61,7 +61,7 @@
 | 4 | Hydra 302s to `urls.consent`. It does this **even with `skip_consent: true`**: the request arrives with `skip=false` and `client.skip_consent=true`. | [verified-live] |
 | 5 | The consent handler reads `GET /admin/oauth2/auth/requests/consent`. For the first-party client it calls `PUT …/consent/accept` with `grant_scope=["openid"]` and `session.id_token.preferred_username`, then 302s to `redirect_to`. | [verified-live] |
 | 6 | Hydra 303s to `/api/auth/callback?code&state`. FastAPI exchanges the code (`client_secret_basic` plus PKCE) over the compose network, then validates the ID token: JWKS signature, `iss`, `aud`, `exp` and `nonce`. | [verified-live]; claims `amr, at_hash, aud, auth_time, exp, iat, iss, jti, nonce, preferred_username, rat, sid, sub` |
-| 7 | FastAPI loads the account whose `kratos_identity_id` equals `sub` and runs the post-login checks (disabled; doctor pending, rejected or inactive). It then calls `create_token` and `set_session_cookies` and redirects to `next`. | [code] `security.py:34-86` |
+| 7 | FastAPI loads the account whose `kratos_identity_id` equals `sub` and runs the post-login checks (disabled; doctor pending, rejected or inactive). It then calls `create_token` and `set_session_cookies` and redirects to `next`. | [code] `security.py:57-110` |
 
 ### 2.3 The app session
 
@@ -318,14 +318,14 @@ There's no distributed transaction between Kratos and the app.
 
 | # | Responsibility | Where today [code] | After | Notes |
 |---|---|---|---|---|
-| 1 | Password hashing and storage (bcrypt `$2b$12$`) | `security.py:23-31`, `models.py:25` | K | Nothing is imported. Kratos uses bcrypt, cost 12, which is light on memory (§8.5). |
-| 2 | Password policy (min 10, weak list, no edge whitespace) | `services/credentials.py:36-102`, `frontend/src/lib/credentials.ts` | K (self-service) + A (admin-set) | Kratos has `min_password_length: 10`, its HIBP check and the similarity check. The app keeps `NewPassword` for every password it sends to the admin API (admin-set, setup, onboarding), which accepts anything [verified-live]. The username rules go. |
+| 1 | Password hashing and storage (bcrypt `$2b$12$`) | `security.py:23-55`, `models.py:25` | K | Nothing is imported. Kratos uses bcrypt, cost 12, which is light on memory (§8.5). |
+| 2 | Password policy (min 10, weak list, no edge whitespace) | `services/credentials.py:43-116`, `frontend/src/lib/credentials.ts` | K (self-service) + A (admin-set) | Kratos has `min_password_length: 10`, its HIBP check and the similarity check. The app keeps `NewPassword` for every password it sends to the admin API (admin-set, setup, onboarding), which accepts anything [verified-live]. The username rules go. |
 | 3 | Login | `routers/auth.py:28-68`, `frontend/src/app/login/page.tsx:77-88` | K + H (flow), A (UI) | By email, case-insensitive. The local login is deleted. |
 | 4 | Post-login checks: disabled, doctor rejected or pending | `routers/auth.py:44-59` | A | In the callback (`post_login_gate`), then on every request through `sv` and `disabled_at`. `Doctor.active` isn't checked today (D4). |
 | 5 | Session issuance (HS256 JWT, 8h, HttpOnly cookie) | `security.py:34-42,55-86`, `config.py:49-59` | A | Unchanged cookie, minted in the callback, with `sv` added and `exp` capped by `auth_time`. |
 | 6 | Session validation per request | `deps.py:53-71` | A | Unchanged, plus one primary-key read for `sv` and `disabled_at`. |
 | 7 | Logout and server-side revocation | `routers/auth.py:71-82`: clears cookies only, so a copied JWT stays valid | A + H + K | `sv` makes revocation immediate; Hydra logout ends the Hydra and Kratos sessions. |
-| 8 | CSRF for the API | `security.py:45-52`, `deps.py:37-50`, `generated-api-client.ts:71-80` | A | Unchanged; the cookie is minted in the callback. |
+| 8 | CSRF for the API | `security.py:68-76`, `deps.py:37-50`, `generated-api-client.ts:36-44` | A | Unchanged; the cookie is minted in the callback. |
 | 9 | Role checks and management rights | `deps.py:74-80`, `routers/accounts.py:59-76` | A | Unchanged. |
 | 10 | Record-ownership checks | `routers/appointments.py:57`, `availability.py:29`, `consultations.py:29`, `attachments.py:52`, `preconsult.py:201`, `services/capture.py:95-103` | A | Unchanged; `username` stays the key. |
 | 11 | Sys-admin singleton | `alembic/versions/0006_system_init.py:63-64` | A | Unchanged. |
@@ -346,7 +346,7 @@ There's no distributed transaction between Kratos and the app.
 | 26 | Doctor email change by admin | `routers/doctors.py:777-828` | K+A | It changes the doctor's login. |
 | 27 | Transactional mail and suppression list | `services/email.py:79-186` | A | Unchanged. |
 | 28 | `/auth/me`, `/sysadmin/me` | `routers/auth.py:85-87`, `routers/sysadmin.py:41-55` | A | Unchanged. |
-| 29 | Frontend bootstrap, logout, 401 redirect | `frontend/src/lib/auth.tsx:58-107`, `generated-api-client.ts:82-98` | A | Logout navigates to `{redirectTo}`. |
+| 29 | Frontend bootstrap, logout, 401 redirect | `frontend/src/lib/auth.tsx:58-107`, `generated-api-client.ts:46-55` | A | Logout navigates to `{redirectTo}`. |
 | 30 | LiveKit identity `hw-{username}` | `routers/preconsult.py:186-206` | A | Unchanged. |
 | 31 | Rate limiting on login, setup and recovery | none (`routers/setup.py:9-11` TODO) | A + proxy | Required before cutover (§3.7). |
 
@@ -497,7 +497,7 @@ There's no distributed transaction between Kratos and the app.
   - `_account_is_referenced` adds `CaptureSession.created_by` (Appendix B).
   - The `_self_editable_account` password path is removed (§4, row 16).
 - **(o) Unchanged:** `middleware/setup_gate.py`.
-- **(p) `services/credentials.py`:** reject passwords over 72 bytes (`password_too_long`), because Kratos's bcrypt rejects them. Mirror it in `frontend/src/lib/credentials.ts`. Drop the username rules and add `NewEmail` (lowercased, ≤ 320): `EmailStr`, except that addresses at exactly `PLACEHOLDER_EMAIL_DOMAIN` pass through a targeted rule (§3.2). Use it everywhere an email is accepted, including `DoctorBase.email` (`schemas.py:76`) and `DoctorUpdate.email` (`schemas.py:191`).
+- **(p) `services/credentials.py`:** keep the 72-byte cap (`password_too_long`), already on `main` since `ce6580e`, because Kratos's bcrypt rejects longer passwords. Drop the username rules and add `NewEmail` (lowercased, ≤ 320): `EmailStr`, except that addresses at exactly `PLACEHOLDER_EMAIL_DOMAIN` pass through a targeted rule (§3.2). Use it everywhere an email is accepted, including `DoctorBase.email` (`schemas.py:76`) and `DoctorUpdate.email` (`schemas.py:191`).
 - **(q) New `routers/internal_hooks.py`,** mounted only on the internal listener (port 8001, §2.7): `POST /internal/kratos/events`, with a constant-time-compared header secret.
   - `password_changed` and `recovered` → `sv++`, `mark_rotation_consumed` and the end of "awaiting setup".
   - Handlers are idempotent and don't trust the payload: they re-read the identity from Kratos by ID, so a replayed call can at most sign a user out again.
@@ -534,7 +534,7 @@ There's no distributed transaction between Kratos and the app.
   - the admin doctor page gets "Send password setup link".
 - **Topbar:** an "Account security" link to `/settings`.
 - **Copy and error codes:**
-  - remove `loginWhitespaceHint` (`credentials.ts:85`);
+  - remove `loginWhitespaceHint` (`credentials.ts:111`);
   - `error-codes.ts:7` says "Incorrect username or password"; it should say email;
   - add the new codes: `session_revoked`, `email_taken`, `account_pending_approval`, `password_too_long`, and the Kratos message IDs.
 - **Also:** regenerate the Kubb client and update the Storybook MSW mocks, both the auth and setup mocks (`frontend/src/stories/scenario.ts:182-255`) and the account mocks (`:733-748`), plus the journey and public stories.
@@ -544,7 +544,8 @@ There's no distributed transaction between Kratos and the app.
 - **Backend unit suite (~378 tests).** Twenty files log in through `POST /auth/login`, and `conftest.py` seeds `Account` rows with `hash_password`.
   - Add a `login_as(client, username)` fixture that mints `create_token(username, role, sv)` and sets the `session` and `csrf_token` cookies. Per-role client fixtures use it.
   - Add a `fake_identity` provider override, applied after the `client` fixture reload. Account fixtures set `email` and `kratos_identity_id=uuid4()`.
-  - **Rewrite:** `test_setup_flow`, `test_sysadmin_account_management`, `test_sysadmin_accounts`, `test_credential_policy_api`, `test_credential_policy_doctor_paths`, `test_doctor_onboarding_api`, `test_doctor_onboarding_status`, `test_doctor_invite_by_email`, `test_doctor_invites_service`, `test_doctor_management`, `test_doctor_esignature_registration`, `test_doctor_setup_and_capture`, `test_account_role_matrix`, and the credentials parity tests (72 bytes, `NewEmail`).
+  - **Rewrite:** `test_setup_flow`, `test_sysadmin_account_management`, `test_sysadmin_accounts`, `test_credential_policy_api`, `test_credential_policy_doctor_paths`, `test_doctor_onboarding_api`, `test_doctor_onboarding_status`, `test_doctor_invite_by_email`, `test_doctor_invites_service`, `test_doctor_management`, `test_doctor_esignature_registration`, `test_doctor_setup_and_capture`, `test_account_role_matrix`, and the credentials parity tests (`NewEmail`).
+  - **Delete:** `test_security_verify_password.py`, which pins the bcrypt 4.x truncation fallback in `verify_password`.
   - **New**, with a fake Hydra over `httpx.MockTransport` and a locally generated RSA JWKS:
     - `test_oidc_callback.py`: `state`, `nonce`, `iss`, `aud` and `exp` checks; an unknown `sub`; the gates; success with `sv` and an `exp` capped by `auth_time`; an open-redirect `next`;
     - `test_session_revocation.py`, `test_consent_logout.py`, `test_identity_ory.py`, `test_kratos_webhook.py`;
