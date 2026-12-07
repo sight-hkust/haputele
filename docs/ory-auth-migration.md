@@ -489,7 +489,7 @@ There's no distributed transaction between Kratos and the app.
   - `delete_doctor` (D4): `sv++` + inactive.
   - `purge`: commit, then identity delete + revoke.
 - **(n) `routers/accounts.py` and `routers/sysadmin.py`**
-  - `AccountRow`, `AccountUpdateIn` and `/sysadmin/me` carry `email` (Phase 1).
+  - `AccountRow`, `AccountUpdateIn` and `/sysadmin/me` carry `email` (Phase 2, with the column).
   - `create`: email, role and either a password or `send_invite` (health workers only, D25); derive the username (D23); provider then commit, compensating on failure.
   - `reset`: `sv++`, commit, then `set_password` + revoke, or issue a code and email it.
   - `disable` / `enable`: `sv++` on disable, commit, then `set_active`.
