@@ -36,7 +36,7 @@
 **Preconditions:**
 - **Fix production secrets delivery and backups first** (§8.3, issue #121). Adding a secret today replaces the VM, and the database lives on that VM's disk with no backups.
 - **Throttle recovery and login before cutover** (§3.7). Self-hosted Kratos has no rate limiting, and its 6-digit recovery codes can be brute-forced in about 2 hours [verified-live].
-- **Accept Ory's OSS patch cadence or buy a licence** (D1). From 2027 OSS ships twice a year, and security fixes wait for the next release unless you pay ([docs](https://www.ory.com/docs/oss/commitment)).
+- **Run free OSS Ory only** (D1, decided). From 2027 OSS ships twice a year, and security fixes wait for the next release ([docs](https://www.ory.com/docs/oss/commitment)). §8.5 lists what we do instead.
 
 ---
 
@@ -130,6 +130,7 @@
   ```
   - Set Kratos `serve.public.base_url` and Hydra `urls.self.issuer` to the matching sub-paths.
   - Sub-path issuers are [inferred]; spike them, with an `auth.` subdomain as the fallback (D19).
+  - In prod these become path allowlists rather than whole-prefix proxies (§8.5).
 - **Dev, later:** add Next.js rewrites for `/.ory/kratos/public/:path*` and `/.ory/hydra/:path*`, so dev matches prod. Whether `Set-Cookie` and `Location` pass through cleanly is [inferred]; spike it.
 - **Never expose the admin ports** (4434 and 4445). They are unauthenticated: the Kratos admin API can create identities and issue recovery codes, and the Hydra admin API can accept a login for any subject.
   - In prod, publish no admin ports at all, and put Kratos's and Hydra's admin listeners on an internal-only compose network that only `api` joins ([production checklist](https://www.ory.com/docs/kratos/guides/production)).
@@ -577,7 +578,7 @@ There's no distributed transaction between Kratos and the app.
 | 0 | Dev compose stack and smoke test (**done**). Spikes: callback cookies through the Next rewrite; Hydra and Kratos on sub-paths behind Caddy; the flow renderer; app-started recovery (§3.7); what Kratos does when an after-hook webhook fails. | 2–3 |
 | 1 | Groundwork with no Ory dependency, shipped to production on its own: `session_version`, the `typ` claim and the `current_user` check; `sv++` at every revoking site (disable, reset, delete, reject, deactivate, purge); `post_login_gate` with D4; logout without `current_user`; `login_as`; Alembic `0019`; the Appendix B bugs. | 3–4 |
 | 2 | The switch, released as one unit (§7.2): `accounts.email` and the identity service; OIDC endpoints with `safe_next`; consent and logout handlers; app-started recovery; the internal listener, Kratos webhook and reconcile job; Kratos UI pages; account, setup and doctor screens with emails and derived usernames; the invite option; email templates; client bootstrap; deleting the local login and `accounts.password`; Alembic `0020`. | 11–15 |
-| 3 | Prod infrastructure: secrets delivery, backups (app → kratos → hydra), Caddy routes and rate limits (custom build), prod compose and Ansible for Ory (internal admin network, separate DB roles, no `--dev`, no Mailpit). | 7–11 |
+| 3 | Prod infrastructure: secrets delivery, backups (app → kratos → hydra), Caddy route allowlists and rate limits (custom build), prod compose and Ansible for Ory (internal admin network, separate DB roles, no `--dev`, no Mailpit). | 7–11 |
 | 4 | CI contract job, Playwright, cutover runbook and comms. | 4–6 |
 | **Core total** | | **27–39** |
 | SSO-1 | Option (a): institutions registry and admin UI, discovery and picker, linking from settings, `sso_required` check, mock IdP in CI, onboarding runbook. | 5–8 |
@@ -585,7 +586,7 @@ There's no distributed transaction between Kratos and the app.
 
 **Main risks**
 1. **VM replacement and data loss** when secrets are added (§8.3). Highest severity.
-2. **OSS security-patch lag** across Kratos and Hydra, for a health system (§8.5, D1).
+2. **OSS security-patch lag** across Kratos and Hydra, for a health system. Accepted (D1); reduced by a narrow public surface and advisory watching (§8.5).
 3. **Kratos and the app DB drifting apart.** Mitigated by the order of operations (§3.4), reconciliation, and `sv` failing closed.
 4. **Account takeover through recovery or invites:** brute-forced recovery codes until §3.7 is in place, and wrong email addresses because nothing is verified (§3.2).
 5. **Everyone starts over at cutover:** admins recreate accounts, doctors are re-invited, and staff learn to sign in with an email. Plan the comms and the admins' time.
@@ -690,7 +691,12 @@ Dump the app DB, then `kratos`, then `hydra`, and restore them together.
 ### 8.5 Upgrades, footprint and rate limiting
 
 - **Versions** are calendar-based `YY.Q.N` ([docs](https://www.ory.com/docs/oss/upgrading)). Kratos, Hydra, Keto and Elements are Apache-2.0.
-- **Patch cadence:** OSS ships twice a year from 2027, with fixes only at the next release unless you buy the Continuous Security License ([docs](https://www.ory.com/docs/oss/commitment)).
+- **Patch cadence:** OSS ships twice a year from 2027, with fixes only at the next release unless you buy the Continuous Security License ([docs](https://www.ory.com/docs/oss/commitment)). We run OSS only (D1), so:
+  - **Expose only the paths the browser uses.** Caddy proxies an allowlist and returns 404 for everything else, so an unpatched bug in an unused endpoint isn't reachable. Phase 0's sub-path spike pins the exact list, and Playwright keeps it honest [inferred]:
+    - Kratos: `/self-service/{login,settings,recovery,logout}…`, `/self-service/errors`, and later `/self-service/methods/oidc/callback/…` for SSO. Registration stays off.
+    - Hydra: `/oauth2/auth`, `/oauth2/sessions/logout` and `/oauth2/fallbacks/…`. `api` reaches the token endpoint and JWKS over the internal network, so they aren't public.
+  - **Watch for advisories.** Someone named watches releases and security advisories on `ory/kratos` and `ory/hydra`, and runs the upgrade runbook when a release lands.
+  - **Revisit D1** if an advisory for an exposed endpoint has no OSS fix, or an institution's contract requires patch timelines. Buying the licence or moving to Ory Network (§8.6) keeps the BFF design [inferred].
 - **Upgrade runbook:** back up, pull, migrate, restart. Rehearse on a restored dump, since there's no staging environment.
 - **VM size:** `small_3_1` is probably 2 GB RAM [inferred]. Expect tens to low hundreds of MB per Ory service. Don't switch to argon2, which uses 128 MB per hash by default.
 - **Rate limiting:** none in self-hosted Kratos; see §3.7 for the required design.
@@ -775,12 +781,12 @@ Dump the app DB, then `kratos`, then `hydra`, and restore them together.
 - **D24:** placeholder addresses for staff with no mailbox use `haputele.local` (2026-11-25).
 - **D7, D8, D21:** every account requires an email, never verified, and it needn't be a working mailbox (2026-11-25). Self-service recovery works wherever the mailbox is real; admins can always set passwords.
 - **D13:** throttling recovery and login is required before cutover (§3.7). The exact mechanism is a Phase 0 spike.
+- **D1:** run free OSS Ory only, with no Continuous Security License or OEL (2026-12-07). The patch lag is accepted and reduced as §8.5 describes. The SAML path (D15) is decided separately.
 
 **Open** (the recommended default applies unless changed)
 
 | ID | Question | Recommended |
 |---|---|---|
-| D1 | OSS only, or add the Continuous Security License or the OEL | Decide before go-live |
 | D4 | Block deactivated doctors (`Doctor.active = false`) at login and per request | Yes |
 | D5 | Check pending approval in the callback only; later status changes revoke through `sv` | Yes |
 | D6 | The app creates the Kratos identity during onboarding | Yes |
