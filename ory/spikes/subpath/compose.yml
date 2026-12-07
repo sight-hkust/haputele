@@ -1,0 +1,34 @@
+# Phase 0 spike (#212): serve Kratos and Hydra on sub-paths behind Caddy.
+#
+#   docker compose -p haputele-spike -f docker-compose.yml \
+#     -f ory/spikes/subpath/compose.yml up -d kratos hydra caddy
+#   KRATOS_PUBLIC=http://localhost:8080/.ory/kratos/public \
+#   HYDRA_PUBLIC=http://localhost:8080/.ory/hydra \
+#   HYDRA_BACKCHANNEL=http://localhost:4444 python ory/smoke.py
+#   docker compose -p haputele-spike logs caddy   # the paths a browser used
+#
+# Only the public URLs change; everything else is the dev config.
+services:
+  kratos:
+    environment:
+      SERVE_PUBLIC_BASE_URL: http://localhost:8080/.ory/kratos/public/
+      SELFSERVICE_ALLOWED_RETURN_URLS: http://localhost:3000,http://localhost:8080/.ory/hydra
+
+  hydra:
+    environment:
+      URLS_SELF_ISSUER: http://localhost:8080/.ory/hydra/
+      URLS_SELF_PUBLIC: http://localhost:8080/.ory/hydra/
+
+  caddy:
+    # Stock Caddy plus the rate-limit module (ory/spikes/caddy/Dockerfile).
+    build: ./ory/spikes/caddy
+    image: haputele-spike-caddy
+    environment:
+      LOGIN_EVENTS: ${LOGIN_EVENTS:-30}
+    volumes:
+      - ./ory/spikes/subpath/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - kratos
+      - hydra
+    ports:
+      - "127.0.0.1:8080:8080"

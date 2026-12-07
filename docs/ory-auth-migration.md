@@ -6,8 +6,8 @@
 - **[code]**: checked in this repo.
 - **[src]**: checked in Ory source or its OpenAPI spec at tag `v26.2.0`.
 - **[docs]**: checked in official docs; URL given.
-- **[verified-live]**: confirmed on the dev stack, by `ory/smoke.py` or by the security review (Appendix A).
-- **[inferred]**: reasoning or estimate, not verified. The Phase 0 spikes should settle these.
+- **[verified-live]**: confirmed on the dev stack, by `ory/smoke.py`, the security review (Appendix A) or the Phase 0 spikes (Appendix C).
+- **[inferred]**: reasoning or estimate, not verified. Phase 0 settled the ones that shaped the design; the rest get checked during implementation.
 
 ---
 
@@ -129,9 +129,10 @@
   handle_path /.ory/hydra/*         { reverse_proxy hydra:4444 }
   ```
   - Set Kratos `serve.public.base_url` and Hydra `urls.self.issuer` to the matching sub-paths.
-  - Sub-path issuers are [inferred]; spike them, with an `auth.` subdomain as the fallback (D19).
-  - In prod these become path allowlists rather than whole-prefix proxies (§8.5).
-- **Dev, later:** add Next.js rewrites for `/.ory/kratos/public/:path*` and `/.ory/hydra/:path*`, so dev matches prod. Whether `Set-Cookie` and `Location` pass through cleanly is [inferred]; spike it.
+  - **Sub-paths work** [verified-live, Phase 0]: with `SERVE_PUBLIC_BASE_URL` and Hydra's `URLS_SELF_ISSUER`/`URLS_SELF_PUBLIC` set to the sub-paths, the whole smoke test passes through Caddy. The discovery document, the ID token's `iss` and Kratos's form actions all carry the sub-path, and Kratos's cookies are `Path=/`. No `auth.` subdomain needed (D19).
+  - In prod these become path allowlists rather than whole-prefix proxies (§8.5). `ory/spikes/subpath/` reproduces both.
+  - Discovery and JWKS aren't public, so `api` takes the issuer from `OIDC_ISSUER` and fetches JWKS and tokens over `HYDRA_PUBLIC_INTERNAL_URL`.
+- **Dev, later:** add Next.js rewrites for `/.ory/kratos/public/:path*` and `/.ory/hydra/:path*`, so dev matches prod. The dev rewrite passes 3xx statuses, an external `Location` and several `Set-Cookie` headers through unchanged, including `Path=/api/auth/` cookies [verified-live, Phase 0, `next dev`].
 - **Never expose the admin ports** (4434 and 4445). They are unauthenticated: the Kratos admin API can create identities and issue recovery codes, and the Hydra admin API can accept a login for any subject.
   - In prod, publish no admin ports at all, and put Kratos's and Hydra's admin listeners on an internal-only compose network that only `api` joins ([production checklist](https://www.ory.com/docs/kratos/guides/production)).
   - Dev publishes them on loopback, for the smoke test.
@@ -238,7 +239,7 @@ This is `ory/kratos/identity.schema.json` [verified-live]:
 | **Deactivate a doctor** | App flag and `sv++`, then (D4) identity `inactive`. |
 | **Purge a rejected doctor** | Delete the app rows, then the identity if one still exists, revoke sessions, then delete the S3 objects. |
 | **Admin changes a doctor's email or password** | Email: update the trait and `accounts.email`; it is now their login. Password: as in "Reset a password". |
-| **"Awaiting setup" status** | Doctors: the existing `DoctorInvite` rows. Operating accounts: new `accounts.invite_issued_at` and `invite_expires_at` columns (Alembic `0020`). Both are marked done by the Kratos webhook after recovery. Webhook payload to confirm in a spike. |
+| **"Awaiting setup" status** | Doctors: the existing `DoctorInvite` rows. Operating accounts: new `accounts.invite_issued_at` and `invite_expires_at` columns (Alembic `0020`). Both are marked done by the Kratos webhook after recovery, or by the reconcile job once the identity has a password, in case the webhook's one attempt was lost (§5.1). The payload `{event, identity_id}` is verified (Appendix C). |
 | **First-run sys-admin setup** | Keep the setup token, `/setup/verify-token`, the bearer JWT and `SetupRequiredMiddleware`. `/setup/initialize` takes an email, creates the identity (409 → `setup_email_taken`), commits the DB transaction, deletes the identity if the commit fails, and **keeps minting the app cookie directly** (D14). The wizard's next stage creates admin and health worker accounts with emails instead of usernames. |
 
 ### 3.4 Order of operations and compensation
@@ -266,22 +267,21 @@ There's no distributed transaction between Kratos and the app.
 
 ### 3.5 Mail
 
-- **Kratos's courier sends only recovery codes.** In dev it goes to Mailpit; in prod it uses Resend SMTP: `smtps://resend:${RESEND_API_KEY}@smtp.resend.com:465/` ([Resend docs](https://resend.com/docs/send-with-smtp)), the existing verified sender, and `courier.smtp.local_name`.
-  - Run `kratos serve --watch-courier`. The courier must be a singleton ([docs](https://www.ory.com/docs/kratos/self-hosted/mail-courier-selfhosted)).
-  - Override `courier.templates.recovery_code.valid` with file-based HTML and plaintext templates in the app's tone.
-- **The app keeps sending** invites, setup codes and approval mail through the Resend API, with its `email_suppressions` gate and `notification_log`.
+- **The app sends all mail, recovery codes included.** It issues admin recovery codes and mails them through the Resend API (§3.7), like invites, setup codes and approval mail, so every message passes the `email_suppressions` gate and lands in `notification_log`.
+- **Kratos's courier sends nothing in production:** no SMTP settings, no courier templates, no `--watch-courier`. Dev keeps Mailpit only for `ory/smoke.py`'s check of Kratos's own self-service recovery.
 - **Templates to change:**
   - `doctor_approved.{txt,html}` say "sign in using the username"; they should say the email.
   - The rotation branch of `doctor_invite.*` links to `/doctor-onboarding`; it should link to `/recovery?flow=…` with the code.
-  - **New:** an operating-account invite template.
-- **Gap:** Kratos's courier doesn't consult `email_suppressions`, so recovery requests for dead addresses bounce at Resend. Volume should be tiny; watch it after cutover.
+  - **New:** an operating-account invite template, and a recovery template carrying the code and the `/recovery?flow=…` link, valid 15 minutes.
 
 ### 3.6 UI
 
 **Recommended: custom screens on `@ory/client-fetch`** (D10).
 - **Why:** the app has a design system, Storybook and a Sinhala translation branch. Kratos UI messages carry numeric IDs that map into `frontend/src/lib/error-codes.ts`.
 - **Screens:** login (email + password, plus institution buttons later), recovery (email → code), settings (password; SSO links later), an error page, and logout.
-- **Ory Elements:** `@ory/elements-react` is Apache-2.0 and supports React 19, but `@ory/nextjs` documents only Ory Network/OEL and calls its middleware not for production ([README](https://github.com/ory/elements/blob/main/packages/nextjs/README.md)). It's worth a half-day spike for recovery and settings only.
+- **The renderer is small** [verified-live, Phase 0]. With our config, login, settings and recovery produce only four node kinds: a hidden `csrf_token` input, a text input (`identifier`, recovery `code`), a password input and a submit button. Messages come on the flow and on nodes. The IDs seen so far, which need Sinhala and Tamil copy: `4000006` (wrong credentials), `4000031` (password too similar to the email), `4000034` (password found in breaches), `4060006` (recovery code invalid or used), `1050001` (settings saved).
+- **`@ory/client-fetch` must send `Accept: application/json`** (`new Configuration({headers: …})`). Without it, Kratos answers browser-flow calls with a 303 to the UI page instead of JSON [verified-live, v1.22.66].
+- **Ory Elements isn't worth it:** `@ory/elements-react` is Apache-2.0 and supports React 19, but `@ory/nextjs` documents only Ory Network/OEL and calls its middleware not for production ([README](https://github.com/ory/elements/blob/main/packages/nextjs/README.md)), and the renderer above is a day's work.
 - **Start Kratos flows by navigating, not by `fetch`.** A JSON request that starts a login while a Kratos session exists gets 400 "valid session detected" [verified-live]. A browser navigation with a `login_challenge` lets Kratos hand the existing session to Hydra.
 
 ### 3.7 Throttling recovery and login (required before cutover)
@@ -296,16 +296,19 @@ There's no distributed transaction between Kratos and the app.
 - Self-hosted Kratos has no built-in rate limiting [inferred; [issue #3037](https://github.com/ory/kratos/issues/3037)].
 
 **Design:**
-1. **The app starts every recovery.**
-   - The recovery page posts the email to `POST /api/auth/recovery`.
-   - The app enforces limits: N per address per hour (for example 3) and per client IP.
-   - It refuses placeholder addresses, with the same response as any other.
-   - It then creates a Kratos recovery flow server-side, submits the email, and hands the flow ID to the browser, which submits the code to Kratos.
-   - Caddy blocks public creation of recovery flows (`/self-service/recovery/browser` and `/self-service/recovery/api`).
-   - **Spike (Phase 0):**
-     - whether a browser can complete a flow the server created, and end with a browser session;
-     - whether re-submitting the email on an existing flow sends a new code with a fresh attempt budget, which would need blocking too.
-2. **Per-IP limits at Caddy** on `/.ory/kratos/public/self-service/login*` and `…/recovery*`. This needs a Caddy build with a rate-limit module.
+1. **The app starts every recovery, through the Kratos admin API** [verified-live, Phase 0]:
+   - The recovery page posts the email to `POST /api/auth/recovery`, which always gives the same answer.
+   - The app enforces limits per address (for example 3 an hour) and per client IP, counted in Postgres so a restart doesn't reset them.
+   - It looks the identity up with `GET /admin/identities?credentials_identifier=<email>`, which ignores case, and silently skips unknown and placeholder addresses and disabled accounts.
+   - It calls `POST /admin/recovery/code` with `expires_in: 15m` and mails the code and the `/recovery?flow=…` link itself (§3.5).
+   - The browser fetches the flow and posts the code through the allowlisted paths. A right code gives a Kratos session and a settings flow, exactly as for invites.
+   - Nothing public can create a recovery flow: Caddy doesn't proxy `/self-service/recovery/browser` or `…/api` (§8.5).
+   - **Why not a flow the server creates through the public API:** a browser that completes an API recovery flow gets no session cookie, so it never reaches the settings page [verified-live].
+   - **Bounds:** 5 wrong codes kill a flow, after which even the right code fails [verified-live]. A newer code doesn't cancel an older one; each stays valid until it expires [verified-live]. So the per-address limit also caps how many codes are live at once: 3 an hour allows at most 15 guesses an hour per address.
+   - **Accepted:** admin-issued flows carry no CSRF node, so a hostile page could make a victim's browser submit the attacker's own code and sign the victim into the attacker's account. The attacker needs an account here, and the settings screen shows whose account it is.
+2. **Per-IP limits at Caddy** on the login POST (`/.ory/kratos/public/self-service/login`) and the recovery-code POST (`…/self-service/recovery`) [verified-live, Phase 0].
+   - The stock image has no rate limiting. `ory/spikes/caddy/Dockerfile` builds Caddy with `github.com/mholt/caddy-ratelimit`; past the limit it answers 429 with `Retry-After`, and GETs aren't limited. See the `rate_limit` block in `ory/spikes/subpath/Caddyfile`.
+   - Clinic staff often share one public IP, so start generous (30 a minute per IP) and watch for 429s.
 3. **Residual risk:** per-account login lockout isn't available in Kratos OSS. Per-IP limits and bcrypt's cost are the defence until MFA (D11).
 
 **Minor, same area:** a wrong password on a disabled identity gets the generic 400, but the right password gets a 401 with no message, so password spraying can tell which disabled accounts have which password [verified-live]. The per-IP limits blunt this.
@@ -380,13 +383,16 @@ There's no distributed transaction between Kratos and the app.
   - `oauth2.pkce.enforced: true`; public subject identifiers.
 
 **To add with Phase 2:**
-- **Kratos webhook:** a `web_hook` to `http://api:8000/internal/kratos/events`, in `flows.settings.after.password.hooks` and `flows.recovery.after.hooks`, alongside `revoke_active_sessions`.
+- **Kratos webhook:** a `web_hook` to `http://api:8001/internal/kratos/events`, in `flows.settings.after.password.hooks` and `flows.recovery.after.hooks`, **after** `revoke_active_sessions`. `ory/spikes/webhook/hooks-async.yml` is the verified shape.
   - Authenticate it with `auth: {type: api_key, config: {name: X-Kratos-Webhook-Secret, value: …, in: header}}`.
-  - The JsonNet body is `{event, identity_id: ctx.identity.id}`.
-  - Make it synchronous (`response.ignore: false`). What Kratos does when it fails, after the password is already saved, is a spike; the reconcile job is the backstop (D26).
+  - The JsonNet body is `{event, identity_id: ctx.identity.id}`; Kratos sends it as written, with the secret header [verified-live].
+  - **Make it asynchronous** (`response.ignore: true`) [verified-live, Phase 0]. A synchronous hook that fails (500, or `api` unreachable) is retried 3 times, then:
+    - the password is already saved, but the hook chain stops, so `revoke_active_sessions` never runs and other devices stay signed in;
+    - the user gets a 400 whose message leaks the internal webhook URL;
+    - a recovery code fails outright, with no session, so a user can't recover while `api` is down.
+  - Asynchronous, the user always succeeds and the revocation always runs, but the webhook gets **one attempt and no retry**. That makes the reconcile job (§5.2(r), D26) the guarantee, not a backstop.
   - The URL is `api`'s internal listener on port 8001, which Caddy never proxies (§2.7).
 - **Hydra handler URLs (D18):** `urls.consent` → `http://localhost:3000/api/auth/consent` and `urls.logout` → `http://localhost:3000/api/auth/logout/challenge`. The dev config still points at `/consent` and `/logout` pages.
-- **Courier templates** for recovery codes.
 - **Error page:** `flows.error.ui_url` and Hydra `urls.error` point at `/error`. If the Next.js route has to move (see §5.3), change both.
 
 **`api` service env:**
@@ -437,7 +443,7 @@ There's no distributed transaction between Kratos and the app.
   - `require_role` is unchanged.
 - **(e) `models.py`**
   - **Phase 1:** `Account` adds `session_version` (int, not null, default 0).
-  - **Phase 2:** `Account` adds `email` (nullable, lowercased, partial unique index `WHERE email IS NOT NULL`), `kratos_identity_id` (UUID, nullable, unique), `invite_issued_at` and `invite_expires_at`, and drops `password`.
+  - **Phase 2:** `Account` adds `email` (nullable, lowercased, partial unique index `WHERE email IS NOT NULL`), `kratos_identity_id` (UUID, nullable, unique), `invite_issued_at` and `invite_expires_at`, and `sessions_revoked_at` (stamped by `services/sessions.revoke_sessions`, read by the reconcile job), and drops `password`.
 - **(f) Alembic** (head is `0018` today). Schema only; no data is migrated:
   - `0019_account_session_version` (Phase 1);
   - `0020_account_identity` (Phase 2);
@@ -472,7 +478,7 @@ There's no distributed transaction between Kratos and the app.
     | `GET /auth/callback` | Check `state`, exchange the code, verify the ID token, look up the account by `sub`, run the gate. On failure, revoke sessions and 303 to `/login?error=<code>`. On success, mint the app JWT, CSRF and `oidc_idt` cookies and 303 to `next` (only paths starting with `/` and not `//`). |
     | `GET /auth/consent` | If the client is `haputele-web`, accept with `grant_scope ∩ {"openid"}`, `remember=true` and `preferred_username`. Otherwise reject with `consent_required`. |
     | `GET /auth/logout/challenge` | Accept if `rp_initiated` and the client is ours; otherwise reject and redirect to `/login`. |
-    | `POST /auth/recovery` | §3.7: throttle per address and IP, refuse placeholder addresses with the normal response, create the Kratos flow server-side, return its ID. |
+    | `POST /auth/recovery` | §3.7: throttle per address and IP; look the email up; for a real, active, non-placeholder account, issue an admin recovery code (15 min) and mail it with the `/recovery?flow=…` link. Always the same response. |
 
   - `POST /auth/logout` requires the CSRF check but not `current_user` (§2.4), and returns `{redirectTo}` instead of 204.
   - `GET /auth/me` is unchanged.
@@ -503,7 +509,7 @@ There's no distributed transaction between Kratos and the app.
   - Handlers are idempotent and don't trust the payload: they re-read the identity from Kratos by ID, so a replayed call can at most sign a user out again.
 - **(r) Scripts:**
   - `ensure_oidc_client.py` (§2.6);
-  - `identity_reconcile.py`, every 5 minutes (D26). Nothing in `deployment/` schedules jobs today, so add a systemd timer through Ansible, or a small loop container;
+  - `identity_reconcile.py`, every 5 minutes (D26). The webhook gets one attempt (§5.1), so this is what guarantees `sv++` after every password change: it pages through `GET /admin/identities` (`Link` headers) and bumps `sv` when `credentials.password.updated_at` is newer than the account's last bump, which needs an `accounts.sessions_revoked_at` column in `0020` [verified-live: the field is returned]. Nothing in `deployment/` schedules jobs today, so add a systemd timer through Ansible, or a small loop container;
   - `demo_invite.py` switches to the provider, and `demo_seed.py:79-119` stops logging in by username.
 - **(s) Email templates:** §3.5.
 
@@ -576,10 +582,10 @@ There's no distributed transaction between Kratos and the app.
 
 | Phase | Scope | Person-days |
 |---|---|---|
-| 0 | Dev compose stack and smoke test (**done**). Spikes: callback cookies through the Next rewrite; Hydra and Kratos on sub-paths behind Caddy; the flow renderer; app-started recovery (§3.7); what Kratos does when an after-hook webhook fails. | 2–3 |
-| 1 | Groundwork with no Ory dependency, shipped to production on its own: `session_version`, the `typ` claim and the `current_user` check; `sv++` at every revoking site (disable, reset, delete, reject, deactivate, purge); `post_login_gate` with D4; logout without `current_user`; `login_as`; Alembic `0019`; the Appendix B bugs. | 3–4 |
+| 0 | **Done** (#212). Dev compose stack, smoke test, and the spikes in Appendix C: sub-paths and the allowlist behind Caddy, a rate-limited Caddy build, app-started recovery, webhook failure, cookies through the Next rewrite, and the flow renderer. | 2–3 |
+| 1 | **In review** (#211, PR #213). Groundwork with no Ory dependency, shipped to production on its own: `session_version`, the `typ` claim and the `current_user` check; `sv++` at every revoking site (disable, reset, delete, reject, deactivate, purge); `post_login_gate` with D4; logout without `current_user`; `login_as`; Alembic `0019`; the Appendix B bugs. | 3–4 |
 | 2 | The switch, released as one unit (§7.2): `accounts.email` and the identity service; OIDC endpoints with `safe_next`; consent and logout handlers; app-started recovery; the internal listener, Kratos webhook and reconcile job; Kratos UI pages; account, setup and doctor screens with emails and derived usernames; the invite option; email templates; client bootstrap; deleting the local login and `accounts.password`; Alembic `0020`. | 11–15 |
-| 3 | Prod infrastructure: secrets delivery, backups (app → kratos → hydra), Caddy route allowlists and rate limits (custom build), prod compose and Ansible for Ory (internal admin network, separate DB roles, no `--dev`, no Mailpit). | 7–11 |
+| 3 | Prod infrastructure: secrets delivery, backups (app → kratos → hydra), Caddy route allowlists and rate limits (a custom Caddy image built and pinned in CI), prod compose and Ansible for Ory (internal admin network, separate DB roles, no `--dev`, no Mailpit). | 7–11 |
 | 4 | CI contract job, Playwright, cutover runbook and comms. | 4–6 |
 | **Core total** | | **27–39** |
 | SSO-1 | OIDC providers in Kratos OSS: institutions registry and admin UI, discovery and picker, linking from settings, `sso_required` check, mock IdP in CI, onboarding runbook. | 5–8 |
@@ -588,7 +594,7 @@ There's no distributed transaction between Kratos and the app.
 1. **VM replacement and data loss** when secrets are added (§8.3). Highest severity.
 2. **OSS security-patch lag** across Kratos and Hydra, for a health system. Accepted (D1); reduced by a narrow public surface and advisory watching (§8.5).
 3. **Kratos and the app DB drifting apart.** Mitigated by the order of operations (§3.4), reconciliation, and `sv` failing closed.
-4. **Account takeover through recovery or invites:** brute-forced recovery codes until §3.7 is in place, and wrong email addresses because nothing is verified (§3.2).
+4. **Account takeover through recovery or invites:** brute-forced recovery codes until §3.7 is in place (its design is now verified), and wrong email addresses because nothing is verified (§3.2).
 5. **Everyone starts over at cutover:** admins recreate accounts, doctors are re-invited, and staff learn to sign in with an email. Plan the comms and the admins' time.
 6. **Ory availability becomes login availability.** Existing app sessions keep working while Kratos or Hydra is down; only new logins need them.
 7. **No per-account login lockout** in Kratos OSS; per-IP limits only (§3.7).
@@ -692,9 +698,10 @@ Dump the app DB, then `kratos`, then `hydra`, and restore them together.
 
 - **Versions** are calendar-based `YY.Q.N` ([docs](https://www.ory.com/docs/oss/upgrading)). Kratos, Hydra, Keto and Elements are Apache-2.0.
 - **Patch cadence:** OSS ships twice a year from 2027, with fixes only at the next release unless you buy the Continuous Security License ([docs](https://www.ory.com/docs/oss/commitment)). We run OSS only (D1), so:
-  - **Expose only the paths the browser uses.** Caddy proxies an allowlist and returns 404 for everything else, so an unpatched bug in an unused endpoint isn't reachable. Phase 0's sub-path spike pins the exact list, and Playwright keeps it honest [inferred]:
-    - Kratos: `/self-service/{login,settings,recovery,logout}…`, `/self-service/errors`, and later `/self-service/methods/oidc/callback/…` for SSO. Registration stays off.
-    - Hydra: `/oauth2/auth`, `/oauth2/sessions/logout` and `/oauth2/fallbacks/…`. `api` reaches the token endpoint and JWKS over the internal network, so they aren't public.
+  - **Expose only the paths the browser uses.** Caddy proxies an allowlist and returns 404 for everything else, so an unpatched bug in an unused endpoint isn't reachable. The list below carried the whole smoke test, plus the settings flow, in Phase 0 [verified-live]; Playwright keeps it honest. The exact Caddyfile is `ory/spikes/subpath/Caddyfile`.
+    - Kratos, exact paths: `/self-service/login/browser`, `/self-service/login/flows`, `/self-service/login`, `/self-service/settings/browser`, `/self-service/settings/flows`, `/self-service/settings`, `/self-service/recovery/flows`, `/self-service/recovery` (code submission only), `/self-service/errors`; later `/self-service/methods/oidc/callback/…` for SSO.
+    - Hydra, exact paths: `/oauth2/auth` and `/oauth2/sessions/logout`.
+    - **Not public** (404 verified): recovery-flow creation (`/self-service/recovery/browser`, `…/api`), registration, every `/api` flow, `/sessions/whoami`, Kratos's own logout, Hydra's token, JWKS, discovery, userinfo, revocation and dynamic registration. `api` reaches what it needs over the internal network.
   - **Watch for advisories.** Someone named watches releases and security advisories on `ory/kratos` and `ory/hydra`, and runs the upgrade runbook when a release lands.
   - **Revisit D1** if an advisory for an exposed endpoint has no OSS fix, or an institution's contract requires patch timelines. Buying the licence or moving to Ory Network (§8.6) keeps the BFF design [inferred].
 - **Upgrade runbook:** back up, pull, migrate, restart. Rehearse on a restored dump, since there's no staging environment.
@@ -770,9 +777,10 @@ SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
 - **Hard cutover, with no account or data migration** (2026-11-25).
 - **D24:** placeholder addresses for staff with no mailbox use `haputele.local` (2026-11-25).
 - **D7, D8, D21:** every account requires an email, never verified, and it needn't be a working mailbox (2026-11-25). Self-service recovery works wherever the mailbox is real; admins can always set passwords.
-- **D13:** throttling recovery and login is required before cutover (§3.7). The exact mechanism is a Phase 0 spike.
+- **D13:** throttling recovery and login is required before cutover (§3.7). The mechanism is verified (Appendix C): recovery only through admin codes the app issues and throttles, and per-IP limits at Caddy.
 - **D1:** run free OSS Ory only, with no Continuous Security License or OEL (2026-12-07). The patch lag is accepted and reduced as §8.5 describes.
 - **D15:** SAML is not supported; institutional SSO is OIDC only (2026-12-07, §9.2).
+- **D19:** Kratos and Hydra are served on sub-paths of the app's origin. The recommendation was conditional on the Phase 0 spike, which passed (2026-12-07, §2.7).
 
 **Open** (the recommended default applies unless changed)
 
@@ -782,18 +790,17 @@ SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
 | D5 | Check pending approval in the callback only; later status changes revoke through `sv` | Yes |
 | D6 | The app creates the Kratos identity during onboarding | Yes |
 | D9 | App JWT capped at 8h by `auth_time`; no refresh tokens; no `prompt=none` | Yes |
-| D10 | Custom UI on `@ory/client-fetch` or Ory Elements | Custom |
+| D10 | Custom UI on `@ory/client-fetch` or Ory Elements | Custom: the spike found four node kinds to render (§3.6) |
 | D11 | MFA | Later |
 | D14 | First-run setup keeps minting the app cookie directly | Yes |
 | D16 | Per-institution SSO-only accounts, or keep a password as break-glass | Keep a password |
 | D17 | User links SSO in settings, or an admin pre-sets the subject | User links |
 | D18 | Hydra consent and logout go straight to backend endpoints, or through frontend pages | Backend endpoints |
-| D19 | Hydra and Kratos on sub-paths or an `auth.` subdomain in prod | Sub-paths, if the spike passes |
 | D20 | Multi-tenant Entra/Google providers gated by the institution allowlist, or per-institution registrations | Decide in SSO-1 |
 | D22 | Keep `doctor.email` as the profile and audit copy, written together with `accounts.email`, or merge it away | Keep, in lockstep; rejected doctors' tombstones need it |
 | D23 | Derive new usernames from the email, or keep asking for one | Derive |
 | D25 | Invites: lifetime, and which roles may be invited | 24h; health workers only (doctors keep their own invite flows); admins get admin-set passwords |
-| D26 | Backstop if the password-change webhook fails | Reconcile every 5 minutes against `credentials.password.updated_at`. The alternative, checking the Kratos session on every request with a short cache, brings back a per-request Ory dependency |
+| D26 | Guarantee of `sv++` after a password change, given the webhook is asynchronous with one attempt (§5.1) | Reconcile every 5 minutes against `credentials.password.updated_at`, so a missed webhook leaves app sessions alive for at most 5 minutes; Kratos sessions are revoked by the hook itself. The alternative, checking the Kratos session on every request with a short cache, brings back a per-request Ory dependency |
 | D27 | Force a password change at the next login after an admin sets one | Yes: an `accounts.must_change_password` flag; the callback sends the user to `/settings` first |
 
 ---
@@ -841,3 +848,27 @@ Run `docker compose up -d kratos hydra`, then `python ory/smoke.py`. It is safe 
   - The frontend then shows its retry screen instead of sending the user to `/login`.
 - **`backend/app/routers/accounts.py` `_account_is_referenced` misses `capture_sessions.created_by`.** That foreign key has no `ON DELETE`, so it blocks the delete (`0015_capture_sessions.py:44`), and deleting an account that created a capture session returns 500 instead of 409 `account_in_use`.
 - **Login never checks `Doctor.active`** (`routers/auth.py:53-59`), and sessions can't be revoked (`deps.py:53-71`). `sv` fixes the second; D4 decides the first.
+
+## Appendix C. Phase 0 spikes (#212)
+
+All on Kratos and Hydra v26.2.0, 2026-12-07. The stack runs under its own compose project, so it doesn't touch the dev stack:
+
+```sh
+POSTGRES_PORT=55432 docker compose -p haputele-spike -f docker-compose.yml \
+  -f ory/spikes/subpath/compose.yml up -d kratos hydra caddy
+KRATOS_PUBLIC=http://localhost:8080/.ory/kratos/public KRATOS_BACKCHANNEL=http://localhost:4433 \
+HYDRA_PUBLIC=http://localhost:8080/.ory/hydra HYDRA_BACKCHANNEL=http://localhost:4444 \
+  python ory/smoke.py
+```
+
+| Question | Result | Changed in the plan |
+|---|---|---|
+| Can Kratos and Hydra live on sub-paths of one origin? (D19) | Yes. The full smoke test passes through Caddy with sub-path base URL and issuer. | §2.7; D19 decided |
+| Which public paths does a browser need? (D1) | 9 Kratos paths and 2 Hydra paths carry login, consent, logout, recovery codes, invites and the settings flow. Everything else answers 404. | §8.5 allowlist |
+| Can Caddy rate-limit the login and code POSTs? (§3.7) | Yes, with `caddy-ratelimit` in a custom build: 429 plus `Retry-After` past the limit, GETs unaffected. | §3.7; Phase 3 builds the image |
+| Can the app start recovery? (§3.7, D13) | Not through a server-created self-service flow: the browser ends with no session. Yes through admin recovery codes that the app mails: lookup by email ignores case, 5 wrong codes kill a flow, codes expire as set. A newer code doesn't cancel an older one. | §3.5, §3.7, §5.2(i); Kratos sends no mail |
+| What happens when the password webhook fails? (D26) | Synchronous: password saved, but other sessions survive, the user sees the internal URL, and recovery fails outright. Asynchronous after `revoke_active_sessions`: always succeeds and revokes, but one attempt only. | §5.1 (async, revoke first); reconcile is the guarantee |
+| Do the callback's redirect and cookies survive the dev rewrite? | Yes: 302/303, an external `Location` and four `Set-Cookie` headers pass through `next dev` unchanged. Production doesn't use the rewrite: Caddy proxies `/api` to FastAPI. | §2.7 |
+| What does a custom renderer need? (D10) | Four node kinds and flow or field messages; `@ory/client-fetch` 1.22.66 works once it sends `Accept: application/json`. | §3.6 |
+
+Files: `ory/spikes/subpath/` (Caddyfile with the allowlist and rate limits, compose override), `ory/spikes/caddy/Dockerfile` (Caddy with the rate-limit module), `ory/spikes/webhook/` (receiver, hook configs, driver: `python ory/spikes/webhook/run.py`). `ory/smoke.py` now also fetches flows by ID and sets an invitee's password in the settings flow, and its public and back-channel URLs can be overridden.

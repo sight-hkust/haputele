@@ -1,0 +1,69 @@
+# Phase 0 spike (#212): Kratos and Hydra on sub-paths of one origin, the way
+# production would serve them (plan §2.7). :8080 stands in for the app's
+# https origin.
+#
+# Only the paths a browser needs are proxied (plan §8.5, D1); everything else
+# under /.ory/ is a 404, so a bug in an endpoint we don't use isn't reachable.
+# Server-to-server calls (Hydra's token endpoint and JWKS, Kratos API flows
+# and the admin APIs) go over the internal network instead. Requests are
+# logged, so a smoke run shows which paths were used.
+{
+	admin off
+	order rate_limit before handle
+}
+
+:8080 {
+	log {
+		output stdout
+		format json
+	}
+
+	# Per-IP limits on the two POSTs that check a secret (plan §3.7): a
+	# password, and a recovery code. Kratos has no limits of its own. Clinic
+	# staff often share one public IP, so the limits are per IP but generous;
+	# the spike value is low to make the 429 easy to see.
+	rate_limit {
+		zone kratos_login {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/login
+			}
+			key {remote_host}
+			events {$LOGIN_EVENTS:30}
+			window 1m
+		}
+		zone kratos_recovery_code {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/recovery
+			}
+			key {remote_host}
+			events {$LOGIN_EVENTS:30}
+			window 1m
+		}
+	}
+
+	# Login, settings, recovery code entry and the error page. Recovery flows
+	# are never created publicly: the app starts them (plan §3.7). Registration
+	# is off. Logout goes through Hydra, which ends the Kratos session itself.
+	@kratos path /.ory/kratos/public/self-service/login/browser /.ory/kratos/public/self-service/login/flows /.ory/kratos/public/self-service/login /.ory/kratos/public/self-service/settings/browser /.ory/kratos/public/self-service/settings/flows /.ory/kratos/public/self-service/settings /.ory/kratos/public/self-service/recovery/flows /.ory/kratos/public/self-service/recovery /.ory/kratos/public/self-service/errors
+	handle @kratos {
+		uri strip_prefix /.ory/kratos/public
+		reverse_proxy kratos:4433
+	}
+
+	# The authorization endpoint (login and consent round trips) and
+	# RP-initiated logout.
+	@hydra path /.ory/hydra/oauth2/auth /.ory/hydra/oauth2/sessions/logout
+	handle @hydra {
+		uri strip_prefix /.ory/hydra
+		reverse_proxy hydra:4444
+	}
+
+	handle /.ory/* {
+		respond 404
+	}
+	handle {
+		respond "app" 200
+	}
+}

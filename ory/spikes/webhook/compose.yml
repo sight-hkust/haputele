@@ -1,0 +1,23 @@
+# Phase 0 spike (#212): what Kratos does when the after-password webhook
+# fails (plan §5.1, D26). Layers hooks.yml over the dev config and adds a
+# receiver whose answer can be switched between success and failure.
+#
+#   docker compose -p haputele-spike -f docker-compose.yml \
+#     -f ory/spikes/webhook/compose.yml up -d kratos hook
+#   python ory/spikes/webhook/run.py
+#
+# HOOKS=hooks-async.yml runs the variant: revoke first, webhook asynchronous.
+services:
+  kratos:
+    command: ["serve", "--config", "/etc/config/kratos/kratos.yml",
+              "--config", "/etc/config/spike/hooks.yml", "--dev", "--watch-courier"]
+    volumes:
+      - ./ory/spikes/webhook/${HOOKS:-hooks.yml}:/etc/config/spike/hooks.yml:ro
+
+  hook:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/hook.py"]
+    volumes:
+      - ./ory/spikes/webhook/hook.py:/hook.py:ro
+    ports:
+      - "127.0.0.1:8099:8000"
