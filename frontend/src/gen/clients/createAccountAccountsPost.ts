@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function createAccountAccountsPost<ThrowOnError extends boolean = true>(options: Options<CreateAccountAccountsPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateAccountAccountsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<CreateAccountAccountsPostResponses, ThrowOnError>({ method: 'POST', url: '/accounts', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<CreateAccountAccountsPostResponses, ThrowOnError>>(apiClient<CreateAccountAccountsPostResponses, ThrowOnError>({ method: 'POST', url: '/accounts', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

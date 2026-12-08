@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function uploadAttachmentAppointmentsApptIdAttachmentsPost<ThrowOnError extends boolean = true>(options: Options<UploadAttachmentAppointmentsApptIdAttachmentsPostOptions, ThrowOnError>): Unwrappable<RequestResult<UploadAttachmentAppointmentsApptIdAttachmentsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UploadAttachmentAppointmentsApptIdAttachmentsPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/attachments', security: [securitySchemes.SessionCookie], contentType: { request: 'multipart/form-data' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UploadAttachmentAppointmentsApptIdAttachmentsPostResponses, ThrowOnError>>(apiClient<UploadAttachmentAppointmentsApptIdAttachmentsPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/attachments', security: [securitySchemes.SessionCookie], contentType: { request: 'multipart/form-data' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

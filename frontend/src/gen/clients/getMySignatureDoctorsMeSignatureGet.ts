@@ -15,5 +15,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function getMySignatureDoctorsMeSignatureGet<ThrowOnError extends boolean = true>(options: Options<GetMySignatureDoctorsMeSignatureGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<GetMySignatureDoctorsMeSignatureGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetMySignatureDoctorsMeSignatureGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors/me/signature', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetMySignatureDoctorsMeSignatureGetResponses, ThrowOnError>>(apiClient<GetMySignatureDoctorsMeSignatureGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors/me/signature', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

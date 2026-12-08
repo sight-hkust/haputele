@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function createAppointmentAppointmentsPost<ThrowOnError extends boolean = true>(options: Options<CreateAppointmentAppointmentsPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateAppointmentAppointmentsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<CreateAppointmentAppointmentsPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<CreateAppointmentAppointmentsPostResponses, ThrowOnError>>(apiClient<CreateAppointmentAppointmentsPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

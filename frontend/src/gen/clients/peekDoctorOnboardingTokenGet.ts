@@ -22,5 +22,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function peekDoctorOnboardingTokenGet<ThrowOnError extends boolean = true>(options: Options<PeekDoctorOnboardingTokenGetOptions, ThrowOnError>): Unwrappable<RequestResult<PeekDoctorOnboardingTokenGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<PeekDoctorOnboardingTokenGetResponses, ThrowOnError>({ method: 'GET', url: '/doctor-onboarding/{token}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<PeekDoctorOnboardingTokenGetResponses, ThrowOnError>>(apiClient<PeekDoctorOnboardingTokenGetResponses, ThrowOnError>({ method: 'GET', url: '/doctor-onboarding/{token}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

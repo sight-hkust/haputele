@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function getSessionConsentAppointmentsApptIdConsentGet<ThrowOnError extends boolean = true>(options: Options<GetSessionConsentAppointmentsApptIdConsentGetOptions, ThrowOnError>): Unwrappable<RequestResult<GetSessionConsentAppointmentsApptIdConsentGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetSessionConsentAppointmentsApptIdConsentGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments/{appt_id}/consent', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetSessionConsentAppointmentsApptIdConsentGetResponses, ThrowOnError>>(apiClient<GetSessionConsentAppointmentsApptIdConsentGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments/{appt_id}/consent', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

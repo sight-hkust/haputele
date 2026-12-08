@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function submitConsultationConsultationsCidSubmitPost<ThrowOnError extends boolean = true>(options: Options<SubmitConsultationConsultationsCidSubmitPostOptions, ThrowOnError>): Unwrappable<RequestResult<SubmitConsultationConsultationsCidSubmitPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<SubmitConsultationConsultationsCidSubmitPostResponses, ThrowOnError>({ method: 'POST', url: '/consultations/{cid}/submit', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<SubmitConsultationConsultationsCidSubmitPostResponses, ThrowOnError>>(apiClient<SubmitConsultationConsultationsCidSubmitPostResponses, ThrowOnError>({ method: 'POST', url: '/consultations/{cid}/submit', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

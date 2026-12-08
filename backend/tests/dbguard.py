@@ -22,7 +22,7 @@ whose only purpose is to re-enable deleting the data we are protecting, and a
 flag that exists can be left set by a stray export. A database that needs to
 run this suite can be renamed.
 
-The scratch databases in test_migration_0017_username_whitespace.py
+The scratch databases that migration tests make through tests/migrations.py
 (`haputele_mig_<uuid>`) are unaffected: they are created by that module and
 handed to alembic through a subprocess environment, and never become the base
 URL this guard inspects.

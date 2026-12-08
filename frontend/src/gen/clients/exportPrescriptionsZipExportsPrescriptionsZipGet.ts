@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function exportPrescriptionsZipExportsPrescriptionsZipGet<ThrowOnError extends boolean = true>(options: Options<ExportPrescriptionsZipExportsPrescriptionsZipGetOptions, ThrowOnError>): Unwrappable<RequestResult<ExportPrescriptionsZipExportsPrescriptionsZipGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ExportPrescriptionsZipExportsPrescriptionsZipGetResponses, ThrowOnError>({ method: 'GET', url: '/exports/prescriptions.zip', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ExportPrescriptionsZipExportsPrescriptionsZipGetResponses, ThrowOnError>>(apiClient<ExportPrescriptionsZipExportsPrescriptionsZipGetResponses, ThrowOnError>({ method: 'GET', url: '/exports/prescriptions.zip', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

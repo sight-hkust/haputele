@@ -16,5 +16,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function createCaptureSessionCaptureSessionsPost<ThrowOnError extends boolean = true>(options: Options<CreateCaptureSessionCaptureSessionsPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateCaptureSessionCaptureSessionsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<CreateCaptureSessionCaptureSessionsPostResponses, ThrowOnError>({ method: 'POST', url: '/capture/sessions', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<CreateCaptureSessionCaptureSessionsPostResponses, ThrowOnError>>(apiClient<CreateCaptureSessionCaptureSessionsPostResponses, ThrowOnError>({ method: 'POST', url: '/capture/sessions', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

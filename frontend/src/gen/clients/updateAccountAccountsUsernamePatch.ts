@@ -18,5 +18,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function updateAccountAccountsUsernamePatch<ThrowOnError extends boolean = true>(options: Options<UpdateAccountAccountsUsernamePatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateAccountAccountsUsernamePatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UpdateAccountAccountsUsernamePatchResponses, ThrowOnError>({ method: 'PATCH', url: '/accounts/{username}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UpdateAccountAccountsUsernamePatchResponses, ThrowOnError>>(apiClient<UpdateAccountAccountsUsernamePatchResponses, ThrowOnError>({ method: 'PATCH', url: '/accounts/{username}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

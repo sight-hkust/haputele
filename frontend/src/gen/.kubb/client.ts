@@ -76,7 +76,7 @@ export const isResponseError = core.isResponseError as <TResponses = unknown, TR
 export const defaultTransport = async (request: core.ResolvedRequest): Promise<TransportResult> => {
   const nativeRequest = new Request(request.url, toRequestInit(request))
   // `Request` drops the non-standard `next` field, so Next.js reads it from the init.
-  const nextInit: NativeOptions | undefined = request.options?.next ? { next: request.options.next } : undefined
+  const nextInit: NativeOptions | undefined = request.options?.next ? { next: request.options.next as Record<string, unknown> } : undefined
   const response = await globalThis.fetch(nativeRequest, nextInit)
 
   return { webResponse: response, request: nativeRequest, response }
@@ -89,6 +89,16 @@ export const client: ClientInstance = createLazyClient((config) => createClientC
 client.setConfig(defaultConfig)
 
 export const createClient: ClientInstance['createClient'] = client.createClient
+
+/**
+ * Creates a client from `.kubb/config.ts` and `config` that sends through `fetch`. It takes nothing from the shared `client`.
+ */
+export function createFetch(config: ClientConfig = {}): ClientInstance {
+  const api = createClientCore({ defaultTransport, ...defaultConfig })
+  api.setConfig(config)
+
+  return api
+}
 
 /**
  * The security schemes from the spec by name. A generated call sends one of them to the `auth` resolver.

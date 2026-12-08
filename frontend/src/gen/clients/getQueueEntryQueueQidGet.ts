@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function getQueueEntryQueueQidGet<ThrowOnError extends boolean = true>(options: Options<GetQueueEntryQueueQidGetOptions, ThrowOnError>): Unwrappable<RequestResult<GetQueueEntryQueueQidGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetQueueEntryQueueQidGetResponses, ThrowOnError>({ method: 'GET', url: '/queue/{qid}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetQueueEntryQueueQidGetResponses, ThrowOnError>>(apiClient<GetQueueEntryQueueQidGetResponses, ThrowOnError>({ method: 'GET', url: '/queue/{qid}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

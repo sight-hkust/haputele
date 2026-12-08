@@ -102,9 +102,9 @@ Sources: `app/setup/page.tsx`, `routers/setup.py`, `middleware/setup_gate.py`, `
 
 **Story:** As a staff member, one login takes me to my own workspace and preserves only a safe same-role return path.
 
-Credentials are submitted verbatim, not trimmed. Password reveal and caps-lock hints are available. Invalid credentials do not reveal account existence. Correct-password owners see disabled/pending/rejected status. Unreachable bootstrap displays a retry screen rather than pretending the session expired. Sign-out posts logout then replaces the document to discard caches. Unsafe authenticated requests echo CSRF; backend ACLs remain authoritative.
+Credentials are submitted verbatim, not trimmed. Password reveal and caps-lock hints are available. Invalid credentials do not reveal account existence. Correct-password owners see disabled/pending/rejected status; a deactivated doctor counts as disabled. Each session carries the account's `session_version`, checked on every request, so disabling an account, a password reset by someone else or by invite link, or rejecting or deactivating a doctor ends its existing sessions at once; a sys-admin changing their own password stays signed in on that browser only. Unreachable bootstrap displays a retry screen rather than pretending the session expired. Sign-out posts logout (CSRF-checked, but valid even for an ended session) then replaces the document to discard caches. Unsafe authenticated requests echo CSRF; backend ACLs remain authoritative.
 
-Sources: `lib/auth.tsx`, `lib/api.ts`, `(app)/layout.tsx`, `routers/auth.py`, `deps.py`. Storybook: public login variants, four Topbar/RoleBadge roles, **Sign In And Search Patients**.
+Sources: `lib/auth.tsx`, `lib/api.ts`, `(app)/layout.tsx`, `routers/auth.py`, `deps.py`, `services/sessions.py`. Storybook: public login variants, four Topbar/RoleBadge roles, **Sign In And Search Patients**.
 
 ### Admin and doctor: invite, onboard and approve
 

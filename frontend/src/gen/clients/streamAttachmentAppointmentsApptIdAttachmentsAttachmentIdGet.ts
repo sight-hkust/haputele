@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGet<ThrowOnError extends boolean = true>(options: Options<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions, ThrowOnError>): Unwrappable<RequestResult<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments/{appt_id}/attachments/{attachment_id}', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetResponses, ThrowOnError>>(apiClient<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments/{appt_id}/attachments/{attachment_id}', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

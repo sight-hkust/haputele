@@ -18,5 +18,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function reissueInviteDoctorsDoctorIdInvitesPost<ThrowOnError extends boolean = true>(options: Options<ReissueInviteDoctorsDoctorIdInvitesPostOptions, ThrowOnError>): Unwrappable<RequestResult<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/invites', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>>(apiClient<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/invites', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

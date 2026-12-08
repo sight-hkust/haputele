@@ -15,5 +15,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function captureSessionStatusCaptureSessionsSessionIdGet<ThrowOnError extends boolean = true>(options: Options<CaptureSessionStatusCaptureSessionsSessionIdGetOptions, ThrowOnError>): Unwrappable<RequestResult<CaptureSessionStatusCaptureSessionsSessionIdGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<CaptureSessionStatusCaptureSessionsSessionIdGetResponses, ThrowOnError>({ method: 'GET', url: '/capture/sessions/{session_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<CaptureSessionStatusCaptureSessionsSessionIdGetResponses, ThrowOnError>>(apiClient<CaptureSessionStatusCaptureSessionsSessionIdGetResponses, ThrowOnError>({ method: 'GET', url: '/capture/sessions/{session_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

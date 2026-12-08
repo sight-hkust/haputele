@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function livekitWebhookLivekitWebhookPost<ThrowOnError extends boolean = true>(options: Options<LivekitWebhookLivekitWebhookPostOptions, ThrowOnError> = {}): Unwrappable<RequestResult<LivekitWebhookLivekitWebhookPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<LivekitWebhookLivekitWebhookPostResponses, ThrowOnError>({ method: 'POST', url: '/livekit/webhook', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<LivekitWebhookLivekitWebhookPostResponses, ThrowOnError>>(apiClient<LivekitWebhookLivekitWebhookPostResponses, ThrowOnError>({ method: 'POST', url: '/livekit/webhook', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

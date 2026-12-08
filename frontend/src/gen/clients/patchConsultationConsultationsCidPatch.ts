@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function patchConsultationConsultationsCidPatch<ThrowOnError extends boolean = true>(options: Options<PatchConsultationConsultationsCidPatchOptions, ThrowOnError>): Unwrappable<RequestResult<PatchConsultationConsultationsCidPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<PatchConsultationConsultationsCidPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/consultations/{cid}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<PatchConsultationConsultationsCidPatchResponses, ThrowOnError>>(apiClient<PatchConsultationConsultationsCidPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/consultations/{cid}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

@@ -26,6 +26,23 @@ Once the containers are up:
 
 `?full=true` switches `/health` to a readiness probe: Postgres (`SELECT 1`), the object store (`head_bucket`), and LiveKit (TCP reachability of `LIVEKIT_URL`; empty URL → `not_configured`, which is not a failure) are checked concurrently. Every check is hard-bounded at ~2s and the whole probe is capped at 3s — a hung check is abandoned and reported as `timed out`, so the response can never stall. The response gains a `dependencies` block where each probed entry carries its measured `latency_ms`; error entries carry the exception class name only (internal endpoints stay out of the unauthenticated body; full detail goes to the api logs). Any failing configured dependency → `status: "degraded"` + `503`. Results are single-flight and cached for ~2s, so hammering the probe does not multiply connections to the backing services.
 
+### Ory (Kratos and Hydra), opt-in
+
+Kratos and Hydra are being introduced to replace the in-house login. The app doesn't use them yet, so they only start with the `ory` profile:
+
+```bash
+docker compose --profile ory up -d    # or set COMPOSE_PROFILES=ory in .env
+python3 ory/smoke.py                  # checks the stack end to end (standard library only)
+```
+
+| Service  | URL |
+|----------|-----|
+| Kratos (identity) | http://localhost:4433 public, http://localhost:4434 admin |
+| Hydra (OIDC provider) | http://localhost:4444 public, http://localhost:4445 admin |
+| Mailpit (dev inbox for Kratos mail) | http://localhost:8025 |
+
+They run with dev-only config and secrets from `ory/`, keep their data in the `kratos` and `hydra` databases of the same Postgres, and bind every port to loopback. 4433 and 4444 are fixed, because `ory/*.yml` names them; move the others with `KRATOS_ADMIN_PORT`, `HYDRA_ADMIN_PORT` and `MAILPIT_PORT`. The `kratos` and `hydra` databases are created on first start, also on an existing `db` volume. The migration plan is in [`docs/ory-auth-migration.md`](docs/ory-auth-migration.md).
+
 ### Test video calls locally with Docker LiveKit
 
 From the repo root, run `./scripts/local-livekit` to build and start the development stack with LiveKit. Open the app at `http://localhost:3000` (or your configured `FRONTEND_PORT`). The launcher uses Docker Compose 2.24.4+ and Python 3. It reads the current IPv4 address of `en0` on macOS. On Linux or a Mac using another interface, supply its address explicitly, for example `HAPUTELE_MEDIA_IP=192.168.1.25 ./scripts/local-livekit`. Run the launcher again after changing networks so Compose updates the published media ports and advertised address.
@@ -141,7 +158,7 @@ Env/YAML config covers secrets and pre-boot infrastructure (DB URL, JWT secret, 
 
 ## Hosting
 
-The compose stack is portable — copy this directory to any Docker host and run `docker compose up --build`. For production override at minimum:
+The compose stack is portable — copy this directory to any Docker host and run `docker compose up --build`. Leave the `ory` profile off: its config and secrets in `ory/` are for development only. For production override at minimum:
 
 - `JWT_SECRET` (long random string)
 - `POSTGRES_PASSWORD`

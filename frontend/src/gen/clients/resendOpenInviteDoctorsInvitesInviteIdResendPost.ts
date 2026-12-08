@@ -20,5 +20,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function resendOpenInviteDoctorsInvitesInviteIdResendPost<ThrowOnError extends boolean = true>(options: Options<ResendOpenInviteDoctorsInvitesInviteIdResendPostOptions, ThrowOnError>): Unwrappable<RequestResult<ResendOpenInviteDoctorsInvitesInviteIdResendPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ResendOpenInviteDoctorsInvitesInviteIdResendPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/invites/{invite_id}/resend', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ResendOpenInviteDoctorsInvitesInviteIdResendPostResponses, ThrowOnError>>(apiClient<ResendOpenInviteDoctorsInvitesInviteIdResendPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/invites/{invite_id}/resend', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

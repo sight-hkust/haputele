@@ -27,6 +27,7 @@ from ..deps import db_dep
 from ..errors import conflict, unauthorized, unprocessable
 from ..models import Account, SetupToken, SystemConfig
 from ..security import (
+    SETUP_TOKEN_TYPE,
     create_token,
     decode_token,
     generate_csrf_token,
@@ -60,7 +61,7 @@ def _sha256(token: str) -> str:
 def _mint_setup_session() -> tuple[str, datetime]:
     expires = datetime.now(timezone.utc) + timedelta(minutes=SETUP_JWT_TTL_MIN)
     token = jwt.encode(
-        {"sub": SETUP_JWT_SUBJECT, "role": SETUP_JWT_ROLE, "exp": expires},
+        {"sub": SETUP_JWT_SUBJECT, "role": SETUP_JWT_ROLE, "typ": SETUP_TOKEN_TYPE, "exp": expires},
         settings.JWT_SECRET,
         algorithm=settings.JWT_ALG,
     )
@@ -88,7 +89,7 @@ def _require_setup_session(
     if not token:
         raise unauthorized("setup_session_invalid")
     try:
-        payload = decode_token(token)
+        payload = decode_token(token, typ=SETUP_TOKEN_TYPE)
     except jwt.ExpiredSignatureError:
         raise unauthorized("setup_session_invalid")
     except jwt.PyJWTError:
@@ -196,11 +197,12 @@ def initialize(
     if db.get(Account, body.sysAdmin.username) is not None:
         raise unprocessable("setup_username_taken")
 
-    db.add(Account(
+    sysadmin = Account(
         username=body.sysAdmin.username,
         password=hash_password(body.sysAdmin.password),
         role=SYSADMIN_ROLE,
-    ))
+    )
+    db.add(sysadmin)
 
     cfg = db.get(SystemConfig, 1)
     if cfg is None:
@@ -247,7 +249,9 @@ def initialize(
     # mint failure here leaves the system initialized and the operator
     # able to recover via POST /auth/login. Cookies aren't part of the
     # DB transaction, so we don't try to roll back.
-    session_token, expires_at = create_token(body.sysAdmin.username, SYSADMIN_ROLE)
+    session_token, expires_at = create_token(
+        sysadmin.username, SYSADMIN_ROLE, sysadmin.session_version,
+    )
     set_session_cookies(
         response,
         session_token=session_token,

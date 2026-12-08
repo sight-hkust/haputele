@@ -27,6 +27,7 @@ from ..schemas import (
 from ..security import hash_password
 from ..services import doctor_invites as invites
 from ..services.email import is_configured as email_configured, send_templated
+from ..services.sessions import revoke_sessions, revoke_sessions_of
 from ..services.signature import decode_rubber_stamp, decode_signature
 from ..services.storage import delete_object, get_bytes, object_key, put_bytes
 
@@ -444,6 +445,7 @@ def reject_doctor(
     doctor.rejected_by = user.username
     doctor.rejected_reason = (payload.reason or "").strip() or None
     doctor.active = False
+    revoke_sessions_of(db, doctor.username)
     db.commit()
     db.refresh(doctor)
     _logger.info(
@@ -804,8 +806,12 @@ def update_doctor(doctor_id: int, payload: DoctorUpdate, db: Session = Depends(d
         account = db.get(Account, doctor.username)
         if account:
             account.password = hash_password(data.pop("password"))
+            revoke_sessions(account)
     else:
         data.pop("password", None)
+
+    if data.get("active") is False:
+        revoke_sessions_of(db, doctor.username)
 
     # clearDefaultSignature wins over a supplied image, same as update_me.
     clear_sig = data.pop("clearDefaultSignature", False)
@@ -846,6 +852,7 @@ def delete_doctor(doctor_id: int, db: Session = Depends(db_dep)):
     if not doctor:
         raise not_found("doctor_not_found")
     doctor.active = False
+    revoke_sessions_of(db, doctor.username)
     db.commit()
     return None
 
