@@ -1,28 +1,22 @@
-"""Phase 0 follow-up spike (#212): why Kratos recovery stays off.
+"""Phase 0 follow-up spike (#212): recovery and setup codes, all in Kratos.
 
-The review of #214 found that an *expired* admin-issued recovery flow, opened
-on the public /self-service/recovery path, makes Kratos create a fresh
-browser flow that accepts any email address. This driver shows that, shows
-that turning recovery off doesn't stop it, and checks the design that
-replaces Kratos recovery: the app sets passwords through the admin API.
+The design (plan §3.3, §3.7, D28): Kratos owns recovery, password changes
+and its password policy. Admins never set passwords: they issue a one-time
+setup code (a Kratos admin recovery code), which the user redeems on
+Kratos's recovery page before choosing a password in the settings flow.
+Brute force is bounded at Caddy (ory/spikes/subpath/probe.py checks the
+limits).
 
-Three Kratos configurations, set through ory/spikes/subpath/compose.yml:
+Runs through Caddy, the way a browser would, against the sub-path spike:
 
-    mode          KRATOS_RECOVERY_ENABLED  KRATOS_CODE_ENABLED
-    on            true                     true    (#197's dev config)
-    recovery-off  false                    true
-    off           false                    false   (the design; the default)
+    export POSTGRES_PORT=55432
+    docker compose -p haputele-spike --profile ory -f docker-compose.yml \\
+      -f ory/spikes/subpath/compose.yml up -d --wait kratos hydra caddy mailpit
+    python3 ory/spikes/recovery/run.py
 
-For each, restart Kratos and run the driver with the mode's name, e.g.
-
-    KRATOS_RECOVERY_ENABLED=true KRATOS_CODE_ENABLED=true POSTGRES_PORT=55432 \\
-      docker compose -p haputele-spike --profile ory -f docker-compose.yml \\
-      -f ory/spikes/subpath/compose.yml up -d kratos hydra caddy mailpit
-    python3 ory/spikes/recovery/run.py on
-
-Each check prints PASS when Kratos does what its label says. In modes `on`
-and `recovery-off` some labels describe the hole: PASS means it reproduced.
-Standard library only; every run uses fresh identities.
+It makes about 9 recovery POSTs, under Caddy's default limit of 10 a minute
+per IP, so run it at most once a minute. Standard library only; every run
+uses fresh identities. Exits non-zero on any failure.
 """
 import json
 import os
@@ -36,12 +30,10 @@ import urllib.request
 from http.cookiejar import CookieJar
 from typing import Any
 
-KRATOS = "http://localhost:4433"  # Kratos public, directly
 EDGE = "http://localhost:8080/.ory/kratos/public"  # through Caddy
+KRATOS = "http://localhost:4433"  # direct, only for whoami, which isn't proxied
 ADMIN = f"http://localhost:{os.environ.get('KRATOS_ADMIN_PORT', '4434')}"
 MAILPIT = f"http://localhost:{os.environ.get('MAILPIT_PORT', '8025')}"
-MODE = sys.argv[1] if len(sys.argv) > 1 else "off"
-assert MODE in ("on", "recovery-off", "off"), MODE
 RUN = secrets.token_hex(3)
 failures = 0
 
@@ -82,6 +74,19 @@ def check(label, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {label}" + (f"  ({detail})" if detail else ""))
 
 
+def csrf_of(flow):
+    return next(n["attributes"]["value"] for n in flow["ui"]["nodes"]
+                if n["attributes"].get("name") == "csrf_token")
+
+
+def message_ids(payload):
+    ui = (payload or {}).get("ui") or {} if isinstance(payload, dict) else {}
+    ids = [m["id"] for m in ui.get("messages") or []]
+    for node in ui.get("nodes") or []:
+        ids += [m["id"] for m in node.get("messages") or []]
+    return ids
+
+
 def identity(email, password=None):
     body: dict[str, Any] = {"schema_id": "staff", "traits": {"email": email}}
     if password:
@@ -91,9 +96,13 @@ def identity(email, password=None):
     return created["id"]
 
 
-def admin_code(identity_id, expires_in="15m"):
-    return call(PLAIN, "POST", f"{ADMIN}/admin/recovery/code",
-                {"identity_id": identity_id, "expires_in": expires_in})
+def setup_code(identity_id, expires_in="24h"):
+    """What the app's "issue a setup code" action does (plan §5.2(g))."""
+    status, _, issued = call(PLAIN, "POST", f"{ADMIN}/admin/recovery/code",
+                             {"identity_id": identity_id, "expires_in": expires_in})
+    assert status == 201, (status, issued)
+    flow = urllib.parse.parse_qs(urllib.parse.urlparse(issued["recovery_link"]).query)["flow"][0]
+    return flow, issued["recovery_code"]
 
 
 def mails_to(address):
@@ -104,7 +113,9 @@ def mails_to(address):
 
 def code_in(message):
     _, _, full = call(PLAIN, "GET", f"{MAILPIT}/api/v1/message/{message['ID']}")
-    return re.search(r"\b(\d{6})\b", full["Text"]).group(1)
+    found = re.search(r"\b(\d{6})\b", full["Text"])
+    assert found, full["Text"][:200]
+    return found.group(1)
 
 
 def whoami(opener):
@@ -113,101 +124,157 @@ def whoami(opener):
     return status, email
 
 
-def takeover(base, victim):
-    """Try the review's chain on `base`. Returns (what happened, took over?)."""
-    status, _, issued = admin_code(identity(f"attacker+{RUN}-{len(base)}@example.org"), "1s")
-    if status != 201:
-        return f"no admin code ({status})", False
-    expired = urllib.parse.parse_qs(urllib.parse.urlparse(issued["recovery_link"]).query)["flow"][0]
-    time.sleep(2.5)
+def login(email, password):
     b = browser()
-    # A login flow sets Kratos's anti-CSRF cookie, and its token is valid for
-    # any flow under that cookie, even one whose own fetch fails.
-    _, _, login = call(b, "GET", f"{base}/self-service/login/browser")
-    token = next((n["attributes"]["value"] for n in (login or {}).get("ui", {}).get("nodes", [])
-                  if n["attributes"].get("name") == "csrf_token"), None)
-    status, headers, _ = call(b, "GET", f"{base}/self-service/recovery?flow={expired}")
-    query = urllib.parse.parse_qs(urllib.parse.urlparse(headers.get("Location") or "").query)
-    new_id = (query.get("id") or [None])[0]
-    if status != 303 or not new_id:
-        return f"opening the expired flow -> {status}", False
-    status, _, _ = call(b, "POST", f"{base}/self-service/recovery?flow={new_id}",
-                        {"method": "code", "email": victim, "csrf_token": token})
-    time.sleep(3)
-    mail = mails_to(victim)
-    if not mail:
-        return f"new flow {new_id[:8]}, email submit -> {status}, no code mailed", False
-    call(b, "POST", f"{base}/self-service/recovery?flow={new_id}",
-         {"method": "code", "code": code_in(mail[-1]), "csrf_token": token})
-    return f"new flow {new_id[:8]}, code mailed to the victim", whoami(b)[1] == victim
+    _, _, flow = call(b, "GET", f"{EDGE}/self-service/login/browser")
+    status, _, _ = call(b, "POST", f"{EDGE}/self-service/login?flow={flow['id']}", {
+        "method": "password", "identifier": email, "password": password, "csrf_token": csrf_of(flow)})
+    return b if status == 200 else None
 
 
-print(f"mode: {MODE}\n")
+def submit_code(b, flow_id, code, token=None):
+    """Post a code to a recovery flow; returns (status, settings flow id or None)."""
+    body = {"method": "code", "code": code}
+    if token:
+        body["csrf_token"] = token
+    status, _, done = call(b, "POST", f"{EDGE}/self-service/recovery?flow={flow_id}", body)
+    target = (done or {}).get("redirect_browser_to") or "" if isinstance(done, dict) else ""
+    settings = urllib.parse.parse_qs(urllib.parse.urlparse(target).query).get("flow", [None])[0]
+    return status, settings
 
-# 1. The review's chain, directly on Kratos and through Caddy.
-victim = f"victim+{RUN}@example.org"
-identity(victim, "victim-passphrase-01")
-what, took = takeover(KRATOS, victim)
-if MODE == "off":
-    check("directly on Kratos: no recovery flow can be started or respawned", not took, what)
-else:
-    check("directly on Kratos: an expired admin flow respawns and takes over another account",
-          took, what)
-what, took = takeover(EDGE, victim)
-check("through Caddy: nothing reaches a recovery flow", not took, what)
 
-# 2. Modes with codes: a live admin flow, re-submitted with someone else's
-#    email, isn't retargeted. With codes off, the admin API issues none.
-status, _, issued = admin_code(identity(f"attacker2+{RUN}@example.org"))
-if MODE == "off":
-    check("the admin API issues no recovery codes", status != 201, f"status {status}")
-else:
-    other = f"victim2+{RUN}@example.org"
-    identity(other)
+def set_password(b, settings_id, password):
+    _, _, flow = call(b, "GET", f"{EDGE}/self-service/settings/flows?id={settings_id}")
+    status, _, saved = call(b, "POST", f"{EDGE}/self-service/settings?flow={settings_id}", {
+        "method": "password", "password": password, "csrf_token": csrf_of(flow)})
+    return status, saved
+
+
+def updated_at(identity_id):
+    _, _, full = call(PLAIN, "GET", f"{ADMIN}/admin/identities/{identity_id}")
+    return ((full.get("credentials") or {}).get("password") or {}).get("updated_at")
+
+
+# 1. Self-service recovery, started publicly, for a real mailbox.
+email, old = f"nurse+{RUN}@example.org", f"Old-{secrets.token_hex(6)}"
+uid = identity(email, old)
+other_device = login(email, old)
+
+
+def start_recovery(address):
+    """What the recovery page does: start a flow, submit the address."""
     b = browser()
-    call(b, "GET", f"{KRATOS}/self-service/login/browser")
-    fid = urllib.parse.parse_qs(urllib.parse.urlparse(issued["recovery_link"]).query)["flow"][0]
-    status, _, _ = call(b, "POST", f"{KRATOS}/self-service/recovery?flow={fid}",
-                        {"method": "code", "email": other})
-    time.sleep(3)
-    check("a live admin flow doesn't mail a code to a different address",
-          not mails_to(other), f"email submit -> {status}")
-
-# 3. The replacement: the app sets passwords through the admin API.
-invitee = f"invitee+{RUN}@example.org"
-iid = identity(invitee)
-_, _, full = call(PLAIN, "GET", f"{ADMIN}/admin/identities/{iid}")
+    _, _, flow = call(b, "GET", f"{EDGE}/self-service/recovery/browser")
+    token = csrf_of(flow)
+    status, _, _ = call(b, "POST", f"{EDGE}/self-service/recovery?flow={flow['id']}",
+                        {"method": "code", "email": address, "csrf_token": token})
+    return b, flow["id"], token, status
 
 
-def set_password(password):
-    return call(PLAIN, "PUT", f"{ADMIN}/admin/identities/{iid}", {
-        "schema_id": full["schema_id"], "traits": full["traits"], "state": full["state"],
-        "credentials": {"password": {"config": {"password": password}}},
-    })
+b, flow_id, token, status = start_recovery(email.upper())
+check("a recovery started through Caddy accepts the email (any case)", status == 200, f"status {status}")
+_, _, _, unknown_status = start_recovery(f"nobody+{RUN}@example.org")
+check("an unknown address gets the same answer", unknown_status == status, f"status {unknown_status}")
+time.sleep(4)  # the courier polls its queue
+mail = mails_to(email)
+check("Kratos mails the code to the owner's mailbox", len(mail) == 1, f"{len(mail)} mail(s)")
+check("an unknown address gets no mail", not mails_to(f"nobody+{RUN}@example.org"))
+_, settings_id = submit_code(b, flow_id, code_in(mail[-1]), token)
+check("the right code leads to the settings flow", bool(settings_id))
+before = updated_at(uid)
+new = f"New-{secrets.token_hex(6)}"
+status, saved = set_password(b, settings_id, new) if settings_id else (None, None)
+check("the user chooses a new password in Kratos", status == 200 and saved.get("state") == "success",
+      f"status {status}")
+check("recovery signed out the user's other device", whoami(other_device)[0] == 401)
+check("the new password works, the old one doesn't", bool(login(email, new)) and not login(email, old))
+check("credentials.password.updated_at moved (the reconcile job's signal)", updated_at(uid) != before,
+      f"{before} -> {updated_at(uid)}")
 
-
-password = f"Spike-{secrets.token_hex(8)}"
-status, _, updated = set_password(password)
-check("admin PUT sets a first password on a password-less identity", status == 200, f"status {status}")
+# 2. A setup code, handed over in person, for staff with a placeholder
+#    address. No mail goes anywhere.
+placeholder = f"nimal.hw+{RUN}@haputele.local"
+pid = identity(placeholder)
+flow_id, code = setup_code(pid)
 b = browser()
-_, _, flow = call(b, "GET", f"{EDGE}/self-service/login/browser")
-status, _, _ = call(b, "POST", f"{EDGE}/self-service/login?flow={flow['id']}", {
-    "method": "password", "identifier": invitee, "password": password,
-    "csrf_token": next(n["attributes"]["value"] for n in flow["ui"]["nodes"]
-                       if n["attributes"].get("name") == "csrf_token")})
-check("the user signs in with it through Caddy", status == 200 and whoami(b)[1] == invitee, f"status {status}")
-time.sleep(1.1)
-_, _, again = set_password(password + "-2")
-before = ((updated or {}).get("credentials", {}).get("password") or {}).get("updated_at")
-after = ((again or {}).get("credentials", {}).get("password") or {}).get("updated_at")
-# A finding, not a requirement: nothing outside the app can tell from this
-# field that an admin changed a password.
-check("credentials.password.updated_at does NOT move on an admin password change",
-      before == after, f"{before} -> {after}")
-check("changing the password alone leaves the session alive", whoami(b)[0] == 200)
-status, _, _ = call(PLAIN, "DELETE", f"{ADMIN}/admin/identities/{iid}/sessions")
-check("DELETE /admin/identities/{id}/sessions ends it", status == 204 and whoami(b)[0] == 401,
-      f"delete -> {status}")
+call(b, "GET", f"{EDGE}/self-service/recovery/flows?id={flow_id}")
+_, settings_id = submit_code(b, flow_id, code)
+check("a setup code opens the settings flow", bool(settings_id))
+status, saved = set_password(b, settings_id, "password123")
+check("Kratos's policy refuses a breached password", status == 400 and 4000034 in message_ids(saved),
+      f"{message_ids(saved)}")
+status, saved = set_password(b, settings_id, placeholder)
+check("Kratos's policy refuses one too similar to the email", status == 400 and 4000031 in message_ids(saved),
+      f"{message_ids(saved)}")
+chosen = f"Chosen-{secrets.token_hex(6)}"
+status, saved = set_password(b, settings_id, chosen)
+check("the user chooses an acceptable password", status == 200 and saved.get("state") == "success")
+check("they sign in with it through Caddy", bool(login(placeholder, chosen)))
+check("nothing was mailed to the placeholder address", not mails_to(placeholder))
+
+# 3. Setup codes can't be turned on someone else. A live setup-code flow,
+#    given a csrf_token from any login flow (the token is per cookie), will
+#    accept another address and mail that owner a code. That only makes it an
+#    ordinary recovery, which anyone may start: the code goes to the owner's
+#    mailbox, and the attacker's own code stops working in it.
+victim, victim_password = f"victim+{RUN}@example.org", f"Victim-{secrets.token_hex(6)}"
+identity(victim, victim_password)
+victim_session = login(victim, victim_password)
+flow_id, code = setup_code(identity(f"attacker+{RUN}@example.org"))
+b = browser()
+_, _, login_flow = call(b, "GET", f"{EDGE}/self-service/login/browser")
+token = csrf_of(login_flow)
+status, _, _ = call(b, "POST", f"{EDGE}/self-service/recovery?flow={flow_id}",
+                    {"method": "code", "email": victim, "csrf_token": token})
+time.sleep(4)
+check("a live setup-code flow can be pointed at another address; the code goes to that mailbox",
+      status == 200 and len(mails_to(victim)) == 1, f"email submit -> {status}")
+status, settings_id = submit_code(b, flow_id, code, token)
+check("the attacker's own code then signs no one in", not settings_id and whoami(b)[0] == 401,
+      f"status {status}")
+check("and the victim stays signed in", whoami(victim_session)[0] == 200)
+flow_id, code = setup_code(identity(f"attacker2+{RUN}@example.org"), "1s")
+time.sleep(2.5)
+b = browser()
+status, headers, _ = call(b, "GET", f"{EDGE}/self-service/recovery?flow={flow_id}")
+fresh = urllib.parse.parse_qs(urllib.parse.urlparse(headers.get("Location") or "").query).get("id", [None])[0]
+# Not a hole any more: anyone may start a recovery, and its code goes only
+# to the owner's mailbox (check 1). The limits at Caddy bound guessing.
+check("an expired setup code's flow comes back as an ordinary public recovery flow",
+      status == 303 and bool(fresh), f"status {status}")
+status, _ = submit_code(b, flow_id, code)
+check("the expired setup code itself no longer works", status != 422, f"status {status}")
+
+# 4. An admin reset when the old password may be known. Kratos keeps a last
+#    password, and a disabled identity can't redeem a code, so the app ends
+#    the sessions and overwrites the password with random bytes nobody sees,
+#    then issues a setup code.
+email, old = f"leaked+{RUN}@example.org", f"Leaked-{secrets.token_hex(6)}"
+lid = identity(email, old)
+victim_session = login(email, old)
+status, _, body = call(PLAIN, "DELETE", f"{ADMIN}/admin/identities/{lid}/credentials/password")
+check("Kratos won't delete an identity's only password", status == 400, f"status {status}")
+call(PLAIN, "PATCH", f"{ADMIN}/admin/identities/{lid}", [{"op": "replace", "path": "/state", "value": "inactive"}])
+flow_id, code = setup_code(lid)
+b = browser()
+call(b, "GET", f"{EDGE}/self-service/recovery/flows?id={flow_id}")
+status, _ = submit_code(b, flow_id, code)
+check("a disabled identity can't redeem a setup code", status == 401, f"status {status}")
+call(PLAIN, "PATCH", f"{ADMIN}/admin/identities/{lid}", [{"op": "replace", "path": "/state", "value": "active"}])
+status, _, _ = call(PLAIN, "DELETE", f"{ADMIN}/admin/identities/{lid}/sessions")
+check("the reset ends every session", status == 204 and whoami(victim_session)[0] == 401)
+_, _, full = call(PLAIN, "GET", f"{ADMIN}/admin/identities/{lid}")
+status, _, _ = call(PLAIN, "PUT", f"{ADMIN}/admin/identities/{lid}", {
+    "schema_id": full["schema_id"], "traits": full["traits"], "state": "active",
+    "credentials": {"password": {"config": {"password": secrets.token_urlsafe(32)}}}})
+check("the old password is overwritten and no longer works", status == 200 and not login(email, old))
+flow_id, code = setup_code(lid)
+b = browser()
+call(b, "GET", f"{EDGE}/self-service/recovery/flows?id={flow_id}")
+_, settings_id = submit_code(b, flow_id, code)
+chosen = f"Chosen-{secrets.token_hex(6)}"
+status, _ = set_password(b, settings_id, chosen) if settings_id else (None, None)
+check("the user then sets a new password with a setup code", status == 200 and bool(login(email, chosen)))
 
 print("\nALL CHECKS PASSED" if not failures else f"\n{failures} CHECK(S) FAILED")
 sys.exit(1 if failures else 0)

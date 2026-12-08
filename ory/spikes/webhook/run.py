@@ -12,12 +12,17 @@ import json
 import os
 import secrets
 import subprocess
+import time
 import urllib.error
 import urllib.request
 
 KRATOS = os.environ.get("KRATOS_PUBLIC", "http://localhost:8080/.ory/kratos/public")
 ADMIN = "http://localhost:4434"
 HOOK = "http://localhost:8099"
+PROJECT = os.environ.get("COMPOSE_PROJECT_NAME", "haputele-spike")
+# Kratos retries a failing webhook for a few seconds, also when the hook is
+# asynchronous, so the receiver is read only after this many seconds.
+SETTLE = 8
 RUN = secrets.token_hex(3)
 
 
@@ -84,12 +89,23 @@ def hook_mode(status):
     call(plain, "POST", f"{HOOK}/mode", {"status": status})
 
 
-def hook_calls():
-    return call(plain, "GET", f"{HOOK}/")[1]
+def hook_calls(identity_id):
+    """What the receiver got for one identity: attempts, timing, answers."""
+    time.sleep(SETTLE)
+    calls = [c for c in call(plain, "GET", f"{HOOK}/")[1] or []
+             if (c.get("body") or {}).get("identity_id") == identity_id]
+    if not calls:
+        return "nothing"
+    start = calls[0]["at"]
+    events = sorted({c["body"]["event"] for c in calls})
+    timing = ", ".join(f"+{c['at'] - start:.1f}s" for c in calls)
+    answers = sorted({c["answered"] for c in calls})
+    secret_ok = all(c["secret"] == "spike-secret" for c in calls)
+    return f"{len(calls)} call(s) at {timing}; events {events}; answered {answers}; secret header ok: {secret_ok}"
 
 
 def receiver(running):
-    subprocess.run(["docker", "compose", "-p", "haputele-spike", "start" if running else "stop",
+    subprocess.run(["docker", "compose", "-p", PROJECT, "start" if running else "stop",
                     "hook"], check=True, capture_output=True)
 
 
@@ -110,15 +126,15 @@ def settings_case(label, mode):
     status, result = call(a, "POST", f"{KRATOS}/self-service/settings?flow={flow['id']}", {
         "method": "password", "password": new, "csrf_token": csrf_of(flow)})
     if mode == "unreachable":
-        receiver(True)
-    calls = [] if mode == "unreachable" else hook_calls()
+        receiver(True)  # late retries, if any, reach the restarted receiver
+    calls = hook_calls(ident["id"])
     print(f"\n== settings, webhook {mode}")
     print(f"   A was told:          HTTP {status}, state={(result or {}).get('state')}, {messages(result)}")
     print(f"   new password works:  {login(email, new) is not None}")
     print(f"   old password works:  {login(email, old) is not None}")
     print(f"   A still signed in:   {signed_in(a)}")
     print(f"   B still signed in:   {signed_in(b)}")
-    print(f"   webhook got:         {json.dumps(calls)}")
+    print(f"   webhook got:         {calls}")
     return ident["id"]
 
 
@@ -138,11 +154,11 @@ def recovery_case(mode):
                           {"method": "code", "code": rc["recovery_code"]})
     if mode == "unreachable":
         receiver(True)
-    calls = [] if mode == "unreachable" else hook_calls()
+    calls = hook_calls(ident["id"])
     print(f"\n== recovery code, webhook {mode}")
     print(f"   user was told:       HTTP {status}, redirect={(result or {}).get('redirect_browser_to', '')[:50]}, {messages(result)}")
     print(f"   user signed in:      {signed_in(u)}")
-    print(f"   webhook got:         {json.dumps(calls)}")
+    print(f"   webhook got:         {calls}")
 
 
 for case in (200, 500, "unreachable"):

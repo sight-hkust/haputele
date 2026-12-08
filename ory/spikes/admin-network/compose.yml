@@ -3,7 +3,7 @@
 #
 #   POSTGRES_PORT=55432 docker compose -p haputele-spike --profile ory \
 #     -f docker-compose.yml -f ory/spikes/subpath/compose.yml \
-#     -f ory/spikes/admin-network/compose.yml up -d kratos hydra caddy kratos-admin-relay hydra-admin-relay
+#     -f ory/spikes/admin-network/compose.yml up -d --wait kratos hydra caddy kratos-admin-relay hydra-admin-relay
 #   sh ory/spikes/admin-network/check.sh
 #
 # A compose network attaches to a container, not to one of its listeners.

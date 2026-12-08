@@ -3,22 +3,29 @@
 Checks, through http://localhost:8080 (ory/spikes/subpath/Caddyfile):
   1. every path the browser doesn't need answers 404, including the
      server-to-server ones (token, JWKS, whoami, the admin APIs) and the
-     recovery and settings flows;
+     API flows;
   2. path tricks (.., encoded slashes, //, case, ;, NUL) reach nothing new;
   3. writes from another site, by Sec-Fetch-Site or Origin, are refused;
   4. login POSTs past the per-IP limit get 429 with Retry-After, and GETs
-     don't count.
+     don't count;
+  5. recovery POSTs are limited per IP and across all IPs: requests from
+     inside Caddy's container (a second client address) hit the global cap
+     while still under their own per-IP limit.
 
-Start the stack with LOGIN_EVENTS=5 for check 4 (see compose.yml):
+Start Caddy with low limits, and run the probe at most once a minute:
 
-    LOGIN_EVENTS=5 POSTGRES_PORT=55432 docker compose -p haputele-spike --profile ory \\
-      -f docker-compose.yml -f ory/spikes/subpath/compose.yml up -d kratos hydra caddy
+    export POSTGRES_PORT=55432
+    LOGIN_EVENTS=5 RECOVERY_EVENTS=3 RECOVERY_GLOBAL_EVENTS=5 docker compose -p haputele-spike \\
+      --profile ory -f docker-compose.yml -f ory/spikes/subpath/compose.yml up -d --wait kratos hydra caddy
     python3 ory/spikes/subpath/probe.py
 
 Standard library only. Exits non-zero on any failure.
 """
 import http.client
 import json
+import os
+import re
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -29,6 +36,8 @@ HOST, PORT = "localhost", 8080
 ORIGIN = f"http://{HOST}:{PORT}"
 K, H = "/.ory/kratos/public", "/.ory/hydra"
 LIMIT = 5  # LOGIN_EVENTS the stack was started with
+RECOVERY_LIMIT, RECOVERY_GLOBAL = 3, 5  # RECOVERY_EVENTS, RECOVERY_GLOBAL_EVENTS
+CADDY = f"{os.environ.get('COMPOSE_PROJECT_NAME', 'haputele-spike')}-caddy-1"
 failures = 0
 
 
@@ -79,11 +88,9 @@ unlisted = [
     f"{K}/sessions/whoami", f"{K}/sessions", f"{K}/self-service/logout/browser",
     f"{K}/self-service/logout/api", f"{K}/self-service/registration/browser",
     f"{K}/self-service/registration/api", f"{K}/self-service/login/api",
-    f"{K}/self-service/settings/browser", f"{K}/self-service/settings/flows",
-    f"{K}/self-service/settings", f"{K}/self-service/settings/api",
-    f"{K}/self-service/recovery/browser", f"{K}/self-service/recovery/flows",
-    f"{K}/self-service/recovery", f"{K}/self-service/recovery/api",
-    f"{K}/self-service/verification/browser", f"{K}/health/ready", f"{K}/schemas",
+    f"{K}/self-service/settings/api", f"{K}/self-service/recovery/api",
+    f"{K}/self-service/verification/browser", f"{K}/self-service/verification/api",
+    f"{K}/self-service/fed-cm/parameters", f"{K}/health/ready", f"{K}/schemas",
     f"{K}/admin/identities", f"{H}/oauth2/token", f"{H}/.well-known/jwks.json",
     f"{H}/.well-known/openid-configuration", f"{H}/userinfo", f"{H}/oauth2/revoke",
     f"{H}/oauth2/register", f"{H}/oauth2/fallbacks/error", f"{H}/health/ready",
@@ -101,8 +108,9 @@ tricks = [
     f"//.ory/kratos/public/sessions/whoami", f"{K}//sessions/whoami",
     f"{K}/SESSIONS/WHOAMI", f"/.ORY/kratos/public/sessions/whoami",
     f"{K}/self-service/login/browser%00", f"{K}/self-service/login/browser;x",
-    f"{K}/self-service/login/flows/../../recovery/browser",
-    f"{K}/self-service/recovery%2fbrowser", f"{H}/oauth2/auth/../token",
+    f"{K}/self-service/login/flows/../../registration/browser",
+    f"{K}/self-service/registration%2fbrowser", f"{K}/self-service/recovery%2fapi",
+    f"{H}/oauth2/auth/../token",
     f"{H}/oauth2/auth%2f..%2ftoken", f"{H}//oauth2/token", f"/.ory/hydra/./oauth2/token",
     f"/.ory/kratos/public/./sessions/whoami",
 ]
@@ -135,6 +143,35 @@ check(f"login POSTs past {LIMIT} a minute get 429 with Retry-After",
       statuses.count(429) >= 2 and statuses[0] == 400 and bool(retry_after), f"{statuses}, Retry-After {retry_after}")
 status, _, _ = call("GET", f"{K}/self-service/login/flows?id={flow['id']}")
 check("GETs aren't limited", status == 200, f"status {status}")
+
+# 5. Recovery limits. A recovery POST sends a mail or checks a code, so it
+#    is limited per IP and across all IPs (the key is a fixed string).
+_, _, rflow = call("GET", f"{K}/self-service/recovery/browser")
+rtoken = next(n["attributes"]["value"] for n in rflow["ui"]["nodes"] if n["attributes"].get("name") == "csrf_token")
+rpath = f"{K}/self-service/recovery?flow={rflow['id']}"
+status, _, _ = call("POST", rpath, {"method": "code", "email": "nobody@example.org", "csrf_token": rtoken},
+                    {"Sec-Fetch-Site": "cross-site"})
+check("a cross-site recovery POST is refused", status == 404, f"status {status}")
+
+
+def from_caddy():
+    """A recovery POST from inside Caddy's container: another client address."""
+    out = subprocess.run(["docker", "exec", CADDY, "wget", "-S", "-q", "-O", "/dev/null",
+                          "--header", "Content-Type: application/json", "--header", "Accept: application/json",
+                          "--post-data", json.dumps({"method": "code", "email": "nobody@example.org"}),
+                          f"http://127.0.0.1:{PORT}{rpath}"], capture_output=True, text=True)
+    found = re.findall(r"HTTP/1\.1 (\d{3})", out.stderr)
+    return int(found[-1]) if found else None
+
+
+host = [call("POST", rpath, {"method": "code", "email": "nobody@example.org", "csrf_token": rtoken})[0]
+        for _ in range(RECOVERY_LIMIT - 1)]  # the refused cross-site POST counted too
+other = [from_caddy() for _ in range(RECOVERY_LIMIT)]
+check(f"the host stays under its own limit of {RECOVERY_LIMIT}", 429 not in host, f"{host}")
+check(f"a second address is cut off by the global cap of {RECOVERY_GLOBAL} before its own limit",
+      429 not in other[:RECOVERY_GLOBAL - RECOVERY_LIMIT] and other[-1] == 429, f"{other}")
+status, _, _ = call("POST", rpath, {"method": "code", "email": "nobody@example.org", "csrf_token": rtoken})
+check("the host's next recovery POST gets 429", status == 429, f"status {status}")
 
 print("\nALL CHECKS PASSED" if not failures else f"\n{failures} CHECK(S) FAILED")
 sys.exit(1 if failures else 0)

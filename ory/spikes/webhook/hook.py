@@ -1,6 +1,7 @@
 """Webhook receiver for the Phase 0 spike (#212): logs what Kratos sends and
 answers with whatever status was last set through POST /mode {"status": N}."""
 import json
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 state = {"status": 200, "calls": []}
@@ -29,6 +30,7 @@ class Handler(BaseHTTPRequestHandler):
             "secret": self.headers.get("X-Kratos-Webhook-Secret"),
             "body": json.loads(raw or b"null"),
             "answered": state["status"],
+            "at": round(time.time(), 2),
         })
         self._reply(state["status"], {} if state["status"] < 400 else {"error": "spike"})
 
