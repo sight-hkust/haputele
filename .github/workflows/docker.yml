@@ -13,7 +13,10 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
-    branches: [main]
+    # The Ory migration's integration branch (#218) collects one PR per
+    # sub-issue and merges to main only once the cutover is ready, so its
+    # PRs need the same checks.
+    branches: [main, feature/issue-218-ory-auth]
   workflow_dispatch:
 
 # Cancel an in-flight run when a newer commit lands on the same ref.
