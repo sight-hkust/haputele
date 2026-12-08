@@ -4,9 +4,23 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ListAttachmentsAppointmentsApptIdAttachmentsGetOptions, ListAttachmentsAppointmentsApptIdAttachmentsGetStatus200, ListAttachmentsAppointmentsApptIdAttachmentsGetStatus400, ListAttachmentsAppointmentsApptIdAttachmentsGetStatus401, ListAttachmentsAppointmentsApptIdAttachmentsGetStatus403, ListAttachmentsAppointmentsApptIdAttachmentsGetStatus404, ListAttachmentsAppointmentsApptIdAttachmentsGetStatus409, ListAttachmentsAppointmentsApptIdAttachmentsGetStatus422, ListAttachmentsAppointmentsApptIdAttachmentsGetStatus500 } from '../types/ListAttachmentsAppointmentsApptIdAttachmentsGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AttachmentMetaOut } from '../types/AttachmentMetaOut'
 import { listAttachmentsAppointmentsApptIdAttachmentsGet } from '../clients/listAttachmentsAppointmentsApptIdAttachmentsGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type ListAttachmentsAppointmentsApptIdAttachmentsGetOptions = {
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
+
+type ListAttachmentsAppointmentsApptIdAttachmentsGetStatus200 = AttachmentMetaOut[]
 
 export const listAttachmentsAppointmentsApptIdAttachmentsGetQueryKey = ({ path, headers }: Omit<ListAttachmentsAppointmentsApptIdAttachmentsGetOptions, 'headers'> & { headers?: ListAttachmentsAppointmentsApptIdAttachmentsGetOptions['headers'] }) => [{ url: '/appointments/:appt_id/attachments', params: path }] as const
 
@@ -14,7 +28,7 @@ type ListAttachmentsAppointmentsApptIdAttachmentsGetQueryKey = ReturnType<typeof
 
 export function listAttachmentsAppointmentsApptIdAttachmentsGetQueryOptions({ path, headers }: ListAttachmentsAppointmentsApptIdAttachmentsGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listAttachmentsAppointmentsApptIdAttachmentsGetQueryKey({ path, headers })
-  return queryOptions<ListAttachmentsAppointmentsApptIdAttachmentsGetStatus200, ResponseErrorConfig<ListAttachmentsAppointmentsApptIdAttachmentsGetStatus400 | ListAttachmentsAppointmentsApptIdAttachmentsGetStatus401 | ListAttachmentsAppointmentsApptIdAttachmentsGetStatus403 | ListAttachmentsAppointmentsApptIdAttachmentsGetStatus404 | ListAttachmentsAppointmentsApptIdAttachmentsGetStatus409 | ListAttachmentsAppointmentsApptIdAttachmentsGetStatus422 | ListAttachmentsAppointmentsApptIdAttachmentsGetStatus500>, ListAttachmentsAppointmentsApptIdAttachmentsGetStatus200, typeof queryKey>({
+  return queryOptions<ListAttachmentsAppointmentsApptIdAttachmentsGetStatus200, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ListAttachmentsAppointmentsApptIdAttachmentsGetStatus200, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return listAttachmentsAppointmentsApptIdAttachmentsGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

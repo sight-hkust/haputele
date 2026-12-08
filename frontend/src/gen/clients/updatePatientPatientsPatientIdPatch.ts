@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UpdatePatientPatientsPatientIdPatchOptions, UpdatePatientPatientsPatientIdPatchResponses } from '../types/UpdatePatientPatientsPatientIdPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PatientOut } from '../types/PatientOut'
+import type { PatientUpdate } from '../types/PatientUpdate'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UpdatePatientPatientsPatientIdPatchResponses = {
+  '200': PatientOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PATCH /patients/{patient_id}`
  * @summary Update Patient
  */
-export function updatePatientPatientsPatientIdPatch<ThrowOnError extends boolean = true>(options: Options<UpdatePatientPatientsPatientIdPatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdatePatientPatientsPatientIdPatchResponses, ThrowOnError>> {
+export function updatePatientPatientsPatientIdPatch<ThrowOnError extends boolean = true>(options: Options<({
+  body: PatientUpdate;
+  path: ({
+  patient_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UpdatePatientPatientsPatientIdPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UpdatePatientPatientsPatientIdPatchResponses, ThrowOnError>>(apiClient<UpdatePatientPatientsPatientIdPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/patients/{patient_id}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

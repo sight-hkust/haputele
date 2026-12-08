@@ -4,14 +4,31 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { SetupStatusSetupStatusGetOptions, SetupStatusSetupStatusGetResponses } from '../types/SetupStatusSetupStatusGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { SetupStatusOut } from '../types/SetupStatusOut'
 import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
+
+type SetupStatusSetupStatusGetResponses = {
+  '200': SetupStatusOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /setup/status`
  * @summary Setup Status
  */
-export function setupStatusSetupStatusGet<ThrowOnError extends boolean = true>(options: Options<SetupStatusSetupStatusGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<SetupStatusSetupStatusGetResponses, ThrowOnError>> {
+export function setupStatusSetupStatusGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: never | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<SetupStatusSetupStatusGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<SetupStatusSetupStatusGetResponses, ThrowOnError>>(apiClient<SetupStatusSetupStatusGetResponses, ThrowOnError>({ method: 'GET', url: '/setup/status', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

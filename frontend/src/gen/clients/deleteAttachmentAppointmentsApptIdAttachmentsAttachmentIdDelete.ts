@@ -4,14 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteOptions, DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteResponses } from '../types/DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `DELETE /appointments/{appt_id}/attachments/{attachment_id}`
  * @summary Delete Attachment
  */
-export function deleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDelete<ThrowOnError extends boolean = true>(options: Options<DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteResponses, ThrowOnError>> {
+export function deleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDelete<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+  attachment_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteResponses, ThrowOnError>>(apiClient<DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/appointments/{appt_id}/attachments/{attachment_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

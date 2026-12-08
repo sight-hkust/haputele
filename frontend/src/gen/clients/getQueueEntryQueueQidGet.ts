@@ -4,14 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { GetQueueEntryQueueQidGetOptions, GetQueueEntryQueueQidGetResponses } from '../types/GetQueueEntryQueueQidGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueEntryOut } from '../types/QueueEntryOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type GetQueueEntryQueueQidGetResponses = {
+  '200': QueueEntryOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /queue/{qid}`
  * @summary Get Queue Entry
  */
-export function getQueueEntryQueueQidGet<ThrowOnError extends boolean = true>(options: Options<GetQueueEntryQueueQidGetOptions, ThrowOnError>): Unwrappable<RequestResult<GetQueueEntryQueueQidGetResponses, ThrowOnError>> {
+export function getQueueEntryQueueQidGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  qid: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<GetQueueEntryQueueQidGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<GetQueueEntryQueueQidGetResponses, ThrowOnError>>(apiClient<GetQueueEntryQueueQidGetResponses, ThrowOnError>({ method: 'GET', url: '/queue/{qid}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

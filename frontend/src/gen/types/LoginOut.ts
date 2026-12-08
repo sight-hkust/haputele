@@ -18,7 +18,6 @@ export type LoginOut = {
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   expiresAt: string;
 }

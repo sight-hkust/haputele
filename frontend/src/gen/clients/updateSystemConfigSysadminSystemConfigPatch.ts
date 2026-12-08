@@ -4,8 +4,21 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UpdateSystemConfigSysadminSystemConfigPatchOptions, UpdateSystemConfigSysadminSystemConfigPatchResponses } from '../types/UpdateSystemConfigSysadminSystemConfigPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { SystemConfigOut } from '../types/SystemConfigOut'
+import type { SystemConfigUpdateIn } from '../types/SystemConfigUpdateIn'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UpdateSystemConfigSysadminSystemConfigPatchResponses = {
+  '200': SystemConfigOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PATCH /sysadmin/system-config`
@@ -14,7 +27,14 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * change immediately without a restart.
  * @summary Update System Config
  */
-export function updateSystemConfigSysadminSystemConfigPatch<ThrowOnError extends boolean = true>(options: Options<UpdateSystemConfigSysadminSystemConfigPatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateSystemConfigSysadminSystemConfigPatchResponses, ThrowOnError>> {
+export function updateSystemConfigSysadminSystemConfigPatch<ThrowOnError extends boolean = true>(options: Options<({
+  body: SystemConfigUpdateIn;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UpdateSystemConfigSysadminSystemConfigPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UpdateSystemConfigSysadminSystemConfigPatchResponses, ThrowOnError>>(apiClient<UpdateSystemConfigSysadminSystemConfigPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/sysadmin/system-config', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

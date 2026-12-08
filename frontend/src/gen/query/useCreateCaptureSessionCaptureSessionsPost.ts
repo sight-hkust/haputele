@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CreateCaptureSessionCaptureSessionsPostOptions, CreateCaptureSessionCaptureSessionsPostStatus201, CreateCaptureSessionCaptureSessionsPostStatus400, CreateCaptureSessionCaptureSessionsPostStatus401, CreateCaptureSessionCaptureSessionsPostStatus403, CreateCaptureSessionCaptureSessionsPostStatus404, CreateCaptureSessionCaptureSessionsPostStatus409, CreateCaptureSessionCaptureSessionsPostStatus422, CreateCaptureSessionCaptureSessionsPostStatus500 } from '../types/CreateCaptureSessionCaptureSessionsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { CaptureSessionCreateIn } from '../types/CaptureSessionCreateIn'
+import type { CaptureSessionOut } from '../types/CaptureSessionOut'
 import { createCaptureSessionCaptureSessionsPost } from '../clients/createCaptureSessionCaptureSessionsPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const createCaptureSessionCaptureSessionsPostMutationKey = () => [{ url: '/capture/sessions' }] as const
 
 export function createCaptureSessionCaptureSessionsPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = createCaptureSessionCaptureSessionsPostMutationKey()
-  return mutationOptions<CreateCaptureSessionCaptureSessionsPostStatus201, ResponseErrorConfig<CreateCaptureSessionCaptureSessionsPostStatus400 | CreateCaptureSessionCaptureSessionsPostStatus401 | CreateCaptureSessionCaptureSessionsPostStatus403 | CreateCaptureSessionCaptureSessionsPostStatus404 | CreateCaptureSessionCaptureSessionsPostStatus409 | CreateCaptureSessionCaptureSessionsPostStatus422 | CreateCaptureSessionCaptureSessionsPostStatus500>, CreateCaptureSessionCaptureSessionsPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body, headers }) => {
-      return createCaptureSessionCaptureSessionsPost({ ...config, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = createCaptureSessionCaptureSessionsPostMutationKey()
+        return mutationOptions<CaptureSessionOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: CaptureSessionCreateIn;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body, headers }) => {
+            return createCaptureSessionCaptureSessionsPost({ ...config, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

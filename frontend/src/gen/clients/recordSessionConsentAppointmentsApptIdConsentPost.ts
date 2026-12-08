@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { RecordSessionConsentAppointmentsApptIdConsentPostOptions, RecordSessionConsentAppointmentsApptIdConsentPostResponses } from '../types/RecordSessionConsentAppointmentsApptIdConsentPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { SessionConsentIn } from '../types/SessionConsentIn'
+import type { SessionConsentResponse } from '../types/SessionConsentResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type RecordSessionConsentAppointmentsApptIdConsentPostResponses = {
+  '201': SessionConsentResponse;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /appointments/{appt_id}/consent`
  * @summary Record Session Consent
  */
-export function recordSessionConsentAppointmentsApptIdConsentPost<ThrowOnError extends boolean = true>(options: Options<RecordSessionConsentAppointmentsApptIdConsentPostOptions, ThrowOnError>): Unwrappable<RequestResult<RecordSessionConsentAppointmentsApptIdConsentPostResponses, ThrowOnError>> {
+export function recordSessionConsentAppointmentsApptIdConsentPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: SessionConsentIn;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<RecordSessionConsentAppointmentsApptIdConsentPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<RecordSessionConsentAppointmentsApptIdConsentPostResponses, ThrowOnError>>(apiClient<RecordSessionConsentAppointmentsApptIdConsentPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/consent', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

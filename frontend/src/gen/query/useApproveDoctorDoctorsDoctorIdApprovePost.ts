@@ -4,18 +4,28 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ApproveDoctorDoctorsDoctorIdApprovePostOptions, ApproveDoctorDoctorsDoctorIdApprovePostStatus200, ApproveDoctorDoctorsDoctorIdApprovePostStatus400, ApproveDoctorDoctorsDoctorIdApprovePostStatus401, ApproveDoctorDoctorsDoctorIdApprovePostStatus403, ApproveDoctorDoctorsDoctorIdApprovePostStatus404, ApproveDoctorDoctorsDoctorIdApprovePostStatus409, ApproveDoctorDoctorsDoctorIdApprovePostStatus422, ApproveDoctorDoctorsDoctorIdApprovePostStatus500 } from '../types/ApproveDoctorDoctorsDoctorIdApprovePost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOut } from '../types/DoctorOut'
 import { approveDoctorDoctorsDoctorIdApprovePost } from '../clients/approveDoctorDoctorsDoctorIdApprovePost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const approveDoctorDoctorsDoctorIdApprovePostMutationKey = () => [{ url: '/doctors/:doctor_id/approve' }] as const
 
 export function approveDoctorDoctorsDoctorIdApprovePostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = approveDoctorDoctorsDoctorIdApprovePostMutationKey()
-  return mutationOptions<ApproveDoctorDoctorsDoctorIdApprovePostStatus200, ResponseErrorConfig<ApproveDoctorDoctorsDoctorIdApprovePostStatus400 | ApproveDoctorDoctorsDoctorIdApprovePostStatus401 | ApproveDoctorDoctorsDoctorIdApprovePostStatus403 | ApproveDoctorDoctorsDoctorIdApprovePostStatus404 | ApproveDoctorDoctorsDoctorIdApprovePostStatus409 | ApproveDoctorDoctorsDoctorIdApprovePostStatus422 | ApproveDoctorDoctorsDoctorIdApprovePostStatus500>, ApproveDoctorDoctorsDoctorIdApprovePostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return approveDoctorDoctorsDoctorIdApprovePost({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = approveDoctorDoctorsDoctorIdApprovePostMutationKey()
+        return mutationOptions<DoctorOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    doctor_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return approveDoctorDoctorsDoctorIdApprovePost({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

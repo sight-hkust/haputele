@@ -6,8 +6,7 @@
 /**
  * @description Admin's reject payload. `reason` is shown to the doctor on a
  * pending/rejected screen and stored on the Doctor row for audit.
- * @type object
  */
 export type DoctorRejectIn = {
-  reason?: (string | (null | null)) | undefined;
+  reason?: (string | null) | undefined;
 }

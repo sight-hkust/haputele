@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { DoctorSummaryDoctorsSummaryGetOptions, DoctorSummaryDoctorsSummaryGetResponses } from '../types/DoctorSummaryDoctorsSummaryGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorSummaryOut } from '../types/DoctorSummaryOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type DoctorSummaryDoctorsSummaryGetResponses = {
+  '200': DoctorSummaryOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /doctors/summary`
@@ -16,7 +28,14 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * SQL gymnastics the invite-liveness join would need.
  * @summary Doctor Summary
  */
-export function doctorSummaryDoctorsSummaryGet<ThrowOnError extends boolean = true>(options: Options<DoctorSummaryDoctorsSummaryGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<DoctorSummaryDoctorsSummaryGetResponses, ThrowOnError>> {
+export function doctorSummaryDoctorsSummaryGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<DoctorSummaryDoctorsSummaryGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<DoctorSummaryDoctorsSummaryGetResponses, ThrowOnError>>(apiClient<DoctorSummaryDoctorsSummaryGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors/summary', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

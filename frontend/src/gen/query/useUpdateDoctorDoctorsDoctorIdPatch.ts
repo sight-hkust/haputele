@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UpdateDoctorDoctorsDoctorIdPatchOptions, UpdateDoctorDoctorsDoctorIdPatchStatus200, UpdateDoctorDoctorsDoctorIdPatchStatus400, UpdateDoctorDoctorsDoctorIdPatchStatus401, UpdateDoctorDoctorsDoctorIdPatchStatus403, UpdateDoctorDoctorsDoctorIdPatchStatus404, UpdateDoctorDoctorsDoctorIdPatchStatus409, UpdateDoctorDoctorsDoctorIdPatchStatus422, UpdateDoctorDoctorsDoctorIdPatchStatus500 } from '../types/UpdateDoctorDoctorsDoctorIdPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOut } from '../types/DoctorOut'
+import type { DoctorUpdate } from '../types/DoctorUpdate'
 import { updateDoctorDoctorsDoctorIdPatch } from '../clients/updateDoctorDoctorsDoctorIdPatch'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const updateDoctorDoctorsDoctorIdPatchMutationKey = () => [{ url: '/doctors/:doctor_id' }] as const
 
 export function updateDoctorDoctorsDoctorIdPatchMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = updateDoctorDoctorsDoctorIdPatchMutationKey()
-  return mutationOptions<UpdateDoctorDoctorsDoctorIdPatchStatus200, ResponseErrorConfig<UpdateDoctorDoctorsDoctorIdPatchStatus400 | UpdateDoctorDoctorsDoctorIdPatchStatus401 | UpdateDoctorDoctorsDoctorIdPatchStatus403 | UpdateDoctorDoctorsDoctorIdPatchStatus404 | UpdateDoctorDoctorsDoctorIdPatchStatus409 | UpdateDoctorDoctorsDoctorIdPatchStatus422 | UpdateDoctorDoctorsDoctorIdPatchStatus500>, UpdateDoctorDoctorsDoctorIdPatchOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return updateDoctorDoctorsDoctorIdPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = updateDoctorDoctorsDoctorIdPatchMutationKey()
+        return mutationOptions<DoctorOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: DoctorUpdate;
+    path: ({
+    doctor_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return updateDoctorDoctorsDoctorIdPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

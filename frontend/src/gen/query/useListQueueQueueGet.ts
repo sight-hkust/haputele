@@ -4,9 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ListQueueQueueGetOptions, ListQueueQueueGetStatus200, ListQueueQueueGetStatus400, ListQueueQueueGetStatus401, ListQueueQueueGetStatus403, ListQueueQueueGetStatus404, ListQueueQueueGetStatus409, ListQueueQueueGetStatus422, ListQueueQueueGetStatus500 } from '../types/ListQueueQueueGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueEntryOut } from '../types/QueueEntryOut'
 import { listQueueQueueGet } from '../clients/listQueueQueueGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type ListQueueQueueGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: ({
+  status?: (string | null) | undefined;
+  source?: (string | null) | undefined;
+  priority?: (string | null) | undefined;
+  preferredDoctorId?: (number | null) | undefined;
+  patientId?: (number | null) | undefined;
+  from?: (string | null) | undefined;
+  to?: (string | null) | undefined;
+}) | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
+
+type ListQueueQueueGetStatus200 = QueueEntryOut[]
 
 export const listQueueQueueGetQueryKey = ({ query, headers }: Omit<ListQueueQueueGetOptions, 'headers'> & { headers?: ListQueueQueueGetOptions['headers'] } = {}) => [{ url: '/queue' }, ...(query ? [query] : [])] as const
 
@@ -14,7 +34,7 @@ type ListQueueQueueGetQueryKey = ReturnType<typeof listQueueQueueGetQueryKey>
 
 export function listQueueQueueGetQueryOptions({ query, headers }: ListQueueQueueGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listQueueQueueGetQueryKey({ query, headers })
-  return queryOptions<ListQueueQueueGetStatus200, ResponseErrorConfig<ListQueueQueueGetStatus400 | ListQueueQueueGetStatus401 | ListQueueQueueGetStatus403 | ListQueueQueueGetStatus404 | ListQueueQueueGetStatus409 | ListQueueQueueGetStatus422 | ListQueueQueueGetStatus500>, ListQueueQueueGetStatus200, typeof queryKey>({
+  return queryOptions<ListQueueQueueGetStatus200, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ListQueueQueueGetStatus200, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return listQueueQueueGet({ ...config, query, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ResendWebhookResendWebhookPostOptions, ResendWebhookResendWebhookPostStatus204, ResendWebhookResendWebhookPostStatus400, ResendWebhookResendWebhookPostStatus401, ResendWebhookResendWebhookPostStatus403, ResendWebhookResendWebhookPostStatus404, ResendWebhookResendWebhookPostStatus409, ResendWebhookResendWebhookPostStatus422, ResendWebhookResendWebhookPostStatus500 } from '../types/ResendWebhookResendWebhookPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { resendWebhookResendWebhookPost } from '../clients/resendWebhookResendWebhookPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const resendWebhookResendWebhookPostMutationKey = () => [{ url: '/resend/webhook' }] as const
 
 export function resendWebhookResendWebhookPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = resendWebhookResendWebhookPostMutationKey()
-  return mutationOptions<ResendWebhookResendWebhookPostStatus204, ResponseErrorConfig<ResendWebhookResendWebhookPostStatus400 | ResendWebhookResendWebhookPostStatus401 | ResendWebhookResendWebhookPostStatus403 | ResendWebhookResendWebhookPostStatus404 | ResendWebhookResendWebhookPostStatus409 | ResendWebhookResendWebhookPostStatus422 | ResendWebhookResendWebhookPostStatus500>, ResendWebhookResendWebhookPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ headers }) => {
-      return resendWebhookResendWebhookPost({ ...config, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = resendWebhookResendWebhookPostMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    'svix-id'?: (string | null) | undefined;
+    'svix-timestamp'?: (string | null) | undefined;
+    'svix-signature'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ headers }) => {
+            return resendWebhookResendWebhookPost({ ...config, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

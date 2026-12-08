@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UploadCaptureCaptureTokenPostOptions, UploadCaptureCaptureTokenPostStatus201, UploadCaptureCaptureTokenPostStatus400, UploadCaptureCaptureTokenPostStatus401, UploadCaptureCaptureTokenPostStatus403, UploadCaptureCaptureTokenPostStatus404, UploadCaptureCaptureTokenPostStatus409, UploadCaptureCaptureTokenPostStatus422, UploadCaptureCaptureTokenPostStatus500 } from '../types/UploadCaptureCaptureTokenPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { BodyUploadCaptureCaptureTokenPost } from '../types/BodyUploadCaptureCaptureTokenPost'
+import type { CaptureUploadOut } from '../types/CaptureUploadOut'
 import { uploadCaptureCaptureTokenPost } from '../clients/uploadCaptureCaptureTokenPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const uploadCaptureCaptureTokenPostMutationKey = () => [{ url: '/capture/:token' }] as const
 
 export function uploadCaptureCaptureTokenPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = uploadCaptureCaptureTokenPostMutationKey()
-  return mutationOptions<UploadCaptureCaptureTokenPostStatus201, ResponseErrorConfig<UploadCaptureCaptureTokenPostStatus400 | UploadCaptureCaptureTokenPostStatus401 | UploadCaptureCaptureTokenPostStatus403 | UploadCaptureCaptureTokenPostStatus404 | UploadCaptureCaptureTokenPostStatus409 | UploadCaptureCaptureTokenPostStatus422 | UploadCaptureCaptureTokenPostStatus500>, UploadCaptureCaptureTokenPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body }) => {
-      return uploadCaptureCaptureTokenPost({ ...config, path, body, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = uploadCaptureCaptureTokenPostMutationKey()
+        return mutationOptions<CaptureUploadOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: BodyUploadCaptureCaptureTokenPost;
+    path: ({
+    token: string;
+  });
+    query?: never | undefined;
+    headers?: never | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body }) => {
+            return uploadCaptureCaptureTokenPost({ ...config, path, body, throwOnError: true }).unwrap()
+          },
+        })
 }

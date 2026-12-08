@@ -23,14 +23,13 @@ export type AppointmentDetailOutMasterConsentStatusEnumKey = (typeof appointment
  * patient health profile. `consultation` is the full consultation record (§10.1
  * needs the locked, complete version when the appointment is `completed`).
  * `attachments` carries metadata only — clients fetch bytes per id.
- * @type object
  */
 export type AppointmentDetailOut = {
   appointment: AppointmentOut;
-  patient?: (PatientOut | (null | null)) | undefined;
-  profile?: (ProfileOut | (null | null)) | undefined;
-  preconsult?: (PreconsultOut | (null | null)) | undefined;
-  consultation?: (ConsultationOut | (null | null)) | undefined;
+  patient?: (PatientOut | null) | undefined;
+  profile?: (ProfileOut | null) | undefined;
+  preconsult?: (PreconsultOut | null) | undefined;
+  consultation?: (ConsultationOut | null) | undefined;
   masterConsentStatus: AppointmentDetailOutMasterConsentStatusEnumKey;
   attachments?: AttachmentMetaOut[] | undefined;
 }

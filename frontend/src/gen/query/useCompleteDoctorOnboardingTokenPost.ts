@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CompleteDoctorOnboardingTokenPostOptions, CompleteDoctorOnboardingTokenPostStatus204, CompleteDoctorOnboardingTokenPostStatus400, CompleteDoctorOnboardingTokenPostStatus401, CompleteDoctorOnboardingTokenPostStatus403, CompleteDoctorOnboardingTokenPostStatus404, CompleteDoctorOnboardingTokenPostStatus409, CompleteDoctorOnboardingTokenPostStatus422, CompleteDoctorOnboardingTokenPostStatus500 } from '../types/CompleteDoctorOnboardingTokenPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { completeDoctorOnboardingTokenPost } from '../clients/completeDoctorOnboardingTokenPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const completeDoctorOnboardingTokenPostMutationKey = () => [{ url: '/doctor-onboarding/:token' }] as const
 
 export function completeDoctorOnboardingTokenPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = completeDoctorOnboardingTokenPostMutationKey()
-  return mutationOptions<CompleteDoctorOnboardingTokenPostStatus204, ResponseErrorConfig<CompleteDoctorOnboardingTokenPostStatus400 | CompleteDoctorOnboardingTokenPostStatus401 | CompleteDoctorOnboardingTokenPostStatus403 | CompleteDoctorOnboardingTokenPostStatus404 | CompleteDoctorOnboardingTokenPostStatus409 | CompleteDoctorOnboardingTokenPostStatus422 | CompleteDoctorOnboardingTokenPostStatus500>, CompleteDoctorOnboardingTokenPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body }) => {
-      return completeDoctorOnboardingTokenPost({ ...config, path, body, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = completeDoctorOnboardingTokenPostMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: ({
+    [key: string]: unknown;
+  });
+    path: ({
+    token: string;
+  });
+    query?: never | undefined;
+    headers?: never | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body }) => {
+            return completeDoctorOnboardingTokenPost({ ...config, path, body, throwOnError: true }).unwrap()
+          },
+        })
 }

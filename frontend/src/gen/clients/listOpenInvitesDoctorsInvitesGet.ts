@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ListOpenInvitesDoctorsInvitesGetOptions, ListOpenInvitesDoctorsInvitesGetResponses } from '../types/ListOpenInvitesDoctorsInvitesGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorInviteOut } from '../types/DoctorInviteOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ListOpenInvitesDoctorsInvitesGetResponses = {
+  '200': (DoctorInviteOut[]);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /doctors/invites`
@@ -17,7 +29,14 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * invite can be resent instead of silently vanishing.
  * @summary List Open Invites
  */
-export function listOpenInvitesDoctorsInvitesGet<ThrowOnError extends boolean = true>(options: Options<ListOpenInvitesDoctorsInvitesGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ListOpenInvitesDoctorsInvitesGetResponses, ThrowOnError>> {
+export function listOpenInvitesDoctorsInvitesGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<ListOpenInvitesDoctorsInvitesGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ListOpenInvitesDoctorsInvitesGetResponses, ThrowOnError>>(apiClient<ListOpenInvitesDoctorsInvitesGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors/invites', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

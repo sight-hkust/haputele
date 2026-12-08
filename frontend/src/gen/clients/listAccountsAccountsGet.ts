@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ListAccountsAccountsGetOptions, ListAccountsAccountsGetResponses } from '../types/ListAccountsAccountsGet'
+import type { AccountRow } from '../types/AccountRow'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ListAccountsAccountsGetResponses = {
+  '200': (AccountRow[]);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /accounts`
@@ -13,7 +25,14 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * is never listed — it manages itself from the System page.
  * @summary List Accounts
  */
-export function listAccountsAccountsGet<ThrowOnError extends boolean = true>(options: Options<ListAccountsAccountsGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ListAccountsAccountsGetResponses, ThrowOnError>> {
+export function listAccountsAccountsGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<ListAccountsAccountsGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ListAccountsAccountsGetResponses, ThrowOnError>>(apiClient<ListAccountsAccountsGetResponses, ThrowOnError>({ method: 'GET', url: '/accounts', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

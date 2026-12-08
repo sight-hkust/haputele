@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CreateAppointmentAppointmentsPostOptions, CreateAppointmentAppointmentsPostStatus201, CreateAppointmentAppointmentsPostStatus400, CreateAppointmentAppointmentsPostStatus401, CreateAppointmentAppointmentsPostStatus403, CreateAppointmentAppointmentsPostStatus404, CreateAppointmentAppointmentsPostStatus409, CreateAppointmentAppointmentsPostStatus422, CreateAppointmentAppointmentsPostStatus500 } from '../types/CreateAppointmentAppointmentsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AppointmentCreate } from '../types/AppointmentCreate'
+import type { AppointmentOut } from '../types/AppointmentOut'
 import { createAppointmentAppointmentsPost } from '../clients/createAppointmentAppointmentsPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const createAppointmentAppointmentsPostMutationKey = () => [{ url: '/appointments' }] as const
 
 export function createAppointmentAppointmentsPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = createAppointmentAppointmentsPostMutationKey()
-  return mutationOptions<CreateAppointmentAppointmentsPostStatus201, ResponseErrorConfig<CreateAppointmentAppointmentsPostStatus400 | CreateAppointmentAppointmentsPostStatus401 | CreateAppointmentAppointmentsPostStatus403 | CreateAppointmentAppointmentsPostStatus404 | CreateAppointmentAppointmentsPostStatus409 | CreateAppointmentAppointmentsPostStatus422 | CreateAppointmentAppointmentsPostStatus500>, CreateAppointmentAppointmentsPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body, headers }) => {
-      return createAppointmentAppointmentsPost({ ...config, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = createAppointmentAppointmentsPostMutationKey()
+        return mutationOptions<AppointmentOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: AppointmentCreate;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body, headers }) => {
+            return createAppointmentAppointmentsPost({ ...config, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

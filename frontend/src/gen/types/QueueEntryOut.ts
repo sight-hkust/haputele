@@ -32,21 +32,20 @@ export type QueueEntryOut = {
   source: QueueEntryOutSourceEnumKey;
   status: QueueEntryOutStatusEnumKey;
   priority: QueueEntryOutPriorityEnumKey;
-  preferredDoctorId?: (number | (null | null)) | undefined;
-  targetDate?: (string | (null | null)) | undefined;
-  notes?: (string | (null | null)) | undefined;
+  preferredDoctorId?: (number | null) | undefined;
+  targetDate?: (string | null) | undefined;
+  notes?: (string | null) | undefined;
   sourceMeta?: {
     [key: string]: unknown;
   } | undefined;
-  appointmentId?: (number | (null | null)) | undefined;
+  appointmentId?: (number | null) | undefined;
   createdBy: string;
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   createdAt: string;
-  bookedAt?: (string | (null | null)) | undefined;
-  cancelledAt?: (string | (null | null)) | undefined;
-  cancellationReason?: (string | (null | null)) | undefined;
+  bookedAt?: (string | null) | undefined;
+  cancelledAt?: (string | null) | undefined;
+  cancellationReason?: (string | null) | undefined;
 }

@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { PeekDoctorOnboardingTokenGetOptions, PeekDoctorOnboardingTokenGetResponses } from '../types/PeekDoctorOnboardingTokenGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOnboardingPeek } from '../types/DoctorOnboardingPeek'
 import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
+
+type PeekDoctorOnboardingTokenGetResponses = {
+  '200': DoctorOnboardingPeek;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /doctor-onboarding/{token}`
@@ -19,7 +31,14 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
  * the frontend should render a generic "this link isn't valid" screen.
  * @summary Peek
  */
-export function peekDoctorOnboardingTokenGet<ThrowOnError extends boolean = true>(options: Options<PeekDoctorOnboardingTokenGetOptions, ThrowOnError>): Unwrappable<RequestResult<PeekDoctorOnboardingTokenGetResponses, ThrowOnError>> {
+export function peekDoctorOnboardingTokenGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  token: string;
+});
+  query?: never | undefined;
+  headers?: never | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<PeekDoctorOnboardingTokenGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<PeekDoctorOnboardingTokenGetResponses, ThrowOnError>>(apiClient<PeekDoctorOnboardingTokenGetResponses, ThrowOnError>({ method: 'GET', url: '/doctor-onboarding/{token}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

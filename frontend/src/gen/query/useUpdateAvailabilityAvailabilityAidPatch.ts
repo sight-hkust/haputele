@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UpdateAvailabilityAvailabilityAidPatchOptions, UpdateAvailabilityAvailabilityAidPatchStatus200, UpdateAvailabilityAvailabilityAidPatchStatus400, UpdateAvailabilityAvailabilityAidPatchStatus401, UpdateAvailabilityAvailabilityAidPatchStatus403, UpdateAvailabilityAvailabilityAidPatchStatus404, UpdateAvailabilityAvailabilityAidPatchStatus409, UpdateAvailabilityAvailabilityAidPatchStatus422, UpdateAvailabilityAvailabilityAidPatchStatus500 } from '../types/UpdateAvailabilityAvailabilityAidPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AvailabilityOut } from '../types/AvailabilityOut'
+import type { AvailabilityUpdate } from '../types/AvailabilityUpdate'
 import { updateAvailabilityAvailabilityAidPatch } from '../clients/updateAvailabilityAvailabilityAidPatch'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const updateAvailabilityAvailabilityAidPatchMutationKey = () => [{ url: '/availability/:aid' }] as const
 
 export function updateAvailabilityAvailabilityAidPatchMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = updateAvailabilityAvailabilityAidPatchMutationKey()
-  return mutationOptions<UpdateAvailabilityAvailabilityAidPatchStatus200, ResponseErrorConfig<UpdateAvailabilityAvailabilityAidPatchStatus400 | UpdateAvailabilityAvailabilityAidPatchStatus401 | UpdateAvailabilityAvailabilityAidPatchStatus403 | UpdateAvailabilityAvailabilityAidPatchStatus404 | UpdateAvailabilityAvailabilityAidPatchStatus409 | UpdateAvailabilityAvailabilityAidPatchStatus422 | UpdateAvailabilityAvailabilityAidPatchStatus500>, UpdateAvailabilityAvailabilityAidPatchOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return updateAvailabilityAvailabilityAidPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = updateAvailabilityAvailabilityAidPatchMutationKey()
+        return mutationOptions<AvailabilityOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: AvailabilityUpdate;
+    path: ({
+    aid: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return updateAvailabilityAvailabilityAidPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

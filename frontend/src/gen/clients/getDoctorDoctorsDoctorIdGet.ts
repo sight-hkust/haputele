@@ -4,14 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { GetDoctorDoctorsDoctorIdGetOptions, GetDoctorDoctorsDoctorIdGetResponses } from '../types/GetDoctorDoctorsDoctorIdGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorDetailOut } from '../types/DoctorDetailOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type GetDoctorDoctorsDoctorIdGetResponses = {
+  '200': DoctorDetailOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /doctors/{doctor_id}`
  * @summary Get Doctor
  */
-export function getDoctorDoctorsDoctorIdGet<ThrowOnError extends boolean = true>(options: Options<GetDoctorDoctorsDoctorIdGetOptions, ThrowOnError>): Unwrappable<RequestResult<GetDoctorDoctorsDoctorIdGetResponses, ThrowOnError>> {
+export function getDoctorDoctorsDoctorIdGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  doctor_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<GetDoctorDoctorsDoctorIdGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<GetDoctorDoctorsDoctorIdGetResponses, ThrowOnError>>(apiClient<GetDoctorDoctorsDoctorIdGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors/{doctor_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

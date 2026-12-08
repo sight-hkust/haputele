@@ -11,11 +11,10 @@
  *                  as part of the welcome.
  *   - "rotation" → an existing doctor is just setting a new password.
  *                  Frontend renders the slim password-only form.
- * @type object
  */
 export type DoctorOnboardingPeek = {
   mode: string;
   email: string;
-  familyName?: (string | (null | null)) | undefined;
-  givenName?: (string | (null | null)) | undefined;
+  familyName?: (string | null) | undefined;
+  givenName?: (string | null) | undefined;
 }

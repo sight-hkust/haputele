@@ -4,18 +4,28 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteOptions, DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus204, DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus400, DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus401, DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus403, DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus404, DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus409, DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus422, DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus500 } from '../types/DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { deleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDelete } from '../clients/deleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDelete'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const deleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteMutationKey = () => [{ url: '/appointments/:appt_id/attachments/:attachment_id' }] as const
 
 export function deleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = deleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteMutationKey()
-  return mutationOptions<DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus204, ResponseErrorConfig<DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus400 | DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus401 | DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus403 | DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus404 | DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus409 | DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus422 | DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteStatus500>, DeleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return deleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDelete({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = deleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDeleteMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    appt_id: number;
+    attachment_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return deleteAttachmentAppointmentsApptIdAttachmentsAttachmentIdDelete({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

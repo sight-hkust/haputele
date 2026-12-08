@@ -4,14 +4,37 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ListPatientsPatientsGetOptions, ListPatientsPatientsGetResponses } from '../types/ListPatientsPatientsGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PatientListResponse } from '../types/PatientListResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ListPatientsPatientsGetResponses = {
+  '200': PatientListResponse;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /patients`
  * @summary List Patients
  */
-export function listPatientsPatientsGet<ThrowOnError extends boolean = true>(options: Options<ListPatientsPatientsGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ListPatientsPatientsGetResponses, ThrowOnError>> {
+export function listPatientsPatientsGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: ({
+  search?: (string | null) | undefined;
+  page?: number | undefined;
+  page_size?: number | undefined;
+}) | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<ListPatientsPatientsGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ListPatientsPatientsGetResponses, ThrowOnError>>(apiClient<ListPatientsPatientsGetResponses, ThrowOnError>({ method: 'GET', url: '/patients', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

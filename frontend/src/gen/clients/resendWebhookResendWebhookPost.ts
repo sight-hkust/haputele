@@ -4,14 +4,34 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ResendWebhookResendWebhookPostOptions, ResendWebhookResendWebhookPostResponses } from '../types/ResendWebhookResendWebhookPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
+
+type ResendWebhookResendWebhookPostResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /resend/webhook`
  * @summary Resend Webhook
  */
-export function resendWebhookResendWebhookPost<ThrowOnError extends boolean = true>(options: Options<ResendWebhookResendWebhookPostOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ResendWebhookResendWebhookPostResponses, ThrowOnError>> {
+export function resendWebhookResendWebhookPost<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'svix-id'?: (string | null) | undefined;
+  'svix-timestamp'?: (string | null) | undefined;
+  'svix-signature'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<ResendWebhookResendWebhookPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ResendWebhookResendWebhookPostResponses, ThrowOnError>>(apiClient<ResendWebhookResendWebhookPostResponses, ThrowOnError>({ method: 'POST', url: '/resend/webhook', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

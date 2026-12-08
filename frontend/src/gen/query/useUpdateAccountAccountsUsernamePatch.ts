@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UpdateAccountAccountsUsernamePatchOptions, UpdateAccountAccountsUsernamePatchStatus200, UpdateAccountAccountsUsernamePatchStatus400, UpdateAccountAccountsUsernamePatchStatus401, UpdateAccountAccountsUsernamePatchStatus403, UpdateAccountAccountsUsernamePatchStatus404, UpdateAccountAccountsUsernamePatchStatus409, UpdateAccountAccountsUsernamePatchStatus422, UpdateAccountAccountsUsernamePatchStatus500 } from '../types/UpdateAccountAccountsUsernamePatch'
+import type { AccountRow } from '../types/AccountRow'
+import type { AccountUpdateIn } from '../types/AccountUpdateIn'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { updateAccountAccountsUsernamePatch } from '../clients/updateAccountAccountsUsernamePatch'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const updateAccountAccountsUsernamePatchMutationKey = () => [{ url: '/accounts/:username' }] as const
 
 export function updateAccountAccountsUsernamePatchMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = updateAccountAccountsUsernamePatchMutationKey()
-  return mutationOptions<UpdateAccountAccountsUsernamePatchStatus200, ResponseErrorConfig<UpdateAccountAccountsUsernamePatchStatus400 | UpdateAccountAccountsUsernamePatchStatus401 | UpdateAccountAccountsUsernamePatchStatus403 | UpdateAccountAccountsUsernamePatchStatus404 | UpdateAccountAccountsUsernamePatchStatus409 | UpdateAccountAccountsUsernamePatchStatus422 | UpdateAccountAccountsUsernamePatchStatus500>, UpdateAccountAccountsUsernamePatchOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return updateAccountAccountsUsernamePatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = updateAccountAccountsUsernamePatchMutationKey()
+        return mutationOptions<AccountRow, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: AccountUpdateIn;
+    path: ({
+    username: string;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return updateAccountAccountsUsernamePatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

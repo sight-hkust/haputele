@@ -4,14 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { GetSessionConsentAppointmentsApptIdConsentGetOptions, GetSessionConsentAppointmentsApptIdConsentGetResponses } from '../types/GetSessionConsentAppointmentsApptIdConsentGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ConsentOut } from '../types/ConsentOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type GetSessionConsentAppointmentsApptIdConsentGetResponses = {
+  '200': (ConsentOut | null);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /appointments/{appt_id}/consent`
  * @summary Get Session Consent
  */
-export function getSessionConsentAppointmentsApptIdConsentGet<ThrowOnError extends boolean = true>(options: Options<GetSessionConsentAppointmentsApptIdConsentGetOptions, ThrowOnError>): Unwrappable<RequestResult<GetSessionConsentAppointmentsApptIdConsentGetResponses, ThrowOnError>> {
+export function getSessionConsentAppointmentsApptIdConsentGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<GetSessionConsentAppointmentsApptIdConsentGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<GetSessionConsentAppointmentsApptIdConsentGetResponses, ThrowOnError>>(apiClient<GetSessionConsentAppointmentsApptIdConsentGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments/{appt_id}/consent', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

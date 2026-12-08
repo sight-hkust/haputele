@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { BookQueueEntryQueueQidBookPostOptions, BookQueueEntryQueueQidBookPostStatus200, BookQueueEntryQueueQidBookPostStatus400, BookQueueEntryQueueQidBookPostStatus401, BookQueueEntryQueueQidBookPostStatus403, BookQueueEntryQueueQidBookPostStatus404, BookQueueEntryQueueQidBookPostStatus409, BookQueueEntryQueueQidBookPostStatus422, BookQueueEntryQueueQidBookPostStatus500 } from '../types/BookQueueEntryQueueQidBookPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueBookIn } from '../types/QueueBookIn'
+import type { QueueBookResponse } from '../types/QueueBookResponse'
 import { bookQueueEntryQueueQidBookPost } from '../clients/bookQueueEntryQueueQidBookPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const bookQueueEntryQueueQidBookPostMutationKey = () => [{ url: '/queue/:qid/book' }] as const
 
 export function bookQueueEntryQueueQidBookPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = bookQueueEntryQueueQidBookPostMutationKey()
-  return mutationOptions<BookQueueEntryQueueQidBookPostStatus200, ResponseErrorConfig<BookQueueEntryQueueQidBookPostStatus400 | BookQueueEntryQueueQidBookPostStatus401 | BookQueueEntryQueueQidBookPostStatus403 | BookQueueEntryQueueQidBookPostStatus404 | BookQueueEntryQueueQidBookPostStatus409 | BookQueueEntryQueueQidBookPostStatus422 | BookQueueEntryQueueQidBookPostStatus500>, BookQueueEntryQueueQidBookPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return bookQueueEntryQueueQidBookPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = bookQueueEntryQueueQidBookPostMutationKey()
+        return mutationOptions<QueueBookResponse, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: QueueBookIn;
+    path: ({
+    qid: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return bookQueueEntryQueueQidBookPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

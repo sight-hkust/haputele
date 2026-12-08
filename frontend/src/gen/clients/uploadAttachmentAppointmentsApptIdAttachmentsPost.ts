@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UploadAttachmentAppointmentsApptIdAttachmentsPostOptions, UploadAttachmentAppointmentsApptIdAttachmentsPostResponses } from '../types/UploadAttachmentAppointmentsApptIdAttachmentsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AttachmentMetaOut } from '../types/AttachmentMetaOut'
+import type { BodyUploadAttachmentAppointmentsApptIdAttachmentsPost } from '../types/BodyUploadAttachmentAppointmentsApptIdAttachmentsPost'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UploadAttachmentAppointmentsApptIdAttachmentsPostResponses = {
+  '201': AttachmentMetaOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /appointments/{appt_id}/attachments`
  * @summary Upload Attachment
  */
-export function uploadAttachmentAppointmentsApptIdAttachmentsPost<ThrowOnError extends boolean = true>(options: Options<UploadAttachmentAppointmentsApptIdAttachmentsPostOptions, ThrowOnError>): Unwrappable<RequestResult<UploadAttachmentAppointmentsApptIdAttachmentsPostResponses, ThrowOnError>> {
+export function uploadAttachmentAppointmentsApptIdAttachmentsPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: BodyUploadAttachmentAppointmentsApptIdAttachmentsPost;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UploadAttachmentAppointmentsApptIdAttachmentsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UploadAttachmentAppointmentsApptIdAttachmentsPostResponses, ThrowOnError>>(apiClient<UploadAttachmentAppointmentsApptIdAttachmentsPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/attachments', security: [securitySchemes.SessionCookie], contentType: { request: 'multipart/form-data' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

@@ -8,7 +8,6 @@ export type FollowUpWeeks = {
   /**
    * @minimum 1
    * @maximum 52
-   * @type integer
    */
   weeks: number;
 }

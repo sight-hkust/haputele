@@ -4,9 +4,19 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { PeekDoctorOnboardingTokenGetOptions, PeekDoctorOnboardingTokenGetStatus200, PeekDoctorOnboardingTokenGetStatus400, PeekDoctorOnboardingTokenGetStatus401, PeekDoctorOnboardingTokenGetStatus403, PeekDoctorOnboardingTokenGetStatus404, PeekDoctorOnboardingTokenGetStatus409, PeekDoctorOnboardingTokenGetStatus422, PeekDoctorOnboardingTokenGetStatus500 } from '../types/PeekDoctorOnboardingTokenGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOnboardingPeek } from '../types/DoctorOnboardingPeek'
 import { peekDoctorOnboardingTokenGet } from '../clients/peekDoctorOnboardingTokenGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type PeekDoctorOnboardingTokenGetOptions = {
+  body?: never | undefined;
+  path: ({
+  token: string;
+});
+  query?: never | undefined;
+  headers?: never | undefined;
+}
 
 export const peekDoctorOnboardingTokenGetQueryKey = ({ path }: Omit<PeekDoctorOnboardingTokenGetOptions, 'headers'>) => [{ url: '/doctor-onboarding/:token', params: path }] as const
 
@@ -14,7 +24,7 @@ type PeekDoctorOnboardingTokenGetQueryKey = ReturnType<typeof peekDoctorOnboardi
 
 export function peekDoctorOnboardingTokenGetQueryOptions({ path }: PeekDoctorOnboardingTokenGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = peekDoctorOnboardingTokenGetQueryKey({ path })
-  return queryOptions<PeekDoctorOnboardingTokenGetStatus200, ResponseErrorConfig<PeekDoctorOnboardingTokenGetStatus400 | PeekDoctorOnboardingTokenGetStatus401 | PeekDoctorOnboardingTokenGetStatus403 | PeekDoctorOnboardingTokenGetStatus404 | PeekDoctorOnboardingTokenGetStatus409 | PeekDoctorOnboardingTokenGetStatus422 | PeekDoctorOnboardingTokenGetStatus500>, PeekDoctorOnboardingTokenGetStatus200, typeof queryKey>({
+  return queryOptions<DoctorOnboardingPeek, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, DoctorOnboardingPeek, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return peekDoctorOnboardingTokenGet({ ...config, path, signal: config.signal ?? signal, throwOnError: true }).unwrap()

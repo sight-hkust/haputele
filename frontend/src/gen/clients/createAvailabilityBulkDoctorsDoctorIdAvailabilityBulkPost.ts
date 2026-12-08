@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CreateAvailabilityBulkDoctorsDoctorIdAvailabilityBulkPostOptions, CreateAvailabilityBulkDoctorsDoctorIdAvailabilityBulkPostResponses } from '../types/CreateAvailabilityBulkDoctorsDoctorIdAvailabilityBulkPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AvailabilityBulkCreate } from '../types/AvailabilityBulkCreate'
+import type { AvailabilityOut } from '../types/AvailabilityOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CreateAvailabilityBulkDoctorsDoctorIdAvailabilityBulkPostResponses = {
+  '201': (AvailabilityOut[]);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /doctors/{doctor_id}/availability/bulk`
  * @summary Create Availability Bulk
  */
-export function createAvailabilityBulkDoctorsDoctorIdAvailabilityBulkPost<ThrowOnError extends boolean = true>(options: Options<CreateAvailabilityBulkDoctorsDoctorIdAvailabilityBulkPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateAvailabilityBulkDoctorsDoctorIdAvailabilityBulkPostResponses, ThrowOnError>> {
+export function createAvailabilityBulkDoctorsDoctorIdAvailabilityBulkPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: AvailabilityBulkCreate;
+  path: ({
+  doctor_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CreateAvailabilityBulkDoctorsDoctorIdAvailabilityBulkPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CreateAvailabilityBulkDoctorsDoctorIdAvailabilityBulkPostResponses, ThrowOnError>>(apiClient<CreateAvailabilityBulkDoctorsDoctorIdAvailabilityBulkPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/availability/bulk', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

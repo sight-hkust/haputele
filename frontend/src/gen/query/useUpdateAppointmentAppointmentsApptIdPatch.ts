@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UpdateAppointmentAppointmentsApptIdPatchOptions, UpdateAppointmentAppointmentsApptIdPatchStatus200, UpdateAppointmentAppointmentsApptIdPatchStatus400, UpdateAppointmentAppointmentsApptIdPatchStatus401, UpdateAppointmentAppointmentsApptIdPatchStatus403, UpdateAppointmentAppointmentsApptIdPatchStatus404, UpdateAppointmentAppointmentsApptIdPatchStatus409, UpdateAppointmentAppointmentsApptIdPatchStatus422, UpdateAppointmentAppointmentsApptIdPatchStatus500 } from '../types/UpdateAppointmentAppointmentsApptIdPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AppointmentOut } from '../types/AppointmentOut'
+import type { AppointmentUpdate } from '../types/AppointmentUpdate'
 import { updateAppointmentAppointmentsApptIdPatch } from '../clients/updateAppointmentAppointmentsApptIdPatch'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const updateAppointmentAppointmentsApptIdPatchMutationKey = () => [{ url: '/appointments/:appt_id' }] as const
 
 export function updateAppointmentAppointmentsApptIdPatchMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = updateAppointmentAppointmentsApptIdPatchMutationKey()
-  return mutationOptions<UpdateAppointmentAppointmentsApptIdPatchStatus200, ResponseErrorConfig<UpdateAppointmentAppointmentsApptIdPatchStatus400 | UpdateAppointmentAppointmentsApptIdPatchStatus401 | UpdateAppointmentAppointmentsApptIdPatchStatus403 | UpdateAppointmentAppointmentsApptIdPatchStatus404 | UpdateAppointmentAppointmentsApptIdPatchStatus409 | UpdateAppointmentAppointmentsApptIdPatchStatus422 | UpdateAppointmentAppointmentsApptIdPatchStatus500>, UpdateAppointmentAppointmentsApptIdPatchOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return updateAppointmentAppointmentsApptIdPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = updateAppointmentAppointmentsApptIdPatchMutationKey()
+        return mutationOptions<AppointmentOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: AppointmentUpdate;
+    path: ({
+    appt_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return updateAppointmentAppointmentsApptIdPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

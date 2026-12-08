@@ -4,14 +4,34 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CreateAppointmentAppointmentsPostOptions, CreateAppointmentAppointmentsPostResponses } from '../types/CreateAppointmentAppointmentsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AppointmentCreate } from '../types/AppointmentCreate'
+import type { AppointmentOut } from '../types/AppointmentOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CreateAppointmentAppointmentsPostResponses = {
+  '201': AppointmentOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /appointments`
  * @summary Create Appointment
  */
-export function createAppointmentAppointmentsPost<ThrowOnError extends boolean = true>(options: Options<CreateAppointmentAppointmentsPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateAppointmentAppointmentsPostResponses, ThrowOnError>> {
+export function createAppointmentAppointmentsPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: AppointmentCreate;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CreateAppointmentAppointmentsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CreateAppointmentAppointmentsPostResponses, ThrowOnError>>(apiClient<CreateAppointmentAppointmentsPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

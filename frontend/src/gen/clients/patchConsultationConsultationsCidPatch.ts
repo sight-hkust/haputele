@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { PatchConsultationConsultationsCidPatchOptions, PatchConsultationConsultationsCidPatchResponses } from '../types/PatchConsultationConsultationsCidPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ConsultationOut } from '../types/ConsultationOut'
+import type { ConsultationPatch } from '../types/ConsultationPatch'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type PatchConsultationConsultationsCidPatchResponses = {
+  '200': ConsultationOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PATCH /consultations/{cid}`
  * @summary Patch Consultation
  */
-export function patchConsultationConsultationsCidPatch<ThrowOnError extends boolean = true>(options: Options<PatchConsultationConsultationsCidPatchOptions, ThrowOnError>): Unwrappable<RequestResult<PatchConsultationConsultationsCidPatchResponses, ThrowOnError>> {
+export function patchConsultationConsultationsCidPatch<ThrowOnError extends boolean = true>(options: Options<({
+  body: ConsultationPatch;
+  path: ({
+  cid: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<PatchConsultationConsultationsCidPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<PatchConsultationConsultationsCidPatchResponses, ThrowOnError>>(apiClient<PatchConsultationConsultationsCidPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/consultations/{cid}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

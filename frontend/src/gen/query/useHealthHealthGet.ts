@@ -4,9 +4,19 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { HealthHealthGetOptions, HealthHealthGetStatus200, HealthHealthGetStatus400, HealthHealthGetStatus401, HealthHealthGetStatus403, HealthHealthGetStatus404, HealthHealthGetStatus409, HealthHealthGetStatus422, HealthHealthGetStatus500, HealthHealthGetStatus503 } from '../types/HealthHealthGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { HealthOut } from '../types/HealthOut'
 import { healthHealthGet } from '../clients/healthHealthGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type HealthHealthGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: ({
+  full?: boolean | undefined;
+}) | undefined;
+  headers?: never | undefined;
+}
 
 export const healthHealthGetQueryKey = ({ query }: Omit<HealthHealthGetOptions, 'headers'> = {}) => [{ url: '/health' }, ...(query ? [query] : [])] as const
 
@@ -14,7 +24,7 @@ type HealthHealthGetQueryKey = ReturnType<typeof healthHealthGetQueryKey>
 
 export function healthHealthGetQueryOptions({ query }: HealthHealthGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = healthHealthGetQueryKey({ query })
-  return queryOptions<HealthHealthGetStatus200, ResponseErrorConfig<HealthHealthGetStatus400 | HealthHealthGetStatus401 | HealthHealthGetStatus403 | HealthHealthGetStatus404 | HealthHealthGetStatus409 | HealthHealthGetStatus422 | HealthHealthGetStatus500 | HealthHealthGetStatus503>, HealthHealthGetStatus200, typeof queryKey>({
+  return queryOptions<HealthOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | HealthOut>, HealthOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return healthHealthGet({ ...config, query, signal: config.signal ?? signal, throwOnError: true }).unwrap()

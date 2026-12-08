@@ -4,14 +4,34 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { DeleteAvailabilityAvailabilityAidDeleteOptions, DeleteAvailabilityAvailabilityAidDeleteResponses } from '../types/DeleteAvailabilityAvailabilityAidDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type DeleteAvailabilityAvailabilityAidDeleteResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `DELETE /availability/{aid}`
  * @summary Delete Availability
  */
-export function deleteAvailabilityAvailabilityAidDelete<ThrowOnError extends boolean = true>(options: Options<DeleteAvailabilityAvailabilityAidDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<DeleteAvailabilityAvailabilityAidDeleteResponses, ThrowOnError>> {
+export function deleteAvailabilityAvailabilityAidDelete<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  aid: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<DeleteAvailabilityAvailabilityAidDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<DeleteAvailabilityAvailabilityAidDeleteResponses, ThrowOnError>>(apiClient<DeleteAvailabilityAvailabilityAidDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/availability/{aid}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

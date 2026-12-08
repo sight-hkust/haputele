@@ -4,9 +4,23 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ListPatientsPatientsGetOptions, ListPatientsPatientsGetStatus200, ListPatientsPatientsGetStatus400, ListPatientsPatientsGetStatus401, ListPatientsPatientsGetStatus403, ListPatientsPatientsGetStatus404, ListPatientsPatientsGetStatus409, ListPatientsPatientsGetStatus422, ListPatientsPatientsGetStatus500 } from '../types/ListPatientsPatientsGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PatientListResponse } from '../types/PatientListResponse'
 import { listPatientsPatientsGet } from '../clients/listPatientsPatientsGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type ListPatientsPatientsGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: ({
+  search?: (string | null) | undefined;
+  page?: number | undefined;
+  page_size?: number | undefined;
+}) | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const listPatientsPatientsGetQueryKey = ({ query, headers }: Omit<ListPatientsPatientsGetOptions, 'headers'> & { headers?: ListPatientsPatientsGetOptions['headers'] } = {}) => [{ url: '/patients' }, ...(query ? [query] : [])] as const
 
@@ -14,7 +28,7 @@ type ListPatientsPatientsGetQueryKey = ReturnType<typeof listPatientsPatientsGet
 
 export function listPatientsPatientsGetQueryOptions({ query, headers }: ListPatientsPatientsGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listPatientsPatientsGetQueryKey({ query, headers })
-  return queryOptions<ListPatientsPatientsGetStatus200, ResponseErrorConfig<ListPatientsPatientsGetStatus400 | ListPatientsPatientsGetStatus401 | ListPatientsPatientsGetStatus403 | ListPatientsPatientsGetStatus404 | ListPatientsPatientsGetStatus409 | ListPatientsPatientsGetStatus422 | ListPatientsPatientsGetStatus500>, ListPatientsPatientsGetStatus200, typeof queryKey>({
+  return queryOptions<PatientListResponse, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, PatientListResponse, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return listPatientsPatientsGet({ ...config, query, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CreateQueueEntryQueuePostOptions, CreateQueueEntryQueuePostStatus201, CreateQueueEntryQueuePostStatus400, CreateQueueEntryQueuePostStatus401, CreateQueueEntryQueuePostStatus403, CreateQueueEntryQueuePostStatus404, CreateQueueEntryQueuePostStatus409, CreateQueueEntryQueuePostStatus422, CreateQueueEntryQueuePostStatus500 } from '../types/CreateQueueEntryQueuePost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueEntryCreate } from '../types/QueueEntryCreate'
+import type { QueueEntryOut } from '../types/QueueEntryOut'
 import { createQueueEntryQueuePost } from '../clients/createQueueEntryQueuePost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const createQueueEntryQueuePostMutationKey = () => [{ url: '/queue' }] as const
 
 export function createQueueEntryQueuePostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = createQueueEntryQueuePostMutationKey()
-  return mutationOptions<CreateQueueEntryQueuePostStatus201, ResponseErrorConfig<CreateQueueEntryQueuePostStatus400 | CreateQueueEntryQueuePostStatus401 | CreateQueueEntryQueuePostStatus403 | CreateQueueEntryQueuePostStatus404 | CreateQueueEntryQueuePostStatus409 | CreateQueueEntryQueuePostStatus422 | CreateQueueEntryQueuePostStatus500>, CreateQueueEntryQueuePostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body, headers }) => {
-      return createQueueEntryQueuePost({ ...config, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = createQueueEntryQueuePostMutationKey()
+        return mutationOptions<QueueEntryOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: QueueEntryCreate;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body, headers }) => {
+            return createQueueEntryQueuePost({ ...config, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

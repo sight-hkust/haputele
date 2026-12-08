@@ -4,5 +4,5 @@
 */
 
 export type QueueCancelIn = {
-  reason?: (string | (null | null)) | undefined;
+  reason?: (string | null) | undefined;
 }

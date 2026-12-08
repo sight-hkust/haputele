@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CreatePatientPatientsPostOptions, CreatePatientPatientsPostStatus201, CreatePatientPatientsPostStatus400, CreatePatientPatientsPostStatus401, CreatePatientPatientsPostStatus403, CreatePatientPatientsPostStatus404, CreatePatientPatientsPostStatus409, CreatePatientPatientsPostStatus422, CreatePatientPatientsPostStatus500 } from '../types/CreatePatientPatientsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PatientCreate } from '../types/PatientCreate'
+import type { PatientCreateResponse } from '../types/PatientCreateResponse'
 import { createPatientPatientsPost } from '../clients/createPatientPatientsPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const createPatientPatientsPostMutationKey = () => [{ url: '/patients' }] as const
 
 export function createPatientPatientsPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = createPatientPatientsPostMutationKey()
-  return mutationOptions<CreatePatientPatientsPostStatus201, ResponseErrorConfig<CreatePatientPatientsPostStatus400 | CreatePatientPatientsPostStatus401 | CreatePatientPatientsPostStatus403 | CreatePatientPatientsPostStatus404 | CreatePatientPatientsPostStatus409 | CreatePatientPatientsPostStatus422 | CreatePatientPatientsPostStatus500>, CreatePatientPatientsPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body, headers }) => {
-      return createPatientPatientsPost({ ...config, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = createPatientPatientsPostMutationKey()
+        return mutationOptions<PatientCreateResponse, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: PatientCreate;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body, headers }) => {
+            return createPatientPatientsPost({ ...config, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

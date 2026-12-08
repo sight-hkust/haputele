@@ -4,9 +4,19 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { DoctorSummaryDoctorsSummaryGetOptions, DoctorSummaryDoctorsSummaryGetStatus200, DoctorSummaryDoctorsSummaryGetStatus400, DoctorSummaryDoctorsSummaryGetStatus401, DoctorSummaryDoctorsSummaryGetStatus403, DoctorSummaryDoctorsSummaryGetStatus404, DoctorSummaryDoctorsSummaryGetStatus409, DoctorSummaryDoctorsSummaryGetStatus422, DoctorSummaryDoctorsSummaryGetStatus500 } from '../types/DoctorSummaryDoctorsSummaryGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorSummaryOut } from '../types/DoctorSummaryOut'
 import { doctorSummaryDoctorsSummaryGet } from '../clients/doctorSummaryDoctorsSummaryGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type DoctorSummaryDoctorsSummaryGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const doctorSummaryDoctorsSummaryGetQueryKey = ({ headers }: Omit<DoctorSummaryDoctorsSummaryGetOptions, 'headers'> & { headers?: DoctorSummaryDoctorsSummaryGetOptions['headers'] } = {}) => [{ url: '/doctors/summary' }] as const
 
@@ -14,7 +24,7 @@ type DoctorSummaryDoctorsSummaryGetQueryKey = ReturnType<typeof doctorSummaryDoc
 
 export function doctorSummaryDoctorsSummaryGetQueryOptions({ headers }: DoctorSummaryDoctorsSummaryGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = doctorSummaryDoctorsSummaryGetQueryKey({ headers })
-  return queryOptions<DoctorSummaryDoctorsSummaryGetStatus200, ResponseErrorConfig<DoctorSummaryDoctorsSummaryGetStatus400 | DoctorSummaryDoctorsSummaryGetStatus401 | DoctorSummaryDoctorsSummaryGetStatus403 | DoctorSummaryDoctorsSummaryGetStatus404 | DoctorSummaryDoctorsSummaryGetStatus409 | DoctorSummaryDoctorsSummaryGetStatus422 | DoctorSummaryDoctorsSummaryGetStatus500>, DoctorSummaryDoctorsSummaryGetStatus200, typeof queryKey>({
+  return queryOptions<DoctorSummaryOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, DoctorSummaryOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return doctorSummaryDoctorsSummaryGet({ ...config, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

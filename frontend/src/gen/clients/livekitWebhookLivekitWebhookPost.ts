@@ -4,14 +4,32 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { LivekitWebhookLivekitWebhookPostOptions, LivekitWebhookLivekitWebhookPostResponses } from '../types/LivekitWebhookLivekitWebhookPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
+
+type LivekitWebhookLivekitWebhookPostResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /livekit/webhook`
  * @summary Livekit Webhook
  */
-export function livekitWebhookLivekitWebhookPost<ThrowOnError extends boolean = true>(options: Options<LivekitWebhookLivekitWebhookPostOptions, ThrowOnError> = {}): Unwrappable<RequestResult<LivekitWebhookLivekitWebhookPostResponses, ThrowOnError>> {
+export function livekitWebhookLivekitWebhookPost<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  authorization?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<LivekitWebhookLivekitWebhookPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<LivekitWebhookLivekitWebhookPostResponses, ThrowOnError>>(apiClient<LivekitWebhookLivekitWebhookPostResponses, ThrowOnError>({ method: 'POST', url: '/livekit/webhook', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

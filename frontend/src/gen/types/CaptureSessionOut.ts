@@ -13,7 +13,6 @@ export type CaptureSessionOutPurposeEnumKey = (typeof captureSessionOutPurposeEn
 /**
  * @description Creation response. `token` is the raw secret — returned exactly once
  * here so the desktop can build the QR; never re-fetchable afterwards.
- * @type object
  */
 export type CaptureSessionOut = {
   id: number;
@@ -22,7 +21,6 @@ export type CaptureSessionOut = {
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   expiresAt: string;
 }

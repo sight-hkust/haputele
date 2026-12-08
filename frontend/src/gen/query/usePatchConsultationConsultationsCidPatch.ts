@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { PatchConsultationConsultationsCidPatchOptions, PatchConsultationConsultationsCidPatchStatus200, PatchConsultationConsultationsCidPatchStatus400, PatchConsultationConsultationsCidPatchStatus401, PatchConsultationConsultationsCidPatchStatus403, PatchConsultationConsultationsCidPatchStatus404, PatchConsultationConsultationsCidPatchStatus409, PatchConsultationConsultationsCidPatchStatus422, PatchConsultationConsultationsCidPatchStatus500 } from '../types/PatchConsultationConsultationsCidPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ConsultationOut } from '../types/ConsultationOut'
+import type { ConsultationPatch } from '../types/ConsultationPatch'
 import { patchConsultationConsultationsCidPatch } from '../clients/patchConsultationConsultationsCidPatch'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const patchConsultationConsultationsCidPatchMutationKey = () => [{ url: '/consultations/:cid' }] as const
 
 export function patchConsultationConsultationsCidPatchMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = patchConsultationConsultationsCidPatchMutationKey()
-  return mutationOptions<PatchConsultationConsultationsCidPatchStatus200, ResponseErrorConfig<PatchConsultationConsultationsCidPatchStatus400 | PatchConsultationConsultationsCidPatchStatus401 | PatchConsultationConsultationsCidPatchStatus403 | PatchConsultationConsultationsCidPatchStatus404 | PatchConsultationConsultationsCidPatchStatus409 | PatchConsultationConsultationsCidPatchStatus422 | PatchConsultationConsultationsCidPatchStatus500>, PatchConsultationConsultationsCidPatchOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return patchConsultationConsultationsCidPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = patchConsultationConsultationsCidPatchMutationKey()
+        return mutationOptions<ConsultationOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: ConsultationPatch;
+    path: ({
+    cid: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return patchConsultationConsultationsCidPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

@@ -14,21 +14,19 @@ export type ConsentOut = {
   id: number;
   patientId: number;
   scope: ConsentOutScopeEnumKey;
-  version: string | (null | null);
+  version: string | null;
   agreed: boolean;
-  appointmentId?: (number | (null | null)) | undefined;
+  appointmentId?: (number | null) | undefined;
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   capturedAt: string;
-  revokedAt?: (string | (null | null)) | undefined;
-  reason: string | (null | null);
+  revokedAt?: (string | null) | undefined;
+  reason: string | null;
   /**
    * @default false
-   * @type boolean | undefined
    */
   hasSignature?: boolean | undefined;
-  signatureMethod?: (string | (null | null)) | undefined;
+  signatureMethod?: (string | null) | undefined;
 }

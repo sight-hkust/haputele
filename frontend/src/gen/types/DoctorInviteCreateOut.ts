@@ -5,7 +5,6 @@
 
 /**
  * @description POST /doctors/invites and POST /doctors/{id}/reinvite-reapply.
- * @type object
  */
 export type DoctorInviteCreateOut = {
   inviteId: number;

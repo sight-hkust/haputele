@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UpsertProfilePatientsPatientIdProfilePutOptions, UpsertProfilePatientsPatientIdProfilePutStatus200, UpsertProfilePatientsPatientIdProfilePutStatus400, UpsertProfilePatientsPatientIdProfilePutStatus401, UpsertProfilePatientsPatientIdProfilePutStatus403, UpsertProfilePatientsPatientIdProfilePutStatus404, UpsertProfilePatientsPatientIdProfilePutStatus409, UpsertProfilePatientsPatientIdProfilePutStatus422, UpsertProfilePatientsPatientIdProfilePutStatus500 } from '../types/UpsertProfilePatientsPatientIdProfilePut'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ProfileIn } from '../types/ProfileIn'
+import type { ProfileOut } from '../types/ProfileOut'
 import { upsertProfilePatientsPatientIdProfilePut } from '../clients/upsertProfilePatientsPatientIdProfilePut'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const upsertProfilePatientsPatientIdProfilePutMutationKey = () => [{ url: '/patients/:patient_id/profile' }] as const
 
 export function upsertProfilePatientsPatientIdProfilePutMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = upsertProfilePatientsPatientIdProfilePutMutationKey()
-  return mutationOptions<UpsertProfilePatientsPatientIdProfilePutStatus200, ResponseErrorConfig<UpsertProfilePatientsPatientIdProfilePutStatus400 | UpsertProfilePatientsPatientIdProfilePutStatus401 | UpsertProfilePatientsPatientIdProfilePutStatus403 | UpsertProfilePatientsPatientIdProfilePutStatus404 | UpsertProfilePatientsPatientIdProfilePutStatus409 | UpsertProfilePatientsPatientIdProfilePutStatus422 | UpsertProfilePatientsPatientIdProfilePutStatus500>, UpsertProfilePatientsPatientIdProfilePutOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return upsertProfilePatientsPatientIdProfilePut({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = upsertProfilePatientsPatientIdProfilePutMutationKey()
+        return mutationOptions<ProfileOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: ProfileIn;
+    path: ({
+    patient_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return upsertProfilePatientsPatientIdProfilePut({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

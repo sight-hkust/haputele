@@ -28,9 +28,9 @@ export const lifestyleBetelAreca = {
 export type LifestyleBetelArecaKey = (typeof lifestyleBetelAreca)[keyof typeof lifestyleBetelAreca]
 
 export type Lifestyle = {
-  smoking?: (LifestyleSmokingKey | (null | null)) | undefined;
-  alcohol?: (LifestyleAlcoholKey | (null | null)) | undefined;
-  betelAreca?: (LifestyleBetelArecaKey | (null | null)) | undefined;
-  occupation?: (string | (null | null)) | undefined;
-  physicalActivity?: (string | (null | null)) | undefined;
+  smoking?: (LifestyleSmokingKey | null) | undefined;
+  alcohol?: (LifestyleAlcoholKey | null) | undefined;
+  betelAreca?: (LifestyleBetelArecaKey | null) | undefined;
+  occupation?: (string | null) | undefined;
+  physicalActivity?: (string | null) | undefined;
 }

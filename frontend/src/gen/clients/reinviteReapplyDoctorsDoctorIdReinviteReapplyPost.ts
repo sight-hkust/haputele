@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostOptions, ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostResponses } from '../types/ReinviteReapplyDoctorsDoctorIdReinviteReapplyPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorInviteCreateOut } from '../types/DoctorInviteCreateOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostResponses = {
+  '201': DoctorInviteCreateOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /doctors/{doctor_id}/reinvite-reapply`
@@ -20,7 +32,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * rejected state — reapplication only makes sense from a rejection.
  * @summary Reinvite Reapply
  */
-export function reinviteReapplyDoctorsDoctorIdReinviteReapplyPost<ThrowOnError extends boolean = true>(options: Options<ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostOptions, ThrowOnError>): Unwrappable<RequestResult<ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostResponses, ThrowOnError>> {
+export function reinviteReapplyDoctorsDoctorIdReinviteReapplyPost<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  doctor_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostResponses, ThrowOnError>>(apiClient<ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/reinvite-reapply', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

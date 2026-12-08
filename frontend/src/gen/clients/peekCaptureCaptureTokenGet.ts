@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { PeekCaptureCaptureTokenGetOptions, PeekCaptureCaptureTokenGetResponses } from '../types/PeekCaptureCaptureTokenGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { CapturePeekOut } from '../types/CapturePeekOut'
 import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
+
+type PeekCaptureCaptureTokenGetResponses = {
+  '200': CapturePeekOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /capture/{token}`
@@ -14,7 +26,14 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
  * the page renders a generic "this link isn't active" screen.
  * @summary Peek Capture
  */
-export function peekCaptureCaptureTokenGet<ThrowOnError extends boolean = true>(options: Options<PeekCaptureCaptureTokenGetOptions, ThrowOnError>): Unwrappable<RequestResult<PeekCaptureCaptureTokenGetResponses, ThrowOnError>> {
+export function peekCaptureCaptureTokenGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  token: string;
+});
+  query?: never | undefined;
+  headers?: never | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<PeekCaptureCaptureTokenGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<PeekCaptureCaptureTokenGetResponses, ThrowOnError>>(apiClient<PeekCaptureCaptureTokenGetResponses, ThrowOnError>({ method: 'GET', url: '/capture/{token}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

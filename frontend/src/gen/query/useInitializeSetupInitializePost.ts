@@ -4,18 +4,25 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { InitializeSetupInitializePostOptions, InitializeSetupInitializePostStatus201, InitializeSetupInitializePostStatus400, InitializeSetupInitializePostStatus401, InitializeSetupInitializePostStatus403, InitializeSetupInitializePostStatus404, InitializeSetupInitializePostStatus409, InitializeSetupInitializePostStatus422, InitializeSetupInitializePostStatus500 } from '../types/InitializeSetupInitializePost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { InitializeIn } from '../types/InitializeIn'
+import type { InitializeOut } from '../types/InitializeOut'
 import { initializeSetupInitializePost } from '../clients/initializeSetupInitializePost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const initializeSetupInitializePostMutationKey = () => [{ url: '/setup/initialize' }] as const
 
 export function initializeSetupInitializePostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = initializeSetupInitializePostMutationKey()
-  return mutationOptions<InitializeSetupInitializePostStatus201, ResponseErrorConfig<InitializeSetupInitializePostStatus400 | InitializeSetupInitializePostStatus401 | InitializeSetupInitializePostStatus403 | InitializeSetupInitializePostStatus404 | InitializeSetupInitializePostStatus409 | InitializeSetupInitializePostStatus422 | InitializeSetupInitializePostStatus500>, InitializeSetupInitializePostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body }) => {
-      return initializeSetupInitializePost({ ...config, body, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = initializeSetupInitializePostMutationKey()
+        return mutationOptions<InitializeOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: InitializeIn;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: never | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body }) => {
+            return initializeSetupInitializePost({ ...config, body, throwOnError: true }).unwrap()
+          },
+        })
 }

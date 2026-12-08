@@ -4,9 +4,25 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ListAvailabilityAvailabilityGetOptions, ListAvailabilityAvailabilityGetStatus200, ListAvailabilityAvailabilityGetStatus400, ListAvailabilityAvailabilityGetStatus401, ListAvailabilityAvailabilityGetStatus403, ListAvailabilityAvailabilityGetStatus404, ListAvailabilityAvailabilityGetStatus409, ListAvailabilityAvailabilityGetStatus422, ListAvailabilityAvailabilityGetStatus500 } from '../types/ListAvailabilityAvailabilityGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AvailabilityOut } from '../types/AvailabilityOut'
 import { listAvailabilityAvailabilityGet } from '../clients/listAvailabilityAvailabilityGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type ListAvailabilityAvailabilityGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: ({
+  from?: (string | null) | undefined;
+  to?: (string | null) | undefined;
+  doctorId?: (number | null) | undefined;
+}) | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
+
+type ListAvailabilityAvailabilityGetStatus200 = AvailabilityOut[]
 
 export const listAvailabilityAvailabilityGetQueryKey = ({ query, headers }: Omit<ListAvailabilityAvailabilityGetOptions, 'headers'> & { headers?: ListAvailabilityAvailabilityGetOptions['headers'] } = {}) => [{ url: '/availability' }, ...(query ? [query] : [])] as const
 
@@ -14,7 +30,7 @@ type ListAvailabilityAvailabilityGetQueryKey = ReturnType<typeof listAvailabilit
 
 export function listAvailabilityAvailabilityGetQueryOptions({ query, headers }: ListAvailabilityAvailabilityGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listAvailabilityAvailabilityGetQueryKey({ query, headers })
-  return queryOptions<ListAvailabilityAvailabilityGetStatus200, ResponseErrorConfig<ListAvailabilityAvailabilityGetStatus400 | ListAvailabilityAvailabilityGetStatus401 | ListAvailabilityAvailabilityGetStatus403 | ListAvailabilityAvailabilityGetStatus404 | ListAvailabilityAvailabilityGetStatus409 | ListAvailabilityAvailabilityGetStatus422 | ListAvailabilityAvailabilityGetStatus500>, ListAvailabilityAvailabilityGetStatus200, typeof queryKey>({
+  return queryOptions<ListAvailabilityAvailabilityGetStatus200, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ListAvailabilityAvailabilityGetStatus200, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return listAvailabilityAvailabilityGet({ ...config, query, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { GetAppointmentAppointmentsApptIdGetOptions, GetAppointmentAppointmentsApptIdGetStatus200, GetAppointmentAppointmentsApptIdGetStatus400, GetAppointmentAppointmentsApptIdGetStatus401, GetAppointmentAppointmentsApptIdGetStatus403, GetAppointmentAppointmentsApptIdGetStatus404, GetAppointmentAppointmentsApptIdGetStatus409, GetAppointmentAppointmentsApptIdGetStatus422, GetAppointmentAppointmentsApptIdGetStatus500 } from '../types/GetAppointmentAppointmentsApptIdGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AppointmentDetailOut } from '../types/AppointmentDetailOut'
 import { getAppointmentAppointmentsApptIdGet } from '../clients/getAppointmentAppointmentsApptIdGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type GetAppointmentAppointmentsApptIdGetOptions = {
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const getAppointmentAppointmentsApptIdGetQueryKey = ({ path, headers }: Omit<GetAppointmentAppointmentsApptIdGetOptions, 'headers'> & { headers?: GetAppointmentAppointmentsApptIdGetOptions['headers'] }) => [{ url: '/appointments/:appt_id', params: path }] as const
 
@@ -14,7 +26,7 @@ type GetAppointmentAppointmentsApptIdGetQueryKey = ReturnType<typeof getAppointm
 
 export function getAppointmentAppointmentsApptIdGetQueryOptions({ path, headers }: GetAppointmentAppointmentsApptIdGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getAppointmentAppointmentsApptIdGetQueryKey({ path, headers })
-  return queryOptions<GetAppointmentAppointmentsApptIdGetStatus200, ResponseErrorConfig<GetAppointmentAppointmentsApptIdGetStatus400 | GetAppointmentAppointmentsApptIdGetStatus401 | GetAppointmentAppointmentsApptIdGetStatus403 | GetAppointmentAppointmentsApptIdGetStatus404 | GetAppointmentAppointmentsApptIdGetStatus409 | GetAppointmentAppointmentsApptIdGetStatus422 | GetAppointmentAppointmentsApptIdGetStatus500>, GetAppointmentAppointmentsApptIdGetStatus200, typeof queryKey>({
+  return queryOptions<AppointmentDetailOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, AppointmentDetailOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return getAppointmentAppointmentsApptIdGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

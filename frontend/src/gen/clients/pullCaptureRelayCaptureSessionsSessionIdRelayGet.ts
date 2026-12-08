@@ -4,8 +4,28 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions, PullCaptureRelayCaptureSessionsSessionIdRelayGetResponses } from '../types/PullCaptureRelayCaptureSessionsSessionIdRelayGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type PullCaptureRelayCaptureSessionsSessionIdRelayGetResponses = {
+  '200': {
+    contentType: 'image/jpeg';
+    data: Blob;
+  } | {
+    contentType: 'image/png';
+    data: Blob;
+  } | {
+    contentType: 'image/webp';
+    data: Blob;
+  };
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /capture/sessions/{session_id}/relay`
@@ -15,7 +35,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * closes the session.
  * @summary Pull Capture Relay
  */
-export function pullCaptureRelayCaptureSessionsSessionIdRelayGet<ThrowOnError extends boolean = true>(options: Options<PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions, ThrowOnError>): Unwrappable<RequestResult<PullCaptureRelayCaptureSessionsSessionIdRelayGetResponses, ThrowOnError>> {
+export function pullCaptureRelayCaptureSessionsSessionIdRelayGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  session_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<PullCaptureRelayCaptureSessionsSessionIdRelayGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<PullCaptureRelayCaptureSessionsSessionIdRelayGetResponses, ThrowOnError>>(apiClient<PullCaptureRelayCaptureSessionsSessionIdRelayGetResponses, ThrowOnError>({ method: 'GET', url: '/capture/sessions/{session_id}/relay', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

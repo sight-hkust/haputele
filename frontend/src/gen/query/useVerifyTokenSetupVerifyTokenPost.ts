@@ -4,18 +4,25 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { VerifyTokenSetupVerifyTokenPostOptions, VerifyTokenSetupVerifyTokenPostStatus200, VerifyTokenSetupVerifyTokenPostStatus400, VerifyTokenSetupVerifyTokenPostStatus401, VerifyTokenSetupVerifyTokenPostStatus403, VerifyTokenSetupVerifyTokenPostStatus404, VerifyTokenSetupVerifyTokenPostStatus409, VerifyTokenSetupVerifyTokenPostStatus422, VerifyTokenSetupVerifyTokenPostStatus500 } from '../types/VerifyTokenSetupVerifyTokenPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { VerifyTokenIn } from '../types/VerifyTokenIn'
+import type { VerifyTokenOut } from '../types/VerifyTokenOut'
 import { verifyTokenSetupVerifyTokenPost } from '../clients/verifyTokenSetupVerifyTokenPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const verifyTokenSetupVerifyTokenPostMutationKey = () => [{ url: '/setup/verify-token' }] as const
 
 export function verifyTokenSetupVerifyTokenPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = verifyTokenSetupVerifyTokenPostMutationKey()
-  return mutationOptions<VerifyTokenSetupVerifyTokenPostStatus200, ResponseErrorConfig<VerifyTokenSetupVerifyTokenPostStatus400 | VerifyTokenSetupVerifyTokenPostStatus401 | VerifyTokenSetupVerifyTokenPostStatus403 | VerifyTokenSetupVerifyTokenPostStatus404 | VerifyTokenSetupVerifyTokenPostStatus409 | VerifyTokenSetupVerifyTokenPostStatus422 | VerifyTokenSetupVerifyTokenPostStatus500>, VerifyTokenSetupVerifyTokenPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body }) => {
-      return verifyTokenSetupVerifyTokenPost({ ...config, body, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = verifyTokenSetupVerifyTokenPostMutationKey()
+        return mutationOptions<VerifyTokenOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: VerifyTokenIn;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: never | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body }) => {
+            return verifyTokenSetupVerifyTokenPost({ ...config, body, throwOnError: true }).unwrap()
+          },
+        })
 }

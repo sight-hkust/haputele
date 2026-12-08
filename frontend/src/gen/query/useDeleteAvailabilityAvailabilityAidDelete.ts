@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { DeleteAvailabilityAvailabilityAidDeleteOptions, DeleteAvailabilityAvailabilityAidDeleteStatus204, DeleteAvailabilityAvailabilityAidDeleteStatus400, DeleteAvailabilityAvailabilityAidDeleteStatus401, DeleteAvailabilityAvailabilityAidDeleteStatus403, DeleteAvailabilityAvailabilityAidDeleteStatus404, DeleteAvailabilityAvailabilityAidDeleteStatus409, DeleteAvailabilityAvailabilityAidDeleteStatus422, DeleteAvailabilityAvailabilityAidDeleteStatus500 } from '../types/DeleteAvailabilityAvailabilityAidDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { deleteAvailabilityAvailabilityAidDelete } from '../clients/deleteAvailabilityAvailabilityAidDelete'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const deleteAvailabilityAvailabilityAidDeleteMutationKey = () => [{ url: '/availability/:aid' }] as const
 
 export function deleteAvailabilityAvailabilityAidDeleteMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = deleteAvailabilityAvailabilityAidDeleteMutationKey()
-  return mutationOptions<DeleteAvailabilityAvailabilityAidDeleteStatus204, ResponseErrorConfig<DeleteAvailabilityAvailabilityAidDeleteStatus400 | DeleteAvailabilityAvailabilityAidDeleteStatus401 | DeleteAvailabilityAvailabilityAidDeleteStatus403 | DeleteAvailabilityAvailabilityAidDeleteStatus404 | DeleteAvailabilityAvailabilityAidDeleteStatus409 | DeleteAvailabilityAvailabilityAidDeleteStatus422 | DeleteAvailabilityAvailabilityAidDeleteStatus500>, DeleteAvailabilityAvailabilityAidDeleteOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return deleteAvailabilityAvailabilityAidDelete({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = deleteAvailabilityAvailabilityAidDeleteMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    aid: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return deleteAvailabilityAvailabilityAidDelete({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

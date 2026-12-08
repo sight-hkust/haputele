@@ -12,7 +12,6 @@ export type CaptureUploadOutPurposeEnumKey = (typeof captureUploadOutPurposeEnum
 
 /**
  * @description POST /capture/{token} — upload acknowledgement from the phone relay.
- * @type object
  */
 export type CaptureUploadOut = {
   ok: boolean;

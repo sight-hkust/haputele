@@ -4,15 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UploadCaptureCaptureTokenPostOptions, UploadCaptureCaptureTokenPostResponses } from '../types/UploadCaptureCaptureTokenPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { BodyUploadCaptureCaptureTokenPost } from '../types/BodyUploadCaptureCaptureTokenPost'
+import type { CaptureUploadOut } from '../types/CaptureUploadOut'
 import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
+
+type UploadCaptureCaptureTokenPostResponses = {
+  '201': CaptureUploadOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /capture/{token}`
  * @description Accept a photo from the phone and route it by the session's purpose.
  * @summary Upload Capture
  */
-export function uploadCaptureCaptureTokenPost<ThrowOnError extends boolean = true>(options: Options<UploadCaptureCaptureTokenPostOptions, ThrowOnError>): Unwrappable<RequestResult<UploadCaptureCaptureTokenPostResponses, ThrowOnError>> {
+export function uploadCaptureCaptureTokenPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: BodyUploadCaptureCaptureTokenPost;
+  path: ({
+  token: string;
+});
+  query?: never | undefined;
+  headers?: never | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UploadCaptureCaptureTokenPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UploadCaptureCaptureTokenPostResponses, ThrowOnError>>(apiClient<UploadCaptureCaptureTokenPostResponses, ThrowOnError>({ method: 'POST', url: '/capture/{token}', contentType: { request: 'multipart/form-data' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

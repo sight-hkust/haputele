@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UpdateAppointmentAppointmentsApptIdPatchOptions, UpdateAppointmentAppointmentsApptIdPatchResponses } from '../types/UpdateAppointmentAppointmentsApptIdPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AppointmentOut } from '../types/AppointmentOut'
+import type { AppointmentUpdate } from '../types/AppointmentUpdate'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UpdateAppointmentAppointmentsApptIdPatchResponses = {
+  '200': AppointmentOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PATCH /appointments/{appt_id}`
  * @summary Update Appointment
  */
-export function updateAppointmentAppointmentsApptIdPatch<ThrowOnError extends boolean = true>(options: Options<UpdateAppointmentAppointmentsApptIdPatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateAppointmentAppointmentsApptIdPatchResponses, ThrowOnError>> {
+export function updateAppointmentAppointmentsApptIdPatch<ThrowOnError extends boolean = true>(options: Options<({
+  body: AppointmentUpdate;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UpdateAppointmentAppointmentsApptIdPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UpdateAppointmentAppointmentsApptIdPatchResponses, ThrowOnError>>(apiClient<UpdateAppointmentAppointmentsApptIdPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/appointments/{appt_id}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

@@ -4,14 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { EndMeetingAppointmentsApptIdEndMeetingPostOptions, EndMeetingAppointmentsApptIdEndMeetingPostResponses } from '../types/EndMeetingAppointmentsApptIdEndMeetingPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AppointmentOut } from '../types/AppointmentOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type EndMeetingAppointmentsApptIdEndMeetingPostResponses = {
+  '200': AppointmentOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /appointments/{appt_id}/end-meeting`
  * @summary End Meeting
  */
-export function endMeetingAppointmentsApptIdEndMeetingPost<ThrowOnError extends boolean = true>(options: Options<EndMeetingAppointmentsApptIdEndMeetingPostOptions, ThrowOnError>): Unwrappable<RequestResult<EndMeetingAppointmentsApptIdEndMeetingPostResponses, ThrowOnError>> {
+export function endMeetingAppointmentsApptIdEndMeetingPost<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<EndMeetingAppointmentsApptIdEndMeetingPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<EndMeetingAppointmentsApptIdEndMeetingPostResponses, ThrowOnError>>(apiClient<EndMeetingAppointmentsApptIdEndMeetingPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/end-meeting', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

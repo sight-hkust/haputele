@@ -19,5 +19,5 @@ export type DiseaseEntryCodeEnumKey = (typeof diseaseEntryCodeEnum)[keyof typeof
 
 export type DiseaseEntry = {
   code: DiseaseEntryCodeEnumKey;
-  text?: (string | (null | null)) | undefined;
+  text?: (string | null) | undefined;
 }

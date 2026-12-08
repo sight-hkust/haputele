@@ -4,8 +4,21 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { InviteNewDoctorDoctorsInvitesPostOptions, InviteNewDoctorDoctorsInvitesPostResponses } from '../types/InviteNewDoctorDoctorsInvitesPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorInviteCreate } from '../types/DoctorInviteCreate'
+import type { DoctorInviteCreateOut } from '../types/DoctorInviteCreateOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type InviteNewDoctorDoctorsInvitesPostResponses = {
+  '201': DoctorInviteCreateOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /doctors/invites`
@@ -18,7 +31,14 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * by an existing doctor or has a separate live invite.
  * @summary Invite New Doctor
  */
-export function inviteNewDoctorDoctorsInvitesPost<ThrowOnError extends boolean = true>(options: Options<InviteNewDoctorDoctorsInvitesPostOptions, ThrowOnError>): Unwrappable<RequestResult<InviteNewDoctorDoctorsInvitesPostResponses, ThrowOnError>> {
+export function inviteNewDoctorDoctorsInvitesPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: DoctorInviteCreate;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<InviteNewDoctorDoctorsInvitesPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<InviteNewDoctorDoctorsInvitesPostResponses, ThrowOnError>>(apiClient<InviteNewDoctorDoctorsInvitesPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/invites', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

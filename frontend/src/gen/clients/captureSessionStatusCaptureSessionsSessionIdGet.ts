@@ -4,15 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CaptureSessionStatusCaptureSessionsSessionIdGetOptions, CaptureSessionStatusCaptureSessionsSessionIdGetResponses } from '../types/CaptureSessionStatusCaptureSessionsSessionIdGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { CaptureSessionStatusOut } from '../types/CaptureSessionStatusOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CaptureSessionStatusCaptureSessionsSessionIdGetResponses = {
+  '200': CaptureSessionStatusOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /capture/sessions/{session_id}`
  * @description Poll a session the caller owns. Never echoes the token.
  * @summary Capture Session Status
  */
-export function captureSessionStatusCaptureSessionsSessionIdGet<ThrowOnError extends boolean = true>(options: Options<CaptureSessionStatusCaptureSessionsSessionIdGetOptions, ThrowOnError>): Unwrappable<RequestResult<CaptureSessionStatusCaptureSessionsSessionIdGetResponses, ThrowOnError>> {
+export function captureSessionStatusCaptureSessionsSessionIdGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  session_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CaptureSessionStatusCaptureSessionsSessionIdGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CaptureSessionStatusCaptureSessionsSessionIdGetResponses, ThrowOnError>>(apiClient<CaptureSessionStatusCaptureSessionsSessionIdGetResponses, ThrowOnError>({ method: 'GET', url: '/capture/sessions/{session_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

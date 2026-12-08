@@ -12,19 +12,17 @@
  * Image fields carry a base64 data URL to set/replace. To remove the
  * saved e-signature send clearDefaultSignature=true (a bare null on
  * defaultSignatureImage is treated as "unchanged", not "clear").
- * @type object
  */
 export type DoctorSelfUpdate = {
-  contact?: (string | (null | null)) | undefined;
-  qualifications?: (string | (null | null)) | undefined;
-  practitionerAddress?: (string | (null | null)) | undefined;
-  instituteName?: (string | (null | null)) | undefined;
-  instituteContact?: (string | (null | null)) | undefined;
-  rubberStampImage?: (string | (null | null)) | undefined;
-  defaultSignatureImage?: (string | (null | null)) | undefined;
+  contact?: (string | null) | undefined;
+  qualifications?: (string | null) | undefined;
+  practitionerAddress?: (string | null) | undefined;
+  instituteName?: (string | null) | undefined;
+  instituteContact?: (string | null) | undefined;
+  rubberStampImage?: (string | null) | undefined;
+  defaultSignatureImage?: (string | null) | undefined;
   /**
    * @default false
-   * @type boolean | undefined
    */
   clearDefaultSignature?: boolean | undefined;
 }

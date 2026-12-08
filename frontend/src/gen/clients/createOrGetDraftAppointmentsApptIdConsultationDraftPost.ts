@@ -4,14 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CreateOrGetDraftAppointmentsApptIdConsultationDraftPostOptions, CreateOrGetDraftAppointmentsApptIdConsultationDraftPostResponses } from '../types/CreateOrGetDraftAppointmentsApptIdConsultationDraftPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ConsultationDraftResponse } from '../types/ConsultationDraftResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CreateOrGetDraftAppointmentsApptIdConsultationDraftPostResponses = {
+  '200': ConsultationDraftResponse;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /appointments/{appt_id}/consultation/draft`
  * @summary Create Or Get Draft
  */
-export function createOrGetDraftAppointmentsApptIdConsultationDraftPost<ThrowOnError extends boolean = true>(options: Options<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostResponses, ThrowOnError>> {
+export function createOrGetDraftAppointmentsApptIdConsultationDraftPost<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostResponses, ThrowOnError>>(apiClient<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/consultation/draft', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

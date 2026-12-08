@@ -23,28 +23,25 @@ export type DoctorOut = {
   qualifications: string;
   practitionerAddress: string;
   instituteName: string;
-  instituteContact?: (string | (null | null)) | undefined;
+  instituteContact?: (string | null) | undefined;
   /**
    * @default false
-   * @type boolean | undefined
    */
   hasDefaultSignature?: boolean | undefined;
   active: boolean;
   /**
    * @default 'active'
-   * @type string | undefined
    */
   onboardingStatus?: DoctorOutOnboardingStatusEnumKey | undefined;
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   submittedAt: string;
-  approvedAt?: (string | (null | null)) | undefined;
-  rejectedAt?: (string | (null | null)) | undefined;
-  rejectedReason?: (string | (null | null)) | undefined;
-  approvedBy?: (string | (null | null)) | undefined;
-  rejectedBy?: (string | (null | null)) | undefined;
-  previousDoctorId?: (number | (null | null)) | undefined;
+  approvedAt?: (string | null) | undefined;
+  rejectedAt?: (string | null) | undefined;
+  rejectedReason?: (string | null) | undefined;
+  approvedBy?: (string | null) | undefined;
+  rejectedBy?: (string | null) | undefined;
+  previousDoctorId?: (number | null) | undefined;
 }

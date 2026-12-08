@@ -4,18 +4,28 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { EndMeetingAppointmentsApptIdEndMeetingPostOptions, EndMeetingAppointmentsApptIdEndMeetingPostStatus200, EndMeetingAppointmentsApptIdEndMeetingPostStatus400, EndMeetingAppointmentsApptIdEndMeetingPostStatus401, EndMeetingAppointmentsApptIdEndMeetingPostStatus403, EndMeetingAppointmentsApptIdEndMeetingPostStatus404, EndMeetingAppointmentsApptIdEndMeetingPostStatus409, EndMeetingAppointmentsApptIdEndMeetingPostStatus422, EndMeetingAppointmentsApptIdEndMeetingPostStatus500 } from '../types/EndMeetingAppointmentsApptIdEndMeetingPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AppointmentOut } from '../types/AppointmentOut'
 import { endMeetingAppointmentsApptIdEndMeetingPost } from '../clients/endMeetingAppointmentsApptIdEndMeetingPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const endMeetingAppointmentsApptIdEndMeetingPostMutationKey = () => [{ url: '/appointments/:appt_id/end-meeting' }] as const
 
 export function endMeetingAppointmentsApptIdEndMeetingPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = endMeetingAppointmentsApptIdEndMeetingPostMutationKey()
-  return mutationOptions<EndMeetingAppointmentsApptIdEndMeetingPostStatus200, ResponseErrorConfig<EndMeetingAppointmentsApptIdEndMeetingPostStatus400 | EndMeetingAppointmentsApptIdEndMeetingPostStatus401 | EndMeetingAppointmentsApptIdEndMeetingPostStatus403 | EndMeetingAppointmentsApptIdEndMeetingPostStatus404 | EndMeetingAppointmentsApptIdEndMeetingPostStatus409 | EndMeetingAppointmentsApptIdEndMeetingPostStatus422 | EndMeetingAppointmentsApptIdEndMeetingPostStatus500>, EndMeetingAppointmentsApptIdEndMeetingPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return endMeetingAppointmentsApptIdEndMeetingPost({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = endMeetingAppointmentsApptIdEndMeetingPostMutationKey()
+        return mutationOptions<AppointmentOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    appt_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return endMeetingAppointmentsApptIdEndMeetingPost({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

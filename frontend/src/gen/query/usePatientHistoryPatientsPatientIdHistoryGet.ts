@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { PatientHistoryPatientsPatientIdHistoryGetOptions, PatientHistoryPatientsPatientIdHistoryGetStatus200, PatientHistoryPatientsPatientIdHistoryGetStatus400, PatientHistoryPatientsPatientIdHistoryGetStatus401, PatientHistoryPatientsPatientIdHistoryGetStatus403, PatientHistoryPatientsPatientIdHistoryGetStatus404, PatientHistoryPatientsPatientIdHistoryGetStatus409, PatientHistoryPatientsPatientIdHistoryGetStatus422, PatientHistoryPatientsPatientIdHistoryGetStatus500 } from '../types/PatientHistoryPatientsPatientIdHistoryGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PatientHistoryOut } from '../types/PatientHistoryOut'
 import { patientHistoryPatientsPatientIdHistoryGet } from '../clients/patientHistoryPatientsPatientIdHistoryGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type PatientHistoryPatientsPatientIdHistoryGetOptions = {
+  body?: never | undefined;
+  path: ({
+  patient_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const patientHistoryPatientsPatientIdHistoryGetQueryKey = ({ path, headers }: Omit<PatientHistoryPatientsPatientIdHistoryGetOptions, 'headers'> & { headers?: PatientHistoryPatientsPatientIdHistoryGetOptions['headers'] }) => [{ url: '/patients/:patient_id/history', params: path }] as const
 
@@ -14,7 +26,7 @@ type PatientHistoryPatientsPatientIdHistoryGetQueryKey = ReturnType<typeof patie
 
 export function patientHistoryPatientsPatientIdHistoryGetQueryOptions({ path, headers }: PatientHistoryPatientsPatientIdHistoryGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = patientHistoryPatientsPatientIdHistoryGetQueryKey({ path, headers })
-  return queryOptions<PatientHistoryPatientsPatientIdHistoryGetStatus200, ResponseErrorConfig<PatientHistoryPatientsPatientIdHistoryGetStatus400 | PatientHistoryPatientsPatientIdHistoryGetStatus401 | PatientHistoryPatientsPatientIdHistoryGetStatus403 | PatientHistoryPatientsPatientIdHistoryGetStatus404 | PatientHistoryPatientsPatientIdHistoryGetStatus409 | PatientHistoryPatientsPatientIdHistoryGetStatus422 | PatientHistoryPatientsPatientIdHistoryGetStatus500>, PatientHistoryPatientsPatientIdHistoryGetStatus200, typeof queryKey>({
+  return queryOptions<PatientHistoryOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, PatientHistoryOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return patientHistoryPatientsPatientIdHistoryGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

@@ -9,21 +9,18 @@ export type AvailabilityOut = {
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   startAt: string;
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   endAt: string;
-  note?: (string | (null | null)) | undefined;
+  note?: (string | null) | undefined;
   createdBy: string;
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   createdAt: string;
 }

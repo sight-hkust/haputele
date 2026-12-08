@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ApproveDoctorDoctorsDoctorIdApprovePostOptions, ApproveDoctorDoctorsDoctorIdApprovePostResponses } from '../types/ApproveDoctorDoctorsDoctorIdApprovePost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOut } from '../types/DoctorOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ApproveDoctorDoctorsDoctorIdApprovePostResponses = {
+  '200': DoctorOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /doctors/{doctor_id}/approve`
@@ -17,7 +29,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * submission rather than resurrecting the rejected one.
  * @summary Approve Doctor
  */
-export function approveDoctorDoctorsDoctorIdApprovePost<ThrowOnError extends boolean = true>(options: Options<ApproveDoctorDoctorsDoctorIdApprovePostOptions, ThrowOnError>): Unwrappable<RequestResult<ApproveDoctorDoctorsDoctorIdApprovePostResponses, ThrowOnError>> {
+export function approveDoctorDoctorsDoctorIdApprovePost<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  doctor_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<ApproveDoctorDoctorsDoctorIdApprovePostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ApproveDoctorDoctorsDoctorIdApprovePostResponses, ThrowOnError>>(apiClient<ApproveDoctorDoctorsDoctorIdApprovePostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/approve', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

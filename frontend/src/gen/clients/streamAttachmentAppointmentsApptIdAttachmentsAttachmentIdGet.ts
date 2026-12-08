@@ -4,14 +4,44 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions, StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetResponses } from '../types/StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetResponses = {
+  '200': {
+    contentType: 'image/jpeg';
+    data: Blob;
+  } | {
+    contentType: 'image/png';
+    data: Blob;
+  } | {
+    contentType: 'image/webp';
+    data: Blob;
+  };
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /appointments/{appt_id}/attachments/{attachment_id}`
  * @summary Stream Attachment
  */
-export function streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGet<ThrowOnError extends boolean = true>(options: Options<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions, ThrowOnError>): Unwrappable<RequestResult<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetResponses, ThrowOnError>> {
+export function streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+  attachment_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetResponses, ThrowOnError>>(apiClient<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments/{appt_id}/attachments/{attachment_id}', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

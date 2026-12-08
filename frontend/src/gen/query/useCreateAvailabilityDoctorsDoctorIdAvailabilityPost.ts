@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CreateAvailabilityDoctorsDoctorIdAvailabilityPostOptions, CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus201, CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus400, CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus401, CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus403, CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus404, CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus409, CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus422, CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus500 } from '../types/CreateAvailabilityDoctorsDoctorIdAvailabilityPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AvailabilityCreate } from '../types/AvailabilityCreate'
+import type { AvailabilityOut } from '../types/AvailabilityOut'
 import { createAvailabilityDoctorsDoctorIdAvailabilityPost } from '../clients/createAvailabilityDoctorsDoctorIdAvailabilityPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const createAvailabilityDoctorsDoctorIdAvailabilityPostMutationKey = () => [{ url: '/doctors/:doctor_id/availability' }] as const
 
 export function createAvailabilityDoctorsDoctorIdAvailabilityPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = createAvailabilityDoctorsDoctorIdAvailabilityPostMutationKey()
-  return mutationOptions<CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus201, ResponseErrorConfig<CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus400 | CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus401 | CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus403 | CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus404 | CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus409 | CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus422 | CreateAvailabilityDoctorsDoctorIdAvailabilityPostStatus500>, CreateAvailabilityDoctorsDoctorIdAvailabilityPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return createAvailabilityDoctorsDoctorIdAvailabilityPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = createAvailabilityDoctorsDoctorIdAvailabilityPostMutationKey()
+        return mutationOptions<AvailabilityOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: AvailabilityCreate;
+    path: ({
+    doctor_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return createAvailabilityDoctorsDoctorIdAvailabilityPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { GetPreconsultAppointmentsApptIdPreconsultGetOptions, GetPreconsultAppointmentsApptIdPreconsultGetStatus200, GetPreconsultAppointmentsApptIdPreconsultGetStatus400, GetPreconsultAppointmentsApptIdPreconsultGetStatus401, GetPreconsultAppointmentsApptIdPreconsultGetStatus403, GetPreconsultAppointmentsApptIdPreconsultGetStatus404, GetPreconsultAppointmentsApptIdPreconsultGetStatus409, GetPreconsultAppointmentsApptIdPreconsultGetStatus422, GetPreconsultAppointmentsApptIdPreconsultGetStatus500 } from '../types/GetPreconsultAppointmentsApptIdPreconsultGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PreconsultGetResponse } from '../types/PreconsultGetResponse'
 import { getPreconsultAppointmentsApptIdPreconsultGet } from '../clients/getPreconsultAppointmentsApptIdPreconsultGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type GetPreconsultAppointmentsApptIdPreconsultGetOptions = {
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const getPreconsultAppointmentsApptIdPreconsultGetQueryKey = ({ path, headers }: Omit<GetPreconsultAppointmentsApptIdPreconsultGetOptions, 'headers'> & { headers?: GetPreconsultAppointmentsApptIdPreconsultGetOptions['headers'] }) => [{ url: '/appointments/:appt_id/preconsult', params: path }] as const
 
@@ -14,7 +26,7 @@ type GetPreconsultAppointmentsApptIdPreconsultGetQueryKey = ReturnType<typeof ge
 
 export function getPreconsultAppointmentsApptIdPreconsultGetQueryOptions({ path, headers }: GetPreconsultAppointmentsApptIdPreconsultGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getPreconsultAppointmentsApptIdPreconsultGetQueryKey({ path, headers })
-  return queryOptions<GetPreconsultAppointmentsApptIdPreconsultGetStatus200, ResponseErrorConfig<GetPreconsultAppointmentsApptIdPreconsultGetStatus400 | GetPreconsultAppointmentsApptIdPreconsultGetStatus401 | GetPreconsultAppointmentsApptIdPreconsultGetStatus403 | GetPreconsultAppointmentsApptIdPreconsultGetStatus404 | GetPreconsultAppointmentsApptIdPreconsultGetStatus409 | GetPreconsultAppointmentsApptIdPreconsultGetStatus422 | GetPreconsultAppointmentsApptIdPreconsultGetStatus500>, GetPreconsultAppointmentsApptIdPreconsultGetStatus200, typeof queryKey>({
+  return queryOptions<PreconsultGetResponse, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, PreconsultGetResponse, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return getPreconsultAppointmentsApptIdPreconsultGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

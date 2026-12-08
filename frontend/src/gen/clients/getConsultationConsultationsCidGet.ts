@@ -4,14 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { GetConsultationConsultationsCidGetOptions, GetConsultationConsultationsCidGetResponses } from '../types/GetConsultationConsultationsCidGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ConsultationOut } from '../types/ConsultationOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type GetConsultationConsultationsCidGetResponses = {
+  '200': ConsultationOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /consultations/{cid}`
  * @summary Get Consultation
  */
-export function getConsultationConsultationsCidGet<ThrowOnError extends boolean = true>(options: Options<GetConsultationConsultationsCidGetOptions, ThrowOnError>): Unwrappable<RequestResult<GetConsultationConsultationsCidGetResponses, ThrowOnError>> {
+export function getConsultationConsultationsCidGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  cid: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<GetConsultationConsultationsCidGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<GetConsultationConsultationsCidGetResponses, ThrowOnError>>(apiClient<GetConsultationConsultationsCidGetResponses, ThrowOnError>({ method: 'GET', url: '/consultations/{cid}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

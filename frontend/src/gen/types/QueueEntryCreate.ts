@@ -22,18 +22,16 @@ export type QueueEntryCreate = {
   source: QueueEntryCreateSourceEnumKey;
   /**
    * @default 'routine'
-   * @type string | undefined
    */
   priority?: QueueEntryCreatePriorityEnumKey | undefined;
-  preferredDoctorId?: (number | (null | null)) | undefined;
-  targetDate?: (string | (null | null)) | undefined;
-  notes?: (string | (null | null)) | undefined;
+  preferredDoctorId?: (number | null) | undefined;
+  targetDate?: (string | null) | undefined;
+  notes?: (string | null) | undefined;
   sourceMeta?: {
     [key: string]: unknown;
   } | undefined;
   /**
    * @default false
-   * @type boolean | undefined
    */
   force?: boolean | undefined;
 }

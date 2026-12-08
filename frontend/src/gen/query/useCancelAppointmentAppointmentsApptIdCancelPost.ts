@@ -4,18 +4,30 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CancelAppointmentAppointmentsApptIdCancelPostOptions, CancelAppointmentAppointmentsApptIdCancelPostStatus200, CancelAppointmentAppointmentsApptIdCancelPostStatus400, CancelAppointmentAppointmentsApptIdCancelPostStatus401, CancelAppointmentAppointmentsApptIdCancelPostStatus403, CancelAppointmentAppointmentsApptIdCancelPostStatus404, CancelAppointmentAppointmentsApptIdCancelPostStatus409, CancelAppointmentAppointmentsApptIdCancelPostStatus422, CancelAppointmentAppointmentsApptIdCancelPostStatus500 } from '../types/CancelAppointmentAppointmentsApptIdCancelPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AppointmentCancelIn } from '../types/AppointmentCancelIn'
+import type { AppointmentCancelRequeueResponse } from '../types/AppointmentCancelRequeueResponse'
+import type { AppointmentCancelResponse } from '../types/AppointmentCancelResponse'
 import { cancelAppointmentAppointmentsApptIdCancelPost } from '../clients/cancelAppointmentAppointmentsApptIdCancelPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const cancelAppointmentAppointmentsApptIdCancelPostMutationKey = () => [{ url: '/appointments/:appt_id/cancel' }] as const
 
 export function cancelAppointmentAppointmentsApptIdCancelPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = cancelAppointmentAppointmentsApptIdCancelPostMutationKey()
-  return mutationOptions<CancelAppointmentAppointmentsApptIdCancelPostStatus200, ResponseErrorConfig<CancelAppointmentAppointmentsApptIdCancelPostStatus400 | CancelAppointmentAppointmentsApptIdCancelPostStatus401 | CancelAppointmentAppointmentsApptIdCancelPostStatus403 | CancelAppointmentAppointmentsApptIdCancelPostStatus404 | CancelAppointmentAppointmentsApptIdCancelPostStatus409 | CancelAppointmentAppointmentsApptIdCancelPostStatus422 | CancelAppointmentAppointmentsApptIdCancelPostStatus500>, CancelAppointmentAppointmentsApptIdCancelPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return cancelAppointmentAppointmentsApptIdCancelPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = cancelAppointmentAppointmentsApptIdCancelPostMutationKey()
+        return mutationOptions<(AppointmentCancelRequeueResponse | AppointmentCancelResponse), ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: AppointmentCancelIn;
+    path: ({
+    appt_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return cancelAppointmentAppointmentsApptIdCancelPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

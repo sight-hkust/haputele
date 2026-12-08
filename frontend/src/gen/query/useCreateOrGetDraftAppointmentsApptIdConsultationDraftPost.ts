@@ -4,18 +4,28 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CreateOrGetDraftAppointmentsApptIdConsultationDraftPostOptions, CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus200, CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus400, CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus401, CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus403, CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus404, CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus409, CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus422, CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus500 } from '../types/CreateOrGetDraftAppointmentsApptIdConsultationDraftPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ConsultationDraftResponse } from '../types/ConsultationDraftResponse'
 import { createOrGetDraftAppointmentsApptIdConsultationDraftPost } from '../clients/createOrGetDraftAppointmentsApptIdConsultationDraftPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const createOrGetDraftAppointmentsApptIdConsultationDraftPostMutationKey = () => [{ url: '/appointments/:appt_id/consultation/draft' }] as const
 
 export function createOrGetDraftAppointmentsApptIdConsultationDraftPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = createOrGetDraftAppointmentsApptIdConsultationDraftPostMutationKey()
-  return mutationOptions<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus200, ResponseErrorConfig<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus400 | CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus401 | CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus403 | CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus404 | CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus409 | CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus422 | CreateOrGetDraftAppointmentsApptIdConsultationDraftPostStatus500>, CreateOrGetDraftAppointmentsApptIdConsultationDraftPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return createOrGetDraftAppointmentsApptIdConsultationDraftPost({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = createOrGetDraftAppointmentsApptIdConsultationDraftPostMutationKey()
+        return mutationOptions<ConsultationDraftResponse, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    appt_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return createOrGetDraftAppointmentsApptIdConsultationDraftPost({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

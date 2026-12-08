@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UploadAttachmentAppointmentsApptIdAttachmentsPostOptions, UploadAttachmentAppointmentsApptIdAttachmentsPostStatus201, UploadAttachmentAppointmentsApptIdAttachmentsPostStatus400, UploadAttachmentAppointmentsApptIdAttachmentsPostStatus401, UploadAttachmentAppointmentsApptIdAttachmentsPostStatus403, UploadAttachmentAppointmentsApptIdAttachmentsPostStatus404, UploadAttachmentAppointmentsApptIdAttachmentsPostStatus409, UploadAttachmentAppointmentsApptIdAttachmentsPostStatus422, UploadAttachmentAppointmentsApptIdAttachmentsPostStatus500 } from '../types/UploadAttachmentAppointmentsApptIdAttachmentsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AttachmentMetaOut } from '../types/AttachmentMetaOut'
+import type { BodyUploadAttachmentAppointmentsApptIdAttachmentsPost } from '../types/BodyUploadAttachmentAppointmentsApptIdAttachmentsPost'
 import { uploadAttachmentAppointmentsApptIdAttachmentsPost } from '../clients/uploadAttachmentAppointmentsApptIdAttachmentsPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const uploadAttachmentAppointmentsApptIdAttachmentsPostMutationKey = () => [{ url: '/appointments/:appt_id/attachments' }] as const
 
 export function uploadAttachmentAppointmentsApptIdAttachmentsPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = uploadAttachmentAppointmentsApptIdAttachmentsPostMutationKey()
-  return mutationOptions<UploadAttachmentAppointmentsApptIdAttachmentsPostStatus201, ResponseErrorConfig<UploadAttachmentAppointmentsApptIdAttachmentsPostStatus400 | UploadAttachmentAppointmentsApptIdAttachmentsPostStatus401 | UploadAttachmentAppointmentsApptIdAttachmentsPostStatus403 | UploadAttachmentAppointmentsApptIdAttachmentsPostStatus404 | UploadAttachmentAppointmentsApptIdAttachmentsPostStatus409 | UploadAttachmentAppointmentsApptIdAttachmentsPostStatus422 | UploadAttachmentAppointmentsApptIdAttachmentsPostStatus500>, UploadAttachmentAppointmentsApptIdAttachmentsPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return uploadAttachmentAppointmentsApptIdAttachmentsPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = uploadAttachmentAppointmentsApptIdAttachmentsPostMutationKey()
+        return mutationOptions<AttachmentMetaOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: BodyUploadAttachmentAppointmentsApptIdAttachmentsPost;
+    path: ({
+    appt_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return uploadAttachmentAppointmentsApptIdAttachmentsPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

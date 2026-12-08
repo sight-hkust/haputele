@@ -4,14 +4,38 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { SubmitConsultationConsultationsCidSubmitPostOptions, SubmitConsultationConsultationsCidSubmitPostResponses } from '../types/SubmitConsultationConsultationsCidSubmitPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ConsultationSubmitIn } from '../types/ConsultationSubmitIn'
+import type { SubmitConsultationResponse } from '../types/SubmitConsultationResponse'
+import type { SubmitConsultationWithAppointmentResponse } from '../types/SubmitConsultationWithAppointmentResponse'
+import type { SubmitConsultationWithQueueResponse } from '../types/SubmitConsultationWithQueueResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type SubmitConsultationConsultationsCidSubmitPostResponses = {
+  '200': (SubmitConsultationWithAppointmentResponse | SubmitConsultationWithQueueResponse | SubmitConsultationResponse);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /consultations/{cid}/submit`
  * @summary Submit Consultation
  */
-export function submitConsultationConsultationsCidSubmitPost<ThrowOnError extends boolean = true>(options: Options<SubmitConsultationConsultationsCidSubmitPostOptions, ThrowOnError>): Unwrappable<RequestResult<SubmitConsultationConsultationsCidSubmitPostResponses, ThrowOnError>> {
+export function submitConsultationConsultationsCidSubmitPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: ConsultationSubmitIn;
+  path: ({
+  cid: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<SubmitConsultationConsultationsCidSubmitPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<SubmitConsultationConsultationsCidSubmitPostResponses, ThrowOnError>>(apiClient<SubmitConsultationConsultationsCidSubmitPostResponses, ThrowOnError>({ method: 'POST', url: '/consultations/{cid}/submit', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

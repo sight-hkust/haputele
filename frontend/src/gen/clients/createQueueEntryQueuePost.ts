@@ -4,14 +4,34 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CreateQueueEntryQueuePostOptions, CreateQueueEntryQueuePostResponses } from '../types/CreateQueueEntryQueuePost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueEntryCreate } from '../types/QueueEntryCreate'
+import type { QueueEntryOut } from '../types/QueueEntryOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CreateQueueEntryQueuePostResponses = {
+  '201': QueueEntryOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /queue`
  * @summary Create Queue Entry
  */
-export function createQueueEntryQueuePost<ThrowOnError extends boolean = true>(options: Options<CreateQueueEntryQueuePostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateQueueEntryQueuePostResponses, ThrowOnError>> {
+export function createQueueEntryQueuePost<ThrowOnError extends boolean = true>(options: Options<({
+  body: QueueEntryCreate;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CreateQueueEntryQueuePostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CreateQueueEntryQueuePostResponses, ThrowOnError>>(apiClient<CreateQueueEntryQueuePostResponses, ThrowOnError>({ method: 'POST', url: '/queue', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CreateAvailabilityDoctorsDoctorIdAvailabilityPostOptions, CreateAvailabilityDoctorsDoctorIdAvailabilityPostResponses } from '../types/CreateAvailabilityDoctorsDoctorIdAvailabilityPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AvailabilityCreate } from '../types/AvailabilityCreate'
+import type { AvailabilityOut } from '../types/AvailabilityOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CreateAvailabilityDoctorsDoctorIdAvailabilityPostResponses = {
+  '201': AvailabilityOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /doctors/{doctor_id}/availability`
  * @summary Create Availability
  */
-export function createAvailabilityDoctorsDoctorIdAvailabilityPost<ThrowOnError extends boolean = true>(options: Options<CreateAvailabilityDoctorsDoctorIdAvailabilityPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateAvailabilityDoctorsDoctorIdAvailabilityPostResponses, ThrowOnError>> {
+export function createAvailabilityDoctorsDoctorIdAvailabilityPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: AvailabilityCreate;
+  path: ({
+  doctor_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CreateAvailabilityDoctorsDoctorIdAvailabilityPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CreateAvailabilityDoctorsDoctorIdAvailabilityPostResponses, ThrowOnError>>(apiClient<CreateAvailabilityDoctorsDoctorIdAvailabilityPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/availability', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

@@ -4,14 +4,34 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CreateAccountAccountsPostOptions, CreateAccountAccountsPostResponses } from '../types/CreateAccountAccountsPost'
+import type { AccountCreateIn } from '../types/AccountCreateIn'
+import type { AccountOut } from '../types/AccountOut'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CreateAccountAccountsPostResponses = {
+  '201': AccountOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /accounts`
  * @summary Create Account
  */
-export function createAccountAccountsPost<ThrowOnError extends boolean = true>(options: Options<CreateAccountAccountsPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateAccountAccountsPostResponses, ThrowOnError>> {
+export function createAccountAccountsPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: AccountCreateIn;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CreateAccountAccountsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CreateAccountAccountsPostResponses, ThrowOnError>>(apiClient<CreateAccountAccountsPostResponses, ThrowOnError>({ method: 'POST', url: '/accounts', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

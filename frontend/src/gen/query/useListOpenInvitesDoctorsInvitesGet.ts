@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ListOpenInvitesDoctorsInvitesGetOptions, ListOpenInvitesDoctorsInvitesGetStatus200, ListOpenInvitesDoctorsInvitesGetStatus400, ListOpenInvitesDoctorsInvitesGetStatus401, ListOpenInvitesDoctorsInvitesGetStatus403, ListOpenInvitesDoctorsInvitesGetStatus404, ListOpenInvitesDoctorsInvitesGetStatus409, ListOpenInvitesDoctorsInvitesGetStatus422, ListOpenInvitesDoctorsInvitesGetStatus500 } from '../types/ListOpenInvitesDoctorsInvitesGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorInviteOut } from '../types/DoctorInviteOut'
 import { listOpenInvitesDoctorsInvitesGet } from '../clients/listOpenInvitesDoctorsInvitesGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type ListOpenInvitesDoctorsInvitesGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
+
+type ListOpenInvitesDoctorsInvitesGetStatus200 = DoctorInviteOut[]
 
 export const listOpenInvitesDoctorsInvitesGetQueryKey = ({ headers }: Omit<ListOpenInvitesDoctorsInvitesGetOptions, 'headers'> & { headers?: ListOpenInvitesDoctorsInvitesGetOptions['headers'] } = {}) => [{ url: '/doctors/invites' }] as const
 
@@ -14,7 +26,7 @@ type ListOpenInvitesDoctorsInvitesGetQueryKey = ReturnType<typeof listOpenInvite
 
 export function listOpenInvitesDoctorsInvitesGetQueryOptions({ headers }: ListOpenInvitesDoctorsInvitesGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listOpenInvitesDoctorsInvitesGetQueryKey({ headers })
-  return queryOptions<ListOpenInvitesDoctorsInvitesGetStatus200, ResponseErrorConfig<ListOpenInvitesDoctorsInvitesGetStatus400 | ListOpenInvitesDoctorsInvitesGetStatus401 | ListOpenInvitesDoctorsInvitesGetStatus403 | ListOpenInvitesDoctorsInvitesGetStatus404 | ListOpenInvitesDoctorsInvitesGetStatus409 | ListOpenInvitesDoctorsInvitesGetStatus422 | ListOpenInvitesDoctorsInvitesGetStatus500>, ListOpenInvitesDoctorsInvitesGetStatus200, typeof queryKey>({
+  return queryOptions<ListOpenInvitesDoctorsInvitesGetStatus200, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ListOpenInvitesDoctorsInvitesGetStatus200, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return listOpenInvitesDoctorsInvitesGet({ ...config, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

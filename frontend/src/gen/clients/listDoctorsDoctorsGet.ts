@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ListDoctorsDoctorsGetOptions, ListDoctorsDoctorsGetResponses } from '../types/ListDoctorsDoctorsGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOut } from '../types/DoctorOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ListDoctorsDoctorsGetResponses = {
+  '200': (DoctorOut[]);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /doctors`
@@ -17,7 +29,17 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * filter is applied after the per-row computation rather than in SQL.
  * @summary List Doctors
  */
-export function listDoctorsDoctorsGet<ThrowOnError extends boolean = true>(options: Options<ListDoctorsDoctorsGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ListDoctorsDoctorsGetResponses, ThrowOnError>> {
+export function listDoctorsDoctorsGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: ({
+  active?: (boolean | null) | undefined;
+  status?: (string | null) | undefined;
+}) | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<ListDoctorsDoctorsGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ListDoctorsDoctorsGetResponses, ThrowOnError>>(apiClient<ListDoctorsDoctorsGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

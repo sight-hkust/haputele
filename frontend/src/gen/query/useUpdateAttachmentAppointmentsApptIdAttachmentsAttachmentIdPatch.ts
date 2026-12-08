@@ -4,18 +4,30 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchOptions, UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus200, UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus400, UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus401, UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus403, UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus404, UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus409, UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus422, UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus500 } from '../types/UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AttachmentMetaOut } from '../types/AttachmentMetaOut'
+import type { AttachmentUpdateIn } from '../types/AttachmentUpdateIn'
 import { updateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatch } from '../clients/updateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatch'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const updateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchMutationKey = () => [{ url: '/appointments/:appt_id/attachments/:attachment_id' }] as const
 
 export function updateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = updateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchMutationKey()
-  return mutationOptions<UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus200, ResponseErrorConfig<UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus400 | UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus401 | UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus403 | UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus404 | UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus409 | UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus422 | UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchStatus500>, UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return updateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = updateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchMutationKey()
+        return mutationOptions<AttachmentMetaOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: AttachmentUpdateIn;
+    path: ({
+    appt_id: number;
+    attachment_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return updateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

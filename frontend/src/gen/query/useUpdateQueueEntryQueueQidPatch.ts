@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UpdateQueueEntryQueueQidPatchOptions, UpdateQueueEntryQueueQidPatchStatus200, UpdateQueueEntryQueueQidPatchStatus400, UpdateQueueEntryQueueQidPatchStatus401, UpdateQueueEntryQueueQidPatchStatus403, UpdateQueueEntryQueueQidPatchStatus404, UpdateQueueEntryQueueQidPatchStatus409, UpdateQueueEntryQueueQidPatchStatus422, UpdateQueueEntryQueueQidPatchStatus500 } from '../types/UpdateQueueEntryQueueQidPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueEntryOut } from '../types/QueueEntryOut'
+import type { QueueEntryUpdate } from '../types/QueueEntryUpdate'
 import { updateQueueEntryQueueQidPatch } from '../clients/updateQueueEntryQueueQidPatch'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const updateQueueEntryQueueQidPatchMutationKey = () => [{ url: '/queue/:qid' }] as const
 
 export function updateQueueEntryQueueQidPatchMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = updateQueueEntryQueueQidPatchMutationKey()
-  return mutationOptions<UpdateQueueEntryQueueQidPatchStatus200, ResponseErrorConfig<UpdateQueueEntryQueueQidPatchStatus400 | UpdateQueueEntryQueueQidPatchStatus401 | UpdateQueueEntryQueueQidPatchStatus403 | UpdateQueueEntryQueueQidPatchStatus404 | UpdateQueueEntryQueueQidPatchStatus409 | UpdateQueueEntryQueueQidPatchStatus422 | UpdateQueueEntryQueueQidPatchStatus500>, UpdateQueueEntryQueueQidPatchOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return updateQueueEntryQueueQidPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = updateQueueEntryQueueQidPatchMutationKey()
+        return mutationOptions<QueueEntryOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: QueueEntryUpdate;
+    path: ({
+    qid: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return updateQueueEntryQueueQidPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

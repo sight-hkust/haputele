@@ -5,11 +5,10 @@
 
 /**
  * @description GET /sysadmin/me.
- * @type object
  */
 export type SysadminMeOut = {
   username: string;
   role: 'sys-admin';
-  fullName?: (string | (null | null)) | undefined;
-  contact?: (string | (null | null)) | undefined;
+  fullName?: (string | null) | undefined;
+  contact?: (string | null) | undefined;
 }

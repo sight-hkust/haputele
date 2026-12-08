@@ -15,10 +15,10 @@ export type AccountRowRoleEnumKey = (typeof accountRowRoleEnum)[keyof typeof acc
 export type AccountRow = {
   username: string;
   role: AccountRowRoleEnumKey;
-  fullName?: (string | (null | null)) | undefined;
-  contact?: (string | (null | null)) | undefined;
-  disabledAt: string | (null | null);
+  fullName?: (string | null) | undefined;
+  contact?: (string | null) | undefined;
+  disabledAt: string | null;
   manageable: boolean;
-  doctorActive?: (boolean | (null | null)) | undefined;
-  doctorId?: (number | (null | null)) | undefined;
+  doctorActive?: (boolean | null) | undefined;
+  doctorId?: (number | null) | undefined;
 }

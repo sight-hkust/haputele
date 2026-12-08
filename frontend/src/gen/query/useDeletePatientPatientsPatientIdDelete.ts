@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { DeletePatientPatientsPatientIdDeleteOptions, DeletePatientPatientsPatientIdDeleteStatus204, DeletePatientPatientsPatientIdDeleteStatus400, DeletePatientPatientsPatientIdDeleteStatus401, DeletePatientPatientsPatientIdDeleteStatus403, DeletePatientPatientsPatientIdDeleteStatus404, DeletePatientPatientsPatientIdDeleteStatus409, DeletePatientPatientsPatientIdDeleteStatus422, DeletePatientPatientsPatientIdDeleteStatus500 } from '../types/DeletePatientPatientsPatientIdDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { deletePatientPatientsPatientIdDelete } from '../clients/deletePatientPatientsPatientIdDelete'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const deletePatientPatientsPatientIdDeleteMutationKey = () => [{ url: '/patients/:patient_id' }] as const
 
 export function deletePatientPatientsPatientIdDeleteMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = deletePatientPatientsPatientIdDeleteMutationKey()
-  return mutationOptions<DeletePatientPatientsPatientIdDeleteStatus204, ResponseErrorConfig<DeletePatientPatientsPatientIdDeleteStatus400 | DeletePatientPatientsPatientIdDeleteStatus401 | DeletePatientPatientsPatientIdDeleteStatus403 | DeletePatientPatientsPatientIdDeleteStatus404 | DeletePatientPatientsPatientIdDeleteStatus409 | DeletePatientPatientsPatientIdDeleteStatus422 | DeletePatientPatientsPatientIdDeleteStatus500>, DeletePatientPatientsPatientIdDeleteOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return deletePatientPatientsPatientIdDelete({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = deletePatientPatientsPatientIdDeleteMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    patient_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return deletePatientPatientsPatientIdDelete({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

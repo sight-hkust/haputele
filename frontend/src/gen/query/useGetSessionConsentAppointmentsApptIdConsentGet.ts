@@ -4,9 +4,23 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { GetSessionConsentAppointmentsApptIdConsentGetOptions, GetSessionConsentAppointmentsApptIdConsentGetStatus200, GetSessionConsentAppointmentsApptIdConsentGetStatus400, GetSessionConsentAppointmentsApptIdConsentGetStatus401, GetSessionConsentAppointmentsApptIdConsentGetStatus403, GetSessionConsentAppointmentsApptIdConsentGetStatus404, GetSessionConsentAppointmentsApptIdConsentGetStatus409, GetSessionConsentAppointmentsApptIdConsentGetStatus422, GetSessionConsentAppointmentsApptIdConsentGetStatus500 } from '../types/GetSessionConsentAppointmentsApptIdConsentGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ConsentOut } from '../types/ConsentOut'
 import { getSessionConsentAppointmentsApptIdConsentGet } from '../clients/getSessionConsentAppointmentsApptIdConsentGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type GetSessionConsentAppointmentsApptIdConsentGetOptions = {
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
+
+type GetSessionConsentAppointmentsApptIdConsentGetStatus200 = ConsentOut | null
 
 export const getSessionConsentAppointmentsApptIdConsentGetQueryKey = ({ path, headers }: Omit<GetSessionConsentAppointmentsApptIdConsentGetOptions, 'headers'> & { headers?: GetSessionConsentAppointmentsApptIdConsentGetOptions['headers'] }) => [{ url: '/appointments/:appt_id/consent', params: path }] as const
 
@@ -14,7 +28,7 @@ type GetSessionConsentAppointmentsApptIdConsentGetQueryKey = ReturnType<typeof g
 
 export function getSessionConsentAppointmentsApptIdConsentGetQueryOptions({ path, headers }: GetSessionConsentAppointmentsApptIdConsentGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getSessionConsentAppointmentsApptIdConsentGetQueryKey({ path, headers })
-  return queryOptions<GetSessionConsentAppointmentsApptIdConsentGetStatus200, ResponseErrorConfig<GetSessionConsentAppointmentsApptIdConsentGetStatus400 | GetSessionConsentAppointmentsApptIdConsentGetStatus401 | GetSessionConsentAppointmentsApptIdConsentGetStatus403 | GetSessionConsentAppointmentsApptIdConsentGetStatus404 | GetSessionConsentAppointmentsApptIdConsentGetStatus409 | GetSessionConsentAppointmentsApptIdConsentGetStatus422 | GetSessionConsentAppointmentsApptIdConsentGetStatus500>, GetSessionConsentAppointmentsApptIdConsentGetStatus200, typeof queryKey>({
+  return queryOptions<GetSessionConsentAppointmentsApptIdConsentGetStatus200, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, GetSessionConsentAppointmentsApptIdConsentGetStatus200, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return getSessionConsentAppointmentsApptIdConsentGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

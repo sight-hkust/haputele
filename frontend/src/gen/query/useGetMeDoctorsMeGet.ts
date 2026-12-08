@@ -4,9 +4,19 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { GetMeDoctorsMeGetOptions, GetMeDoctorsMeGetStatus200, GetMeDoctorsMeGetStatus400, GetMeDoctorsMeGetStatus401, GetMeDoctorsMeGetStatus403, GetMeDoctorsMeGetStatus404, GetMeDoctorsMeGetStatus409, GetMeDoctorsMeGetStatus422, GetMeDoctorsMeGetStatus500 } from '../types/GetMeDoctorsMeGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOut } from '../types/DoctorOut'
 import { getMeDoctorsMeGet } from '../clients/getMeDoctorsMeGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type GetMeDoctorsMeGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const getMeDoctorsMeGetQueryKey = ({ headers }: Omit<GetMeDoctorsMeGetOptions, 'headers'> & { headers?: GetMeDoctorsMeGetOptions['headers'] } = {}) => [{ url: '/doctors/me' }] as const
 
@@ -14,7 +24,7 @@ type GetMeDoctorsMeGetQueryKey = ReturnType<typeof getMeDoctorsMeGetQueryKey>
 
 export function getMeDoctorsMeGetQueryOptions({ headers }: GetMeDoctorsMeGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getMeDoctorsMeGetQueryKey({ headers })
-  return queryOptions<GetMeDoctorsMeGetStatus200, ResponseErrorConfig<GetMeDoctorsMeGetStatus400 | GetMeDoctorsMeGetStatus401 | GetMeDoctorsMeGetStatus403 | GetMeDoctorsMeGetStatus404 | GetMeDoctorsMeGetStatus409 | GetMeDoctorsMeGetStatus422 | GetMeDoctorsMeGetStatus500>, GetMeDoctorsMeGetStatus200, typeof queryKey>({
+  return queryOptions<DoctorOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, DoctorOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return getMeDoctorsMeGet({ ...config, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

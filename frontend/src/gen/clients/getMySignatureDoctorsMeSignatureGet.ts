@@ -4,15 +4,33 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { GetMySignatureDoctorsMeSignatureGetOptions, GetMySignatureDoctorsMeSignatureGetResponses } from '../types/GetMySignatureDoctorsMeSignatureGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type GetMySignatureDoctorsMeSignatureGetResponses = {
+  '200': Blob;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /doctors/me/signature`
  * @description Stream the calling doctor's saved e-signature PNG (404 if none).
  * @summary Get My Signature
  */
-export function getMySignatureDoctorsMeSignatureGet<ThrowOnError extends boolean = true>(options: Options<GetMySignatureDoctorsMeSignatureGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<GetMySignatureDoctorsMeSignatureGetResponses, ThrowOnError>> {
+export function getMySignatureDoctorsMeSignatureGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<GetMySignatureDoctorsMeSignatureGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<GetMySignatureDoctorsMeSignatureGetResponses, ThrowOnError>>(apiClient<GetMySignatureDoctorsMeSignatureGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors/me/signature', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

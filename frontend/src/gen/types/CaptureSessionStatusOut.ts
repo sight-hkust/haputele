@@ -13,7 +13,6 @@ export type CaptureSessionStatusOutPurposeEnumKey = (typeof captureSessionStatus
 /**
  * @description Desktop poll response — never carries the token. `relayReady` flags
  * that a rubber_stamp photo is parked and waiting to be pulled.
- * @type object
  */
 export type CaptureSessionStatusOut = {
   id: number;
@@ -21,7 +20,6 @@ export type CaptureSessionStatusOut = {
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   expiresAt: string;
   closed: boolean;

@@ -19,7 +19,6 @@ export type ProfileOut = {
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   updatedAt: string;
 }

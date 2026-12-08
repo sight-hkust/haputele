@@ -14,6 +14,6 @@ export type AccountCreateIn = {
   username: string;
   password: string;
   role: AccountCreateInRoleEnumKey;
-  fullName?: (string | (null | null)) | undefined;
-  contact?: (string | (null | null)) | undefined;
+  fullName?: (string | null) | undefined;
+  contact?: (string | null) | undefined;
 }

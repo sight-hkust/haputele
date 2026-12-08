@@ -4,14 +4,38 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetOptions, ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetResponses } from '../types/ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AvailabilityOut } from '../types/AvailabilityOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetResponses = {
+  '200': (AvailabilityOut[]);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /doctors/{doctor_id}/availability`
  * @summary List Doctor Availability
  */
-export function listDoctorAvailabilityDoctorsDoctorIdAvailabilityGet<ThrowOnError extends boolean = true>(options: Options<ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetOptions, ThrowOnError>): Unwrappable<RequestResult<ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetResponses, ThrowOnError>> {
+export function listDoctorAvailabilityDoctorsDoctorIdAvailabilityGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  doctor_id: number;
+});
+  query?: ({
+  from?: (string | null) | undefined;
+  to?: (string | null) | undefined;
+}) | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetResponses, ThrowOnError>>(apiClient<ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors/{doctor_id}/availability', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

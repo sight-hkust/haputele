@@ -22,15 +22,13 @@ export type AppointmentOut = {
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   scheduledAt: string;
   status: AppointmentOutStatusEnumKey;
-  cancellationReason?: (string | (null | null)) | undefined;
+  cancellationReason?: (string | null) | undefined;
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   createdAt: string;
 }

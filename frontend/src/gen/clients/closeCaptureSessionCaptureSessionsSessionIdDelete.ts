@@ -4,8 +4,19 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CloseCaptureSessionCaptureSessionsSessionIdDeleteOptions, CloseCaptureSessionCaptureSessionsSessionIdDeleteResponses } from '../types/CloseCaptureSessionCaptureSessionsSessionIdDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CloseCaptureSessionCaptureSessionsSessionIdDeleteResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `DELETE /capture/sessions/{session_id}`
@@ -13,7 +24,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * modal is dismissed, rather than lingering until the TTL.
  * @summary Close Capture Session
  */
-export function closeCaptureSessionCaptureSessionsSessionIdDelete<ThrowOnError extends boolean = true>(options: Options<CloseCaptureSessionCaptureSessionsSessionIdDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<CloseCaptureSessionCaptureSessionsSessionIdDeleteResponses, ThrowOnError>> {
+export function closeCaptureSessionCaptureSessionsSessionIdDelete<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  session_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CloseCaptureSessionCaptureSessionsSessionIdDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CloseCaptureSessionCaptureSessionsSessionIdDeleteResponses, ThrowOnError>>(apiClient<CloseCaptureSessionCaptureSessionsSessionIdDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/capture/sessions/{session_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
