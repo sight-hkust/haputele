@@ -1,6 +1,6 @@
 # Moving HapuTele auth to Ory Kratos and Hydra
 
-**Status:** proposed design, revised after an independent code review and a security review (2026-11-25), and again after a review of this plan and of the Phase 0 spikes (2026-12-08). That review moved recovery wholly into Kratos and replaced admin-set passwords with setup codes (D28). Phase 1 (revocable sessions, no Ory) shipped in #213. The dev Ory stack (`ory/`, the `ory` profile of `docker-compose.yml`) runs and passes `ory/smoke.py`. No app code uses Ory yet.
+**Status:** proposed design, revised after an independent code review and a security review (2026-11-25), and again after a review of this plan and of the Phase 0 spikes (2026-12-08). That review moved recovery wholly into Kratos and replaced admin-set passwords with setup codes (D28). First-run setup followed on 2026-12-09: the setup token now only names the sys-admin, who signs in through Kratos (§3.8, D29). Phase 1 (revocable sessions, no Ory) shipped in #213. The dev Ory stack (`ory/`, the `ory` profile of `docker-compose.yml`) runs and passes `ory/smoke.py`. No app code uses Ory yet.
 
 **Evidence labels**
 - **[code]**: checked in this repo.
@@ -18,6 +18,7 @@
 **Architecture:** self-hosted Kratos v26.2.0 and Hydra v26.2.0.
 - **Kratos** owns identities, passwords, the password policy, and the login, recovery and settings flows. It is also where institutional SSO plugs in, and it acts as Hydra's login provider.
   - **The backend never handles anyone's password** (D28). Admins, the setup wizard and doctor onboarding give people a one-time **setup code** instead, which they redeem on Kratos's recovery page before choosing a password in Kratos.
+  - **First-run setup only names the sys-admin** (§3.8). The sys-admin then signs in through Kratos like everyone else; the app never mints a session outside the OIDC callback.
 - **Hydra** is the OIDC provider.
 - **FastAPI** becomes a confidential OIDC client of Hydra (a backend-for-frontend, BFF). It runs the authorization-code flow with PKCE and validates the ID token once, in the callback. It then maps the token's `sub` to an account and mints the **existing** app JWT and CSRF cookies.
 
@@ -70,7 +71,7 @@
   - There's no JWKS fetch per request, the role comes from the database, and the `sv` claim works.
   - The ID token's default lifetime is 1h, so carrying it would force refreshes.
   - The raw ID token is kept only in an HttpOnly `oidc_idt` cookie scoped to `Path=/api/auth/`, used as `id_token_hint` at logout.
-  - Every app-signed token carries a `typ` claim (`session`, `oidc_tx`, `setup`), and each decoder checks it (since Phase 1 for `session` and `setup`). They share `JWT_SECRET`.
+  - Every app-signed token carries a `typ` claim, and each decoder checks it (since Phase 1). After Phase 2 there are two, `session` and `oidc_tx`: the setup JWT and its `setup` type go (§3.8). They share `JWT_SECRET`.
 - **Lifetime:** `exp = min(now + JWT_EXPIRE_MIN, auth_time + Kratos session lifespan)`, which is 8h.
   - **No refresh tokens.** With the client's scope limited to `openid`, Hydra issues none [verified-live].
   - **No `prompt=none` iframe.** When the app JWT expires, the existing 401 → `/login` → `/api/auth/login` path signs the user in again. This is silent while the Kratos session is alive.
@@ -79,11 +80,11 @@
   - **What bumps it:** admin disable, reset, delete and "sign out everywhere"; doctor reject, deactivate and purge; Kratos webhooks after a settings password change or a recovery.
   - **A token without `sv` is invalid.** Deploying Phase 1 therefore signs everyone out once.
   - **Backstop for a failed webhook** (D26): the password is already saved when Kratos calls the webhook, so a lost call would leave stolen sessions alive. The reconcile job also bumps `sv` when an identity's `credentials.password.updated_at` is newer than the account's last bump; the field moves on every recovery and settings change [verified-live, Phase 0]. Run it every 5 minutes.
-  - **Not covered by `sv`:** LiveKit tokens, S3 presigned URLs and the setup JWT keep working until they expire. Keep their lifetimes short.
+  - **Not covered by `sv`:** LiveKit tokens and S3 presigned URLs keep working until they expire. Keep their lifetimes short.
 - **Username and role come from the app DB,** looked up by `sub`.
   - Role never goes into the token: it would go stale within a session and leak to any future partner client.
   - `preferred_username` is injected at consent, for logs and display only [verified-live].
-- **The primary-key read also stops other app tokens being used as sessions.** The setup JWT is signed with the same secret, but it has no matching account and no `typ: session`.
+- **The primary-key read also stops other app tokens being used as sessions.** An `oidc_tx` token is signed with the same secret, but it has no matching account and no `typ: session`.
 - **Only the ID token is validated, once, in the callback.**
   - Use `PyJWKClient` on `http://hydra:4444/.well-known/jwks.json`, refetching when an unknown `kid` appears.
   - Access tokens aren't used. Future partner APIs should use opaque tokens plus introspection.
@@ -248,7 +249,7 @@ This is `ory/kratos/identity.schema.json` [verified-live]:
 | **Purge a rejected doctor** | Delete the app rows, then the identity if one still exists, revoke sessions, then delete the S3 objects. |
 | **Admin changes a doctor's email or password** | Email: update the trait and `accounts.email`; it is now their login. Password: as in "Reset a password". |
 | **"Awaiting setup" status** | Doctors: the existing `DoctorInvite` rows. Operating accounts: new `accounts.setup_code_issued_at` and `setup_code_expires_at` columns (Alembic `0020`). Both are marked done by the Kratos webhook after recovery, or by the reconcile job once the identity's password changes, in case the webhook's attempts all failed (§5.1). The payload `{event, identity_id}` is verified (Appendix C). |
-| **First-run sys-admin setup** | Keep the setup token, `/setup/verify-token`, the bearer JWT and `SetupRequiredMiddleware`. `/setup/initialize` takes an email, creates a password-less identity (409 → `setup_email_taken`), commits the DB transaction, deletes the identity if the commit fails, and shows a setup code. The sys-admin chooses a password in Kratos and signs in like everyone else, so setup **no longer mints the app cookie** (D14). The wizard's next stage creates admin and health worker accounts with emails instead of usernames. |
+| **First-run sys-admin setup** | §3.8. The setup token names the sys-admin, who gets a setup code and signs in through Kratos like everyone else. Setup no longer mints the app cookie (D14), and creating other accounts moves out of the wizard to a getting-started checklist. |
 
 ### 3.4 Order of operations and compensation
 
@@ -271,7 +272,7 @@ There's no distributed transaction between Kratos and the app.
 | Reject | `sv++` + tombstone + email and identity ID set to NULL, commit → Kratos delete → revoke | Reconcile |
 | Deactivate | `sv++` + flag, commit → Kratos inactive → revoke | Reconcile |
 | Purge | DB delete commit → Kratos delete → revoke → S3 | Reconcile and log |
-| First-run setup | Kratos create → DB tx → setup code | DB fails → delete the identity |
+| First-run claim | Kratos create (or adopt a leftover) → DB tx → setup code | DB fails → delete the identity; if that fails too, a retried claim adopts it (§3.8) |
 
 ### 3.5 Mail
 
@@ -325,6 +326,49 @@ There's no distributed transaction between Kratos and the app.
 
 **Minor, same area:** a wrong password on a disabled identity gets the generic 400, but the right password gets a 401 with no message, so password spraying can tell which disabled accounts have which password [verified-live]. The per-IP limits blunt this.
 
+### 3.8 First-run setup (D29)
+
+Today the setup token works as a login: `/setup/verify-token` returns a 15-minute setup JWT, and `/setup/initialize` ends by minting the sys-admin's app cookie (`routers/setup.py:172-266`) [code]. Both are the app doing authentication, which D28 rules out. So the token does one thing: it names the sys-admin. Signing in is Kratos's job, for the sys-admin as for everyone else.
+
+```text
+unclaimed ──claim(token, settings, email)──▶ claimed ──sys-admin's first sign-in──▶ ready
+only /setup is open                          the token can still re-issue the code    /setup answers 409
+                                             or correct the email                     (except /setup/status)
+```
+
+`system_config.initialized_at` marks the claim, as it marks initialization today; a new `setup_completed_at` marks ready.
+
+1. **Deploy**, unattended, on every boot, safe to repeat:
+   - migrations for the app, Kratos and Hydra;
+   - the `hydra-client` job registers `haputele-web` (§2.6);
+   - `api` builds the permission registry from its routes, and a migration seeds the built-in roles (#215);
+   - until setup is complete, the entrypoint keeps a setup token in the log and `/data/setup-token`, as `scripts/bootstrap_setup_token.py` does today before initialization.
+2. **Claim**, the only step that uses the token:
+   - `/setup/status` reports the state and, until setup is complete, whether Kratos's admin API answers and the OIDC client exists. The wizard won't start a claim until both do, so a claim can't fail halfway on a stack that's still starting.
+   - `/setup/verify-token` only checks the token, so the wizard fails fast before the long form. There is no setup JWT: the wizard keeps the token in memory and sends it with each setup call.
+   - `POST /setup/claim` takes the token, the institute settings, the timezones, the consent version and the sys-admin's email, with no password. The backend creates a password-less identity, commits the sys-admin account and `system_config` in one transaction (deleting the identity if that fails), and issues a setup code (24h). The wizard shows the code once and continues to Kratos's recovery page. It's never emailed (D25).
+   - **A retried claim is safe.** Registration is off, so only the backend creates identities. One with the sys-admin's email and no account is a leftover from a failed claim: the backend adopts it after ending its sessions and invalidating its password. One that belongs to an account gets 422 `setup_email_taken`.
+   - **The token stays valid until the first sign-in,** not just until the claim. Otherwise a mistyped email or a closed tab would need shell access to fix. While the system is claimed, `POST /setup/reissue` (the token, and optionally a corrected email) issues a new code. It first ends the identity's sessions and invalidates any password set with the old code, as a reset does (§3.3).
+3. **First sign-in:**
+   - The callback, signing in the sys-admin while `setup_completed_at` is null, sets it, consumes the token and deletes the file.
+   - The sys-admin lands on a getting-started checklist in the normal admin screens: review roles (#215), create admin and health worker accounts with setup codes (§3.3), and later connect institutions (§9). It replaces the wizard's operating-accounts stage. Those actions need a session, and the only session now comes from Kratos, so they get the same permission checks and audit as any later change.
+
+**The gate** (`middleware/setup_gate.py`):
+- unclaimed: only `/setup/*`, as today, plus the paths that are always open (health, docs, webhooks);
+- claimed: `/auth/*` and the internal listener's Kratos hooks (§5.2(q)) open too, so the sys-admin can sign in; everything else still answers 409 `setup_required`;
+- ready: everything opens, and `/setup/*` other than `/setup/status` answers 409 `setup_already_completed`.
+
+**Emergency access.** If the only sys-admin is locked out (they left, have no mailbox, or have a placeholder address), nobody in the app can help: only the sys-admin manages admins and itself (#215). So add a server command, `docker compose exec api python -m app.scripts.sysadmin_setup_code [--email …]`:
+- it runs a reset on the sys-admin (§3.3), after changing their login email if `--email` is given, and prints a setup code and its link;
+- it records an `auth_events` row with actor `cli` (§8.7);
+- it refuses on an unclaimed system, where the setup token is the way in.
+
+It's deliberately not a web endpoint. Shell access to the server is the trust the setup token already relies on, since the token is read from the server's log or disk.
+
+**With another identity provider:** the core of the claim is attaching the sys-admin role to an identity. With Kratos, the backend creates that identity and a setup code. With a provider that already holds the users (§9), the claim would run the other way round: the operator signs in first, then enters the token, and the callback attaches the role to that identity. Only `IdentityProvider` and the claim's first half change.
+
+**Cutover is the same procedure** (§7): production is empty then, so cutover day is reset, deploy, claim. Fresh installs and cutover share one path to test.
+
 ---
 
 ## 4. Responsibility inventory
@@ -344,8 +388,8 @@ There's no distributed transaction between Kratos and the app.
 | 9 | Role checks and management rights | `deps.py:106-112`, `routers/accounts.py:67-84` | A | Unchanged. |
 | 10 | Record-ownership checks | `routers/appointments.py:57`, `availability.py:29`, `consultations.py:29`, `attachments.py:52`, `preconsult.py:201`, `services/capture.py:95-103` | A | Unchanged; `username` stays the key. |
 | 11 | Sys-admin singleton | `alembic/versions/0006_system_init.py:63-64` | A | Unchanged. |
-| 12 | First-run setup token and bearer JWT | `scripts/bootstrap_setup_token.py`, `routers/setup.py:61-98,153-169`, `middleware/setup_gate.py` | A | Unchanged; still needs `JWT_SECRET`. |
-| 13 | Sys-admin creation at `/setup/initialize` | `routers/setup.py:172-266` | K+A | Creates a password-less identity and shows a setup code; no app cookie (D14). |
+| 12 | First-run setup token and bearer JWT | `scripts/bootstrap_setup_token.py`, `routers/setup.py:61-98,153-169`, `middleware/setup_gate.py` | A | The token stays, valid until the sys-admin's first sign-in; the bearer JWT goes; the gate gets a third state (§3.8). |
+| 13 | Sys-admin creation at `/setup/initialize` | `routers/setup.py:172-266` | K+A | Becomes `/setup/claim`: a password-less identity and a setup code; no app cookie (§3.8, D14). |
 | 14 | Operating-account roster, create, profile edit | `routers/accounts.py:134-313` | A + K+A | Adds `email`; drops the typed username. |
 | 15 | Admin password reset | `routers/accounts.py:320-355`, `routers/doctors.py:805-811` | K+A | `sv++`, end sessions, overwrite the old password, issue a setup code (§3.3). Who may reset whom is unchanged. |
 | 16 | Sys-admin changes own password (no current-password check today) | `routers/accounts.py:255-273`, `frontend/src/components/sysadmin/self-account-form.tsx:35` | K | Settings flow with a privileged session. The app's self-reset path is removed at cutover. |
@@ -432,7 +476,7 @@ There's no distributed transaction between Kratos and the app.
   - Move `httpx` to runtime.
   - Use `PyJWT[crypto]`, since RS256 and `PyJWKClient` need `cryptography`.
   - No Ory Python SDK: the PyPI clients lag at 25.4.0, and about 15 endpoints are needed, so write thin httpx clients.
-- **(b) `config.py`:** add the env settings above. `JWT_SECRET` and `JWT_EXPIRE_MIN` stay: they sign the app cookie, the setup JWT and `oidc_tx`.
+- **(b) `config.py`:** add the env settings above. `JWT_SECRET` and `JWT_EXPIRE_MIN` stay: they sign the app cookie and `oidc_tx`.
 - **(c) `security.py`**
   - Phase 1 (done) added `sv`, `typ` and the required claims. Phase 2 adds `expires_at=None` to `create_token`, for the `auth_time` cap.
   - Add helpers for the per-`state` `oidc_tx_<prefix>` cookie (10 min, HttpOnly, Lax, `typ: "oidc_tx"`, deleted once used) and the `oidc_idt` cookie (`Path=/api/auth/`).
@@ -441,7 +485,7 @@ There's no distributed transaction between Kratos and the app.
 - **(d) `deps.py`:** done in Phase 1. `current_user` reads the account once and checks `sv`, role and `disabled_at` (`deps.py:70-103`). `require_role` is unchanged.
 - **(e) `models.py`**
   - **Phase 1 (done):** `Account.session_version`, random at creation, so a recreated username can't match an old token.
-  - **Phase 2:** `Account` adds `email` (nullable, lowercased, partial unique index `WHERE email IS NOT NULL`), `kratos_identity_id` (UUID, nullable, unique), `setup_code_issued_at` and `setup_code_expires_at`, and `sessions_revoked_at` (stamped by `services/sessions.revoke_sessions`, read by the reconcile job), and drops `password`. New `AuthEvent` (`auth_events`, §8.7).
+  - **Phase 2:** `Account` adds `email` (nullable, lowercased, partial unique index `WHERE email IS NOT NULL`), `kratos_identity_id` (UUID, nullable, unique), `setup_code_issued_at` and `setup_code_expires_at`, and `sessions_revoked_at` (stamped by `services/sessions.revoke_sessions`, read by the reconcile job), and drops `password`. `SystemConfig` adds `setup_completed_at` (§3.8). New `AuthEvent` (`auth_events`, §8.7).
 - **(f) Alembic** (head is `0019`). Schema only; no data is migrated:
   - `0019_account_session_version` (Phase 1, done);
   - `0020_account_identity` (Phase 2);
@@ -479,7 +523,12 @@ There's no distributed transaction between Kratos and the app.
 
   - `POST /auth/logout` requires the CSRF check but not `current_user` (§2.4), and returns `{redirectTo}` instead of 204.
   - `GET /auth/me` is unchanged.
-- **(j) `routers/setup.py`:** takes an email, not a password. Create the identity, then commit the DB transaction, deleting the identity if the commit fails, then return a setup code. No app cookie (D14).
+- **(j) `routers/setup.py` and the callback** (§3.8):
+  - `/setup/status` returns the state and, until setup is complete, whether Kratos and the OIDC client are ready;
+  - `/setup/verify-token` only checks the token; `_mint_setup_session`, `_require_setup_session` and the setup JWT go, and the other setup calls take the token itself;
+  - `/setup/initialize` becomes `/setup/claim`: an email instead of a username and password; the identity (or an adopted leftover), then the DB transaction, then a setup code; no app cookie (D14);
+  - new `/setup/reissue`, while claimed;
+  - the callback completes setup on the sys-admin's first sign-in.
 - **(k) `services/doctor_invites.py`**
   - `issue_rotation` issues a setup code and records a `DoctorInvite` with `token_hash=sha256("kratos-flow:"+flow_id)`.
   - `consume_rotation` is deleted; the webhook calls `mark_rotation_consumed`.
@@ -498,7 +547,7 @@ There's no distributed transaction between Kratos and the app.
   - `disable` / `enable`: `sv++` on disable, commit, then `set_active`.
   - `delete`: commit, then identity delete.
   - The `_self_editable_account` password path is removed (§4, row 16).
-- **(o) Unchanged:** `middleware/setup_gate.py`.
+- **(o) `middleware/setup_gate.py`:** three states instead of two (§3.8).
 - **(p) `services/credentials.py`:** the password rules (`NewPassword`, the 72-byte cap, the weak list) go, since the app no longer takes passwords; Kratos's policy replaces them (§4, row 2). Drop the username rules too, and add `NewEmail` (lowercased, ≤ 320): `EmailStr`, except that addresses at exactly `PLACEHOLDER_EMAIL_DOMAIN` pass through a targeted rule (§3.2). Use it everywhere an email is accepted, including `DoctorBase.email` (`schemas.py:76`) and `DoctorUpdate.email` (`schemas.py:191`).
 - **(q) New `routers/internal_hooks.py`,** mounted only on the internal listener (port 8001, §2.7): `POST /internal/kratos/events` and, with the HTTP courier, `POST /internal/kratos/courier` (§3.5), with a constant-time-compared header secret.
   - `password_changed` and `recovered` → `sv++`, `mark_rotation_consumed` and the end of "awaiting setup".
@@ -506,6 +555,8 @@ There's no distributed transaction between Kratos and the app.
 - **(r) Scripts:**
   - `ensure_oidc_client.py` (§2.6);
   - `identity_reconcile.py`, every 5 minutes (D26). The webhook gives up after about 3 seconds (§5.1), so this is what guarantees `sv++` after every password change: it pages through `GET /admin/identities` (`Link` headers) and bumps `sv` when `credentials.password.updated_at` is newer than the account's last bump, which needs an `accounts.sessions_revoked_at` column in `0020`. The field moves on every recovery and settings change, but not on an admin `PUT` [verified-live, Phase 0]; only a reset uses that, and the reset bumps `sv` itself. Nothing in `deployment/` schedules jobs today, so add a systemd timer through Ansible, or a small loop container;
+  - `bootstrap_setup_token.py` keeps a token until `setup_completed_at`, not `initialized_at`;
+  - new `sysadmin_setup_code.py`, the emergency command (§3.8);
   - `demo_invite.py` switches to the provider, and `demo_seed.py:79-119` stops logging in by username.
 - **(s) Email templates:** §3.5.
 
@@ -529,7 +580,11 @@ There's no distributed transaction between Kratos and the app.
   - "Reset password" ends the sessions, invalidates the old password and shows a new setup code;
   - the username field goes;
   - the roster searches and sorts by email as well as name (`accounts-surface.tsx:130,195`).
-- **Setup wizard** (`app/setup/page.tsx`): the sys-admin stage takes an email and no password (`:266-376`), then shows the setup code and sends the sys-admin to Kratos; the stage that creates admin and health worker accounts uses emails and setup codes (`:537-640`).
+- **Setup wizard** (`app/setup/page.tsx`, §3.8): two stages instead of three.
+  - The token stage checks the token and keeps it in memory; there's no setup session.
+  - The configure stage takes the sys-admin's email and no password (`:266-376`), then shows the setup code once with a button into Kratos.
+  - On a claimed system, the page offers to re-issue the code or correct the email, given the token.
+  - The operating-accounts stage (`:537-640`) moves to a getting-started checklist on the sys-admin's home screen: review roles, create accounts, later connect institutions.
 - **Sys-admin self-service** (`self-account-form.tsx:35`): the password section becomes a link to `/settings`, and an email field is added.
 - **Doctor screens:**
   - the onboarding form and the legacy create form (`doctor-form.tsx:46,317-321`) drop the username and password fields; onboarding continues into Kratos with its setup code;
@@ -552,9 +607,10 @@ There's no distributed transaction between Kratos and the app.
   - **New**, with a fake Hydra over `httpx.MockTransport` and a locally generated RSA JWKS:
     - `test_oidc_callback.py`: `state`, `nonce`, `iss`, `aud` and `exp` checks; an unknown `sub`; the gates; success with `sv` and an `exp` capped by `auth_time`; an open-redirect `next`;
     - `test_session_revocation.py`, `test_consent_logout.py`, `test_identity_ory.py`, `test_kratos_webhook.py`;
-    - `test_auth_token_errors.py`: tampered or expired cookies, a missing `sv`, and a setup JWT used as a session → 401;
+    - `test_auth_token_errors.py`: tampered or expired cookies, a missing `sv`, and an `oidc_tx` token used as a session → 401;
     - `test_safe_next.py`: `//evil`, `/\evil`, control characters, absolute URLs;
     - `test_setup_codes.py`: every path issues one, admin accounts' codes are never emailed, a reset ends sessions and invalidates the old password;
+    - `test_setup_claim.py`: the gate in each state, the readiness check, a retried claim adopting a leftover identity, re-issue and email correction, the token lasting until the sys-admin's first sign-in and no longer, and the emergency command;
     - `test_courier_delivery.py`: placeholder and suppressed addresses dropped, messages logged;
     - a reject → reapply test with the same email;
     - a capture-session delete test → 409.
@@ -570,7 +626,7 @@ There's no distributed transaction between Kratos and the app.
   - a password change revoking another browser's session;
   - new-doctor invite → onboarding → pending → approve → login;
   - admin "send setup link";
-  - the first-run wizard ending signed in;
+  - first-run setup: claim, setup code, sign-in through Kratos, the checklist;
   - a cross-origin POST being rejected;
   - the SSO cases in §9.4.
 
@@ -582,7 +638,7 @@ There's no distributed transaction between Kratos and the app.
 |---|---|---|
 | 0 | **Done** (#212). Dev compose stack, smoke test, and the spikes in Appendix C: sub-paths, the allowlist and the cross-site block behind Caddy, a pinned Caddy build with per-IP and global limits, the admin network, recovery and setup codes in Kratos, webhook failure, cookies through the Next rewrite, and the flow renderer. | 2–3 |
 | 1 | **Done** (#211, PR #213). Groundwork with no Ory dependency, shipped to production on its own: `session_version`, the `typ` claim and the `current_user` check; `sv++` at every revoking site (disable, reset, delete, reject, deactivate, purge); `post_login_gate` with D4; logout without `current_user`; `login_as`; Alembic `0019`; the Appendix B bugs. | 3–4 |
-| 2 | The switch, released as one unit (§7.2): `accounts.email` and the identity service; OIDC endpoints with `safe_next`; consent and logout handlers; setup codes everywhere a password was taken; the internal listener, Kratos webhook, courier delivery and reconcile job; `auth_events`; Kratos UI pages; account, setup and doctor screens with emails and derived usernames; email templates; client bootstrap; deleting the local login and `accounts.password`; Alembic `0020`. | 11–15 |
+| 2 | The switch, released as one unit (§7.2): `accounts.email` and the identity service; OIDC endpoints with `safe_next`; consent and logout handlers; setup codes everywhere a password was taken; the internal listener, Kratos webhook, courier delivery and reconcile job; `auth_events`; Kratos UI pages; account, setup and doctor screens with emails and derived usernames; the setup claim, getting-started checklist and emergency command (§3.8); email templates; client bootstrap; deleting the local login and `accounts.password`; Alembic `0020`. | 11–15 |
 | 3 | Prod infrastructure: secrets delivery, backups (app → kratos → hydra), Caddy route allowlists and rate limits (a custom Caddy image built and pinned in CI), prod compose and Ansible for Ory (the `ory_admin` network, separate DB roles, no `--dev`, no Mailpit), and `uvicorn` trusting Caddy's forwarded client IP. | 7–11 |
 | 4 | CI contract job, Playwright, cutover runbook and comms. | 4–6 |
 | **Core total** | | **27–39** |
@@ -612,7 +668,7 @@ There's no distributed transaction between Kratos and the app.
   - the `NO ACTION` foreign keys in §7.3 stop old accounts that created clinical rows from being deleted.
   - So decide before the window: either the data is disposable and the runbook resets the database to a fresh schema, or the hard cutover, decided for an empty system, needs revisiting.
 - **Old app cookies can't come back.** Recreated accounts start at a random `session_version` (Phase 1), so a token minted before cutover can't match a new account with the same derived username. Rotating `JWT_SECRET` at cutover would also end them, once §8.3 makes rotating a secret safe.
-- The first-run wizard creates the sys-admin, with a Kratos identity.
+- First-run setup (§3.8) names the sys-admin, who signs in through Kratos. Fresh installs use the same procedure.
 - Accounts are recreated through the normal flows: the sys-admin creates admins, admins create health workers, and doctors are invited again.
 
 ### 7.2 Building and releasing it
@@ -624,7 +680,7 @@ There's no distributed transaction between Kratos and the app.
 - **Cutover day:**
   1. §3.7's throttling and the Phase 3 infrastructure are live.
   2. Deploy in a maintenance window.
-  3. Run the first-run wizard.
+  3. Claim the system with the setup token (§3.8). The sys-admin signs in through Kratos and works through the getting-started checklist.
   4. Admins recreate accounts. Users were told beforehand that they'll get a new account and sign in with an email.
 
 ### 7.3 `username` stays the key
@@ -726,7 +782,7 @@ Recorded for when D1 is revisited (§8.5); not planned.
 ### 8.7 Audit trail
 
 After cutover, failed logins never reach the app: Kratos handles them. So the record is split, and each half needs a retention.
-- **The app** writes an `auth_events` row (Phase 2, Alembic `0020`) for: sign-in through the callback (with `amr`), refusals at the gate, sign-out, every `sv++` with its reason and actor, resets, disable and enable, deletes, and setup codes (issued, and used per the webhook). Proposed retention: a year. No policy exists yet.
+- **The app** writes an `auth_events` row (Phase 2, Alembic `0020`) for: sign-in through the callback (with `amr`), refusals at the gate, sign-out, every `sv++` with its reason and actor, resets, disable and enable, deletes, setup codes (issued, and used per the webhook), and first-run setup: the claim, re-issues, its completion and the emergency command (§3.8). Proposed retention: a year. No policy exists yet.
 - **Kratos** logs login failures in its JSON logs [inferred: check which fields identify the account], and **Caddy** logs every 429. Ship both to the host's journal through the compose logging driver, size-capped, for about 90 days.
 - **Not covered:** a per-account history of failed logins inside the app. Add it only if an incident calls for it.
 
@@ -797,6 +853,7 @@ SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
 - **D15:** SAML is not supported; institutional SSO is OIDC only (2026-12-07, §9.2).
 - **D19:** Kratos and Hydra are served on sub-paths of the app's origin. The recommendation was conditional on the Phase 0 spike, which passed (2026-12-07, §2.7).
 - **D28:** authentication stays wholly in Kratos (2026-12-08). Kratos owns recovery, password changes and the password policy; the backend never handles a person's password. Admins, the setup wizard and doctor onboarding issue setup codes (§3.3). The backend's only Kratos calls are the admin actions an admin's permissions allow (#215).
+- **D29:** first-run setup only names the sys-admin (2026-12-09, §3.8). The setup token never signs anyone in and stays valid until the sys-admin's first sign-in; creating accounts and roles moves to a getting-started checklist after sign-in; a server command gives emergency access to a locked-out sys-admin.
 
 **Open** (the recommended default applies unless changed)
 
@@ -808,7 +865,7 @@ SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
 | D9 | App JWT capped at 8h by `auth_time`; no refresh tokens; no `prompt=none` | Yes |
 | D10 | Custom UI on `@ory/client-fetch` or Ory Elements | Custom: the spike found four node kinds to render (§3.6) |
 | D11 | MFA | Later |
-| D14 | First-run setup keeps minting the app cookie directly | No longer: with no password in the wizard (D28), the sys-admin sets one with a setup code and signs in through Kratos like everyone else |
+| D14 | First-run setup keeps minting the app cookie directly | Settled by D29: setup never signs anyone in; the sys-admin signs in through Kratos like everyone else |
 | D16 | Per-institution SSO-only accounts, or keep a password as break-glass | Keep a password |
 | D17 | User links SSO in settings, or an admin pre-sets the subject | User links |
 | D18 | Hydra consent and logout go straight to backend endpoints, or through frontend pages | Backend endpoints |
