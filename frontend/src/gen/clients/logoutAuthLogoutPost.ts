@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function logoutAuthLogoutPost<ThrowOnError extends boolean = true>(options: Options<LogoutAuthLogoutPostOptions, ThrowOnError> = {}): Unwrappable<RequestResult<LogoutAuthLogoutPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<LogoutAuthLogoutPostResponses, ThrowOnError>({ method: 'POST', url: '/auth/logout', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<LogoutAuthLogoutPostResponses, ThrowOnError>>(apiClient<LogoutAuthLogoutPostResponses, ThrowOnError>({ method: 'POST', url: '/auth/logout', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

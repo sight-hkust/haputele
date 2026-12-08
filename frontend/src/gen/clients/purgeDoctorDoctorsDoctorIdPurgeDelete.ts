@@ -22,5 +22,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function purgeDoctorDoctorsDoctorIdPurgeDelete<ThrowOnError extends boolean = true>(options: Options<PurgeDoctorDoctorsDoctorIdPurgeDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<PurgeDoctorDoctorsDoctorIdPurgeDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<PurgeDoctorDoctorsDoctorIdPurgeDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/doctors/{doctor_id}/purge', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<PurgeDoctorDoctorsDoctorIdPurgeDeleteResponses, ThrowOnError>>(apiClient<PurgeDoctorDoctorsDoctorIdPurgeDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/doctors/{doctor_id}/purge', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

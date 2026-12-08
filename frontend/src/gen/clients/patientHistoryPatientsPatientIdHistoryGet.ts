@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function patientHistoryPatientsPatientIdHistoryGet<ThrowOnError extends boolean = true>(options: Options<PatientHistoryPatientsPatientIdHistoryGetOptions, ThrowOnError>): Unwrappable<RequestResult<PatientHistoryPatientsPatientIdHistoryGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<PatientHistoryPatientsPatientIdHistoryGetResponses, ThrowOnError>({ method: 'GET', url: '/patients/{patient_id}/history', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<PatientHistoryPatientsPatientIdHistoryGetResponses, ThrowOnError>>(apiClient<PatientHistoryPatientsPatientIdHistoryGetResponses, ThrowOnError>({ method: 'GET', url: '/patients/{patient_id}/history', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

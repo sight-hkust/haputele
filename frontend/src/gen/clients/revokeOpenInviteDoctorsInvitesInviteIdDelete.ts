@@ -16,5 +16,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function revokeOpenInviteDoctorsInvitesInviteIdDelete<ThrowOnError extends boolean = true>(options: Options<RevokeOpenInviteDoctorsInvitesInviteIdDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<RevokeOpenInviteDoctorsInvitesInviteIdDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<RevokeOpenInviteDoctorsInvitesInviteIdDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/doctors/invites/{invite_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<RevokeOpenInviteDoctorsInvitesInviteIdDeleteResponses, ThrowOnError>>(apiClient<RevokeOpenInviteDoctorsInvitesInviteIdDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/doctors/invites/{invite_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function updateAppointmentAppointmentsApptIdPatch<ThrowOnError extends boolean = true>(options: Options<UpdateAppointmentAppointmentsApptIdPatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateAppointmentAppointmentsApptIdPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UpdateAppointmentAppointmentsApptIdPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/appointments/{appt_id}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UpdateAppointmentAppointmentsApptIdPatchResponses, ThrowOnError>>(apiClient<UpdateAppointmentAppointmentsApptIdPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/appointments/{appt_id}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

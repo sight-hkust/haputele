@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function cancelQueueEntryQueueQidCancelPost<ThrowOnError extends boolean = true>(options: Options<CancelQueueEntryQueueQidCancelPostOptions, ThrowOnError>): Unwrappable<RequestResult<CancelQueueEntryQueueQidCancelPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<CancelQueueEntryQueueQidCancelPostResponses, ThrowOnError>({ method: 'POST', url: '/queue/{qid}/cancel', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<CancelQueueEntryQueueQidCancelPostResponses, ThrowOnError>>(apiClient<CancelQueueEntryQueueQidCancelPostResponses, ThrowOnError>({ method: 'POST', url: '/queue/{qid}/cancel', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

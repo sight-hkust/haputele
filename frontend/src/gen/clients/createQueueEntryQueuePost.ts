@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function createQueueEntryQueuePost<ThrowOnError extends boolean = true>(options: Options<CreateQueueEntryQueuePostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateQueueEntryQueuePostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<CreateQueueEntryQueuePostResponses, ThrowOnError>({ method: 'POST', url: '/queue', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<CreateQueueEntryQueuePostResponses, ThrowOnError>>(apiClient<CreateQueueEntryQueuePostResponses, ThrowOnError>({ method: 'POST', url: '/queue', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

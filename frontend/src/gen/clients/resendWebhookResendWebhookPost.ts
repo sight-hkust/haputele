@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function resendWebhookResendWebhookPost<ThrowOnError extends boolean = true>(options: Options<ResendWebhookResendWebhookPostOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ResendWebhookResendWebhookPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ResendWebhookResendWebhookPostResponses, ThrowOnError>({ method: 'POST', url: '/resend/webhook', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ResendWebhookResendWebhookPostResponses, ThrowOnError>>(apiClient<ResendWebhookResendWebhookPostResponses, ThrowOnError>({ method: 'POST', url: '/resend/webhook', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

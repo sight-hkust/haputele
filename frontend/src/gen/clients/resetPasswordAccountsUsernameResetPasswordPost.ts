@@ -20,5 +20,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function resetPasswordAccountsUsernameResetPasswordPost<ThrowOnError extends boolean = true>(options: Options<ResetPasswordAccountsUsernameResetPasswordPostOptions, ThrowOnError>): Unwrappable<RequestResult<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>({ method: 'POST', url: '/accounts/{username}/reset-password', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>>(apiClient<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>({ method: 'POST', url: '/accounts/{username}/reset-password', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

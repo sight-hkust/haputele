@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function updateQueueEntryQueueQidPatch<ThrowOnError extends boolean = true>(options: Options<UpdateQueueEntryQueueQidPatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateQueueEntryQueueQidPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UpdateQueueEntryQueueQidPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/queue/{qid}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UpdateQueueEntryQueueQidPatchResponses, ThrowOnError>>(apiClient<UpdateQueueEntryQueueQidPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/queue/{qid}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

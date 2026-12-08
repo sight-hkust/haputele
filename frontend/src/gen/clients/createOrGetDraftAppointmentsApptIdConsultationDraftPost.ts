@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function createOrGetDraftAppointmentsApptIdConsultationDraftPost<ThrowOnError extends boolean = true>(options: Options<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/consultation/draft', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostResponses, ThrowOnError>>(apiClient<CreateOrGetDraftAppointmentsApptIdConsultationDraftPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/consultation/draft', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

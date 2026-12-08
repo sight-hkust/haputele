@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function systemConfigSysadminSystemConfigGet<ThrowOnError extends boolean = true>(options: Options<SystemConfigSysadminSystemConfigGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<SystemConfigSysadminSystemConfigGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<SystemConfigSysadminSystemConfigGetResponses, ThrowOnError>({ method: 'GET', url: '/sysadmin/system-config', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<SystemConfigSysadminSystemConfigGetResponses, ThrowOnError>>(apiClient<SystemConfigSysadminSystemConfigGetResponses, ThrowOnError>({ method: 'GET', url: '/sysadmin/system-config', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

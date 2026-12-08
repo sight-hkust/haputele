@@ -18,5 +18,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function pullCaptureRelayCaptureSessionsSessionIdRelayGet<ThrowOnError extends boolean = true>(options: Options<PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions, ThrowOnError>): Unwrappable<RequestResult<PullCaptureRelayCaptureSessionsSessionIdRelayGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<PullCaptureRelayCaptureSessionsSessionIdRelayGetResponses, ThrowOnError>({ method: 'GET', url: '/capture/sessions/{session_id}/relay', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<PullCaptureRelayCaptureSessionsSessionIdRelayGetResponses, ThrowOnError>>(apiClient<PullCaptureRelayCaptureSessionsSessionIdRelayGetResponses, ThrowOnError>({ method: 'GET', url: '/capture/sessions/{session_id}/relay', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

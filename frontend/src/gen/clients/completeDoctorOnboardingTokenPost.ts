@@ -23,5 +23,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function completeDoctorOnboardingTokenPost<ThrowOnError extends boolean = true>(options: Options<CompleteDoctorOnboardingTokenPostOptions, ThrowOnError>): Unwrappable<RequestResult<CompleteDoctorOnboardingTokenPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<CompleteDoctorOnboardingTokenPostResponses, ThrowOnError>({ method: 'POST', url: '/doctor-onboarding/{token}', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<CompleteDoctorOnboardingTokenPostResponses, ThrowOnError>>(apiClient<CompleteDoctorOnboardingTokenPostResponses, ThrowOnError>({ method: 'POST', url: '/doctor-onboarding/{token}', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

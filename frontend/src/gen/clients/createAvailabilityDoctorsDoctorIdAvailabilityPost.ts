@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function createAvailabilityDoctorsDoctorIdAvailabilityPost<ThrowOnError extends boolean = true>(options: Options<CreateAvailabilityDoctorsDoctorIdAvailabilityPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateAvailabilityDoctorsDoctorIdAvailabilityPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<CreateAvailabilityDoctorsDoctorIdAvailabilityPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/availability', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<CreateAvailabilityDoctorsDoctorIdAvailabilityPostResponses, ThrowOnError>>(apiClient<CreateAvailabilityDoctorsDoctorIdAvailabilityPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/availability', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

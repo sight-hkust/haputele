@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function listAppointmentsAppointmentsGet<ThrowOnError extends boolean = true>(options: Options<ListAppointmentsAppointmentsGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ListAppointmentsAppointmentsGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ListAppointmentsAppointmentsGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ListAppointmentsAppointmentsGetResponses, ThrowOnError>>(apiClient<ListAppointmentsAppointmentsGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

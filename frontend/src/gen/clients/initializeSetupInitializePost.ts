@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function initializeSetupInitializePost<ThrowOnError extends boolean = true>(options: Options<InitializeSetupInitializePostOptions, ThrowOnError>): Unwrappable<RequestResult<InitializeSetupInitializePostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<InitializeSetupInitializePostResponses, ThrowOnError>({ method: 'POST', url: '/setup/initialize', security: [securitySchemes.SetupBearer], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<InitializeSetupInitializePostResponses, ThrowOnError>>(apiClient<InitializeSetupInitializePostResponses, ThrowOnError>({ method: 'POST', url: '/setup/initialize', security: [securitySchemes.SetupBearer], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

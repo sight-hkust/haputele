@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function deleteAvailabilityAvailabilityAidDelete<ThrowOnError extends boolean = true>(options: Options<DeleteAvailabilityAvailabilityAidDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<DeleteAvailabilityAvailabilityAidDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<DeleteAvailabilityAvailabilityAidDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/availability/{aid}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<DeleteAvailabilityAvailabilityAidDeleteResponses, ThrowOnError>>(apiClient<DeleteAvailabilityAvailabilityAidDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/availability/{aid}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

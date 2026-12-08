@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function bookQueueEntryQueueQidBookPost<ThrowOnError extends boolean = true>(options: Options<BookQueueEntryQueueQidBookPostOptions, ThrowOnError>): Unwrappable<RequestResult<BookQueueEntryQueueQidBookPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<BookQueueEntryQueueQidBookPostResponses, ThrowOnError>({ method: 'POST', url: '/queue/{qid}/book', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<BookQueueEntryQueueQidBookPostResponses, ThrowOnError>>(apiClient<BookQueueEntryQueueQidBookPostResponses, ThrowOnError>({ method: 'POST', url: '/queue/{qid}/book', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

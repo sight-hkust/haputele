@@ -17,5 +17,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function getMyStampDoctorsMeStampGet<ThrowOnError extends boolean = true>(options: Options<GetMyStampDoctorsMeStampGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<GetMyStampDoctorsMeStampGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetMyStampDoctorsMeStampGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors/me/stamp', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetMyStampDoctorsMeStampGetResponses, ThrowOnError>>(apiClient<GetMyStampDoctorsMeStampGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors/me/stamp', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

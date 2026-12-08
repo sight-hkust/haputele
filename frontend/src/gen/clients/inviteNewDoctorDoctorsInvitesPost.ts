@@ -21,5 +21,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function inviteNewDoctorDoctorsInvitesPost<ThrowOnError extends boolean = true>(options: Options<InviteNewDoctorDoctorsInvitesPostOptions, ThrowOnError>): Unwrappable<RequestResult<InviteNewDoctorDoctorsInvitesPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<InviteNewDoctorDoctorsInvitesPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/invites', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<InviteNewDoctorDoctorsInvitesPostResponses, ThrowOnError>>(apiClient<InviteNewDoctorDoctorsInvitesPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/invites', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }
