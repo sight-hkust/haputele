@@ -17,5 +17,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function disableAccountAccountsUsernameDisablePost<ThrowOnError extends boolean = true>(options: Options<DisableAccountAccountsUsernameDisablePostOptions, ThrowOnError>): Unwrappable<RequestResult<DisableAccountAccountsUsernameDisablePostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<DisableAccountAccountsUsernameDisablePostResponses, ThrowOnError>({ method: 'POST', url: '/accounts/{username}/disable', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<DisableAccountAccountsUsernameDisablePostResponses, ThrowOnError>>(apiClient<DisableAccountAccountsUsernameDisablePostResponses, ThrowOnError>({ method: 'POST', url: '/accounts/{username}/disable', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

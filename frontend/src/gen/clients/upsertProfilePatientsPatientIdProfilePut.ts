@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function upsertProfilePatientsPatientIdProfilePut<ThrowOnError extends boolean = true>(options: Options<UpsertProfilePatientsPatientIdProfilePutOptions, ThrowOnError>): Unwrappable<RequestResult<UpsertProfilePatientsPatientIdProfilePutResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UpsertProfilePatientsPatientIdProfilePutResponses, ThrowOnError>({ method: 'PUT', url: '/patients/{patient_id}/profile', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UpsertProfilePatientsPatientIdProfilePutResponses, ThrowOnError>>(apiClient<UpsertProfilePatientsPatientIdProfilePutResponses, ThrowOnError>({ method: 'PUT', url: '/patients/{patient_id}/profile', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

@@ -18,5 +18,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function updateMeDoctorsMePatch<ThrowOnError extends boolean = true>(options: Options<UpdateMeDoctorsMePatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateMeDoctorsMePatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UpdateMeDoctorsMePatchResponses, ThrowOnError>({ method: 'PATCH', url: '/doctors/me', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UpdateMeDoctorsMePatchResponses, ThrowOnError>>(apiClient<UpdateMeDoctorsMePatchResponses, ThrowOnError>({ method: 'PATCH', url: '/doctors/me', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

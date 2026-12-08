@@ -16,5 +16,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function listAccountsAccountsGet<ThrowOnError extends boolean = true>(options: Options<ListAccountsAccountsGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ListAccountsAccountsGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ListAccountsAccountsGetResponses, ThrowOnError>({ method: 'GET', url: '/accounts', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ListAccountsAccountsGetResponses, ThrowOnError>>(apiClient<ListAccountsAccountsGetResponses, ThrowOnError>({ method: 'GET', url: '/accounts', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

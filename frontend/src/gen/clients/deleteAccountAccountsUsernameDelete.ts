@@ -16,5 +16,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function deleteAccountAccountsUsernameDelete<ThrowOnError extends boolean = true>(options: Options<DeleteAccountAccountsUsernameDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<DeleteAccountAccountsUsernameDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<DeleteAccountAccountsUsernameDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/accounts/{username}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<DeleteAccountAccountsUsernameDeleteResponses, ThrowOnError>>(apiClient<DeleteAccountAccountsUsernameDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/accounts/{username}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

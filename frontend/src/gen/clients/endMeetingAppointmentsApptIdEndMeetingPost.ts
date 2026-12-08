@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function endMeetingAppointmentsApptIdEndMeetingPost<ThrowOnError extends boolean = true>(options: Options<EndMeetingAppointmentsApptIdEndMeetingPostOptions, ThrowOnError>): Unwrappable<RequestResult<EndMeetingAppointmentsApptIdEndMeetingPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<EndMeetingAppointmentsApptIdEndMeetingPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/end-meeting', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<EndMeetingAppointmentsApptIdEndMeetingPostResponses, ThrowOnError>>(apiClient<EndMeetingAppointmentsApptIdEndMeetingPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/end-meeting', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

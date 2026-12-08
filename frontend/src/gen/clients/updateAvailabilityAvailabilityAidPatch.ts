@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function updateAvailabilityAvailabilityAidPatch<ThrowOnError extends boolean = true>(options: Options<UpdateAvailabilityAvailabilityAidPatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateAvailabilityAvailabilityAidPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UpdateAvailabilityAvailabilityAidPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/availability/{aid}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UpdateAvailabilityAvailabilityAidPatchResponses, ThrowOnError>>(apiClient<UpdateAvailabilityAvailabilityAidPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/availability/{aid}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

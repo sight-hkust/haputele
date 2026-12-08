@@ -17,5 +17,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function meSysadminMeGet<ThrowOnError extends boolean = true>(options: Options<MeSysadminMeGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<MeSysadminMeGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<MeSysadminMeGetResponses, ThrowOnError>({ method: 'GET', url: '/sysadmin/me', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<MeSysadminMeGetResponses, ThrowOnError>>(apiClient<MeSysadminMeGetResponses, ThrowOnError>({ method: 'GET', url: '/sysadmin/me', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

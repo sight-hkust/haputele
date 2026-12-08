@@ -17,5 +17,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function updateSystemConfigSysadminSystemConfigPatch<ThrowOnError extends boolean = true>(options: Options<UpdateSystemConfigSysadminSystemConfigPatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateSystemConfigSysadminSystemConfigPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UpdateSystemConfigSysadminSystemConfigPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/sysadmin/system-config', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UpdateSystemConfigSysadminSystemConfigPatchResponses, ThrowOnError>>(apiClient<UpdateSystemConfigSysadminSystemConfigPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/sysadmin/system-config', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

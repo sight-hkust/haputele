@@ -17,5 +17,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function peekCaptureCaptureTokenGet<ThrowOnError extends boolean = true>(options: Options<PeekCaptureCaptureTokenGetOptions, ThrowOnError>): Unwrappable<RequestResult<PeekCaptureCaptureTokenGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<PeekCaptureCaptureTokenGetResponses, ThrowOnError>({ method: 'GET', url: '/capture/{token}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<PeekCaptureCaptureTokenGetResponses, ThrowOnError>>(apiClient<PeekCaptureCaptureTokenGetResponses, ThrowOnError>({ method: 'GET', url: '/capture/{token}', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

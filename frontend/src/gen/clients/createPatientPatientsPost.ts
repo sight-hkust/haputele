@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function createPatientPatientsPost<ThrowOnError extends boolean = true>(options: Options<CreatePatientPatientsPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreatePatientPatientsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<CreatePatientPatientsPostResponses, ThrowOnError>({ method: 'POST', url: '/patients', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<CreatePatientPatientsPostResponses, ThrowOnError>>(apiClient<CreatePatientPatientsPostResponses, ThrowOnError>({ method: 'POST', url: '/patients', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

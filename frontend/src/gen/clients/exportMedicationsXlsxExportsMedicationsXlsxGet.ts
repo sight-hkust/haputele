@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function exportMedicationsXlsxExportsMedicationsXlsxGet<ThrowOnError extends boolean = true>(options: Options<ExportMedicationsXlsxExportsMedicationsXlsxGetOptions, ThrowOnError>): Unwrappable<RequestResult<ExportMedicationsXlsxExportsMedicationsXlsxGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<ExportMedicationsXlsxExportsMedicationsXlsxGetResponses, ThrowOnError>({ method: 'GET', url: '/exports/medications.xlsx', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ExportMedicationsXlsxExportsMedicationsXlsxGetResponses, ThrowOnError>>(apiClient<ExportMedicationsXlsxExportsMedicationsXlsxGetResponses, ThrowOnError>({ method: 'GET', url: '/exports/medications.xlsx', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

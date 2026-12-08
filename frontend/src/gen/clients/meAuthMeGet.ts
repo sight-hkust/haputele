@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function meAuthMeGet<ThrowOnError extends boolean = true>(options: Options<MeAuthMeGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<MeAuthMeGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<MeAuthMeGetResponses, ThrowOnError>({ method: 'GET', url: '/auth/me', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<MeAuthMeGetResponses, ThrowOnError>>(apiClient<MeAuthMeGetResponses, ThrowOnError>({ method: 'GET', url: '/auth/me', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

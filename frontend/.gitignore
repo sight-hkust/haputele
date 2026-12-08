@@ -8,3 +8,7 @@ out
 next-env.d.ts
 openapi.json
 storybook-static
+# Kubb >= 5.27 writes this cache of generated-file hashes on every
+# `npm run generate:api`. CI's drift gate diffs src/gen itself, and a committed
+# copy would conflict between any two PRs that change the API.
+kubb-lock.json

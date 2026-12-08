@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function verifyTokenSetupVerifyTokenPost<ThrowOnError extends boolean = true>(options: Options<VerifyTokenSetupVerifyTokenPostOptions, ThrowOnError>): Unwrappable<RequestResult<VerifyTokenSetupVerifyTokenPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<VerifyTokenSetupVerifyTokenPostResponses, ThrowOnError>({ method: 'POST', url: '/setup/verify-token', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<VerifyTokenSetupVerifyTokenPostResponses, ThrowOnError>>(apiClient<VerifyTokenSetupVerifyTokenPostResponses, ThrowOnError>({ method: 'POST', url: '/setup/verify-token', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

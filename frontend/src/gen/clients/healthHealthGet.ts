@@ -22,5 +22,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function healthHealthGet<ThrowOnError extends boolean = true>(options: Options<HealthHealthGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<HealthHealthGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<HealthHealthGetResponses, ThrowOnError>({ method: 'GET', url: '/health', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<HealthHealthGetResponses, ThrowOnError>>(apiClient<HealthHealthGetResponses, ThrowOnError>({ method: 'GET', url: '/health', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

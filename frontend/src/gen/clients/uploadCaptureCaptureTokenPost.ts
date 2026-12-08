@@ -15,5 +15,5 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 export function uploadCaptureCaptureTokenPost<ThrowOnError extends boolean = true>(options: Options<UploadCaptureCaptureTokenPostOptions, ThrowOnError>): Unwrappable<RequestResult<UploadCaptureCaptureTokenPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UploadCaptureCaptureTokenPostResponses, ThrowOnError>({ method: 'POST', url: '/capture/{token}', contentType: { request: 'multipart/form-data' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UploadCaptureCaptureTokenPostResponses, ThrowOnError>>(apiClient<UploadCaptureCaptureTokenPostResponses, ThrowOnError>({ method: 'POST', url: '/capture/{token}', contentType: { request: 'multipart/form-data' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

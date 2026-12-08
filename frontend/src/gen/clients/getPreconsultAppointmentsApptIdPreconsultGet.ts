@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function getPreconsultAppointmentsApptIdPreconsultGet<ThrowOnError extends boolean = true>(options: Options<GetPreconsultAppointmentsApptIdPreconsultGetOptions, ThrowOnError>): Unwrappable<RequestResult<GetPreconsultAppointmentsApptIdPreconsultGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetPreconsultAppointmentsApptIdPreconsultGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments/{appt_id}/preconsult', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetPreconsultAppointmentsApptIdPreconsultGetResponses, ThrowOnError>>(apiClient<GetPreconsultAppointmentsApptIdPreconsultGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments/{appt_id}/preconsult', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

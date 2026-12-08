@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function getSummaryPdfAppointmentsApptIdSummaryPdfGet<ThrowOnError extends boolean = true>(options: Options<GetSummaryPdfAppointmentsApptIdSummaryPdfGetOptions, ThrowOnError>): Unwrappable<RequestResult<GetSummaryPdfAppointmentsApptIdSummaryPdfGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<GetSummaryPdfAppointmentsApptIdSummaryPdfGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments/{appt_id}/summary.pdf', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<GetSummaryPdfAppointmentsApptIdSummaryPdfGetResponses, ThrowOnError>>(apiClient<GetSummaryPdfAppointmentsApptIdSummaryPdfGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments/{appt_id}/summary.pdf', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

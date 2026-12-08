@@ -16,5 +16,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function closeCaptureSessionCaptureSessionsSessionIdDelete<ThrowOnError extends boolean = true>(options: Options<CloseCaptureSessionCaptureSessionsSessionIdDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<CloseCaptureSessionCaptureSessionsSessionIdDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<CloseCaptureSessionCaptureSessionsSessionIdDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/capture/sessions/{session_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<CloseCaptureSessionCaptureSessionsSessionIdDeleteResponses, ThrowOnError>>(apiClient<CloseCaptureSessionCaptureSessionsSessionIdDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/capture/sessions/{session_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

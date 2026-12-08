@@ -14,5 +14,5 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
 export function upsertPreconsultAppointmentsApptIdPreconsultPut<ThrowOnError extends boolean = true>(options: Options<UpsertPreconsultAppointmentsApptIdPreconsultPutOptions, ThrowOnError>): Unwrappable<RequestResult<UpsertPreconsultAppointmentsApptIdPreconsultPutResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap(apiClient<UpsertPreconsultAppointmentsApptIdPreconsultPutResponses, ThrowOnError>({ method: 'PUT', url: '/appointments/{appt_id}/preconsult', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<UpsertPreconsultAppointmentsApptIdPreconsultPutResponses, ThrowOnError>>(apiClient<UpsertPreconsultAppointmentsApptIdPreconsultPutResponses, ThrowOnError>({ method: 'PUT', url: '/appointments/{appt_id}/preconsult', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }
