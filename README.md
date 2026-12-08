@@ -39,9 +39,8 @@ python3 ory/smoke.py                  # checks the stack end to end (standard li
 |----------|-----|
 | Kratos (identity) | http://localhost:4433 public, http://localhost:4434 admin |
 | Hydra (OIDC provider) | http://localhost:4444 public, http://localhost:4445 admin |
-| Mailpit (dev inbox for Kratos mail) | http://localhost:8025 |
 
-They run with dev-only config and secrets from `ory/`, keep their data in the `kratos` and `hydra` databases of the same Postgres, and bind every port to loopback. 4433 and 4444 are fixed, because `ory/*.yml` names them; move the others with `KRATOS_ADMIN_PORT`, `HYDRA_ADMIN_PORT` and `MAILPIT_PORT`. The `kratos` and `hydra` databases are created on first start, also on an existing `db` volume. The migration plan is in [`docs/ory-auth-migration.md`](docs/ory-auth-migration.md).
+They run with dev-only config and secrets from `ory/`, keep their data in the `kratos` and `hydra` databases of the same Postgres, and bind every port to loopback. 4433 and 4444 are fixed, because `ory/*.yml` names them; move the admin ports with `KRATOS_ADMIN_PORT` and `HYDRA_ADMIN_PORT`. The `kratos` and `hydra` databases are created on first start, also on an existing `db` volume. The migration plan is in [`docs/ory-auth-migration.md`](docs/ory-auth-migration.md).
 
 ### Test video calls locally with Docker LiveKit
 

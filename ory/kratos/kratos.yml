@@ -1,7 +1,8 @@
 # Ory Kratos — local development only. Production config will be rendered by
 # Ansible with real secrets; never reuse the dev values below.
 #
-# Kratos owns identities, passwords, and the login/recovery/settings flows.
+# Kratos owns identities, passwords and the login flow. Recovery and settings
+# are off: the app changes passwords through the admin API (plan §3.7).
 # Hydra (see ../hydra/hydra.yml) is the OIDC provider the app signs in
 # through; Kratos accepts Hydra's login challenges via oauth2_provider.
 # DSN comes from the environment (docker-compose.yml).
@@ -27,7 +28,7 @@ serve:
 
 oauth2_provider:
   url: http://hydra:4445
-  # Recovery/settings started inside an OAuth2 login return to Hydra.
+  # Flows started inside an OAuth2 login return to Hydra.
   override_return_to: true
 
 identity:
@@ -50,11 +51,13 @@ selfservice:
       config:
         min_password_length: 10
         identifier_similarity_check_enabled: true
-    # Recovery uses one-time codes (links are deprecated).
+    # Off: Kratos runs no recovery and issues no codes. The app owns
+    # password resets and invites, and sets passwords through the admin API
+    # (plan §3.7). A recovery flow can't be made safe on the public side: an
+    # expired one, opened publicly, comes back as a new flow that accepts any
+    # address, even with recovery disabled (ory/spikes/recovery).
     code:
-      enabled: true
-      config:
-        lifespan: 15m
+      enabled: false
     # Accounts are admin-managed: users can't edit their own traits.
     profile:
       enabled: false
@@ -68,23 +71,13 @@ selfservice:
     # No self-registration: accounts are created through the admin API.
     registration:
       enabled: false
+    # Not served publicly (plan §8.5): passwords change through the app,
+    # which also ends the identity's sessions.
     settings:
       ui_url: http://localhost:3000/settings
-      # Short: clinic computers are often shared.
-      privileged_session_max_age: 5m
-      after:
-        password:
-          hooks:
-            # A password change signs out every other device.
-            - hook: revoke_active_sessions
+    # Off, with the code method above: see there.
     recovery:
-      enabled: true
-      use: code
-      ui_url: http://localhost:3000/recovery
-      notify_unknown_recipients: false
-      after:
-        hooks:
-          - hook: revoke_active_sessions
+      enabled: false
     # Emails are login identifiers and are never verified: staff in rural
     # clinics may not have a working mailbox.
     verification:
@@ -115,12 +108,7 @@ secrets:
   default:
     - dev-only-kratos-default-secret-change-me
 
-# Dev mail goes to Mailpit (UI at http://localhost:8025).
-courier:
-  smtp:
-    connection_uri: smtp://mailpit:1025/?disable_starttls=true
-    from_address: no-reply@haputele.local
-    from_name: HapuTele
+# No courier: Kratos sends no mail. The app sends every email (plan §3.5).
 
 log:
   level: info

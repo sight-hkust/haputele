@@ -53,8 +53,8 @@ services:
       retries: 20
       start_period: 10s
 
-  # Identity (Ory). Kratos owns accounts, passwords and the login/recovery
-  # flows; Hydra is the OIDC provider the app signs in through. Both keep
+  # Identity (Ory). Kratos owns accounts, passwords and the login flow;
+  # Hydra is the OIDC provider the app signs in through. Both keep
   # their state in their own database in the `db` Postgres. Config lives in
   # ./ory (dev values only).
   #
@@ -64,10 +64,9 @@ services:
   #
   # The public APIs are on localhost:4433 (Kratos) and localhost:4444
   # (Hydra). Those two host ports are fixed because the ory/*.yml URLs name
-  # them. The admin APIs (4434, 4445) and Mailpit (8025) are published for
-  # local debugging only, on loopback, and can be moved with
-  # KRATOS_ADMIN_PORT, HYDRA_ADMIN_PORT and MAILPIT_PORT (ory/smoke.py reads
-  # the same variables).
+  # them. The admin APIs (4434, 4445) are published for local debugging
+  # only, on loopback, and can be moved with KRATOS_ADMIN_PORT and
+  # HYDRA_ADMIN_PORT (ory/smoke.py reads the same variables).
   ory-db-init:
     profiles: [ory]
     image: postgres:16-alpine
@@ -99,16 +98,14 @@ services:
     restart: unless-stopped
     environment:
       DSN: postgres://${POSTGRES_USER:-hapu}:${POSTGRES_PASSWORD:-hapu}@db:5432/kratos?sslmode=disable
-    # --dev allows plain-HTTP cookies on localhost; --watch-courier runs the
-    # mail sender in-process (it must be a singleton).
-    command: ["serve", "--config", "/etc/config/kratos/kratos.yml", "--dev", "--watch-courier"]
+    # --dev allows plain-HTTP cookies on localhost. No --watch-courier:
+    # Kratos sends no mail.
+    command: ["serve", "--config", "/etc/config/kratos/kratos.yml", "--dev"]
     volumes:
       - ./ory/kratos:/etc/config/kratos:ro
     depends_on:
       kratos-migrate:
         condition: service_completed_successfully
-      mailpit:
-        condition: service_started
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4434/health/ready"]
       interval: 5s
@@ -149,15 +146,6 @@ services:
     ports:
       - "127.0.0.1:4444:4444"
       - "127.0.0.1:${HYDRA_ADMIN_PORT:-4445}:4445"
-
-  # Catches Kratos courier mail (recovery and verification codes) in dev.
-  # Inbox at http://localhost:8025.
-  mailpit:
-    profiles: [ory]
-    image: axllent/mailpit:v1.33.1
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
 
   # For local Docker video calls, run scripts/local-livekit (see README).
 
