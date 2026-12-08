@@ -12,6 +12,9 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * @description Set a new password for an operating account (handed to the user
  * out-of-band — operating accounts carry no email for a reset link), or
  * change the sys-admin's own password.
+ * Either way every existing session of the account ends. When the
+ * sys-admin changes their own password, this browser gets a fresh
+ * session, so only the others are signed out.
  * @summary Reset Password
  */
 export function resetPasswordAccountsUsernameResetPasswordPost<ThrowOnError extends boolean = true>(options: Options<ResetPasswordAccountsUsernameResetPasswordPostOptions, ThrowOnError>): Unwrappable<RequestResult<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>> {
