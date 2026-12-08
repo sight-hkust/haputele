@@ -1,0 +1,68 @@
+# Phase 0 spike (#212): keep the Ory admin APIs off every network but one
+# (plan §2.7). Layered on the sub-path spike:
+#
+#   POSTGRES_PORT=55432 docker compose -p haputele-spike --profile ory \
+#     -f docker-compose.yml -f ory/spikes/subpath/compose.yml \
+#     -f ory/spikes/admin-network/compose.yml up -d kratos hydra caddy kratos-admin-relay hydra-admin-relay
+#   sh ory/spikes/admin-network/check.sh
+#
+# A compose network attaches to a container, not to one of its listeners.
+# Kratos and Hydra share the default network with Caddy (Caddy proxies their
+# public ports), so an admin listener on 0.0.0.0 would answer Caddy too. Here
+# each admin listener binds to the container's fixed address on an internal
+# `ory_admin` network instead, and the cross-calls use aliases that exist only
+# there. Production puts `api` on ory_admin; Caddy, the frontend and LiveKit
+# stay off it.
+networks:
+  ory_admin:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24
+
+services:
+  kratos:
+    networks:
+      default: {}
+      ory_admin:
+        ipv4_address: 172.30.250.10
+        aliases: [kratos-admin]
+    environment:
+      SERVE_ADMIN_HOST: 172.30.250.10
+      OAUTH2_PROVIDER_URL: http://hydra-admin:4445
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4433/health/ready"]
+    # The admin port isn't published: nothing on the host's side of the
+    # default network can reach the listener.
+    ports: !override
+      - "127.0.0.1:4433:4433"
+
+  hydra:
+    networks:
+      default: {}
+      ory_admin:
+        ipv4_address: 172.30.250.11
+        aliases: [hydra-admin]
+    environment:
+      SERVE_ADMIN_HOST: 172.30.250.11
+      URLS_IDENTITY_PROVIDER_URL: http://kratos-admin:4434
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4444/health/ready"]
+    ports: !override
+      - "127.0.0.1:4444:4444"
+
+  # Stand-ins for `api`, so the smoke test on the host can still reach the
+  # admin APIs: on ory_admin, and published on loopback.
+  kratos-admin-relay:
+    image: alpine/socat:1.8.0.3
+    command: ["TCP-LISTEN:4434,fork,reuseaddr", "TCP:kratos-admin:4434"]
+    networks: [default, ory_admin]
+    ports:
+      - "127.0.0.1:4434:4434"
+
+  hydra-admin-relay:
+    image: alpine/socat:1.8.0.3
+    command: ["TCP-LISTEN:4445,fork,reuseaddr", "TCP:hydra-admin:4445"]
+    networks: [default, ory_admin]
+    ports:
+      - "127.0.0.1:4445:4445"

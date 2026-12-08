@@ -1,18 +1,28 @@
 # Phase 0 spike (#212): serve Kratos and Hydra on sub-paths behind Caddy.
+# Layered on the dev stack, in its own compose project. It publishes the same
+# host ports as the dev stack (4433, 4434, 4444, 4445), plus 8080 and 8025,
+# so stop the dev stack's Ory services first.
 #
-#   docker compose -p haputele-spike -f docker-compose.yml \
-#     -f ory/spikes/subpath/compose.yml up -d kratos hydra caddy
-#   KRATOS_PUBLIC=http://localhost:8080/.ory/kratos/public \
-#   HYDRA_PUBLIC=http://localhost:8080/.ory/hydra \
-#   HYDRA_BACKCHANNEL=http://localhost:4444 python ory/smoke.py
-#   docker compose -p haputele-spike logs caddy   # the paths a browser used
+#   POSTGRES_PORT=55432 docker compose -p haputele-spike --profile ory \
+#     -f docker-compose.yml -f ory/spikes/subpath/compose.yml up -d kratos hydra caddy mailpit
+#   KRATOS_PUBLIC=http://localhost:8080/.ory/kratos/public KRATOS_BACKCHANNEL=http://localhost:4433 \
+#   HYDRA_PUBLIC=http://localhost:8080/.ory/hydra HYDRA_BACKCHANNEL=http://localhost:4444 \
+#     python3 ory/smoke.py
+#   python3 ory/spikes/subpath/probe.py         # allowlist, cross-site writes, rate limit
+#   docker compose -p haputele-spike logs caddy  # the paths a browser used
 #
-# Only the public URLs change; everything else is the dev config.
+# Only the public URLs change from the dev config. The rest of this file is
+# for ory/spikes/recovery/run.py, which turns recovery and codes back on to
+# show why they stay off, and needs a mail sender for that.
 services:
   kratos:
     environment:
       SERVE_PUBLIC_BASE_URL: http://localhost:8080/.ory/kratos/public/
       SELFSERVICE_ALLOWED_RETURN_URLS: http://localhost:3000,http://localhost:8080/.ory/hydra
+      SELFSERVICE_FLOWS_RECOVERY_ENABLED: ${KRATOS_RECOVERY_ENABLED:-false}
+      SELFSERVICE_METHODS_CODE_ENABLED: ${KRATOS_CODE_ENABLED:-false}
+      COURIER_SMTP_CONNECTION_URI: smtp://mailpit:1025/?disable_starttls=true
+    command: ["serve", "--config", "/etc/config/kratos/kratos.yml", "--dev", "--watch-courier"]
 
   hydra:
     environment:
@@ -20,9 +30,11 @@ services:
       URLS_SELF_PUBLIC: http://localhost:8080/.ory/hydra/
 
   caddy:
-    # Stock Caddy plus the rate-limit module (ory/spikes/caddy/Dockerfile).
+    # Caddy plus the rate-limit module (ory/spikes/caddy/Dockerfile). Always
+    # rebuilt on `up`, so an older local image with this name isn't reused.
     build: ./ory/spikes/caddy
-    image: haputele-spike-caddy
+    image: haputele-spike-caddy:2.10.2-ratelimit-0.1.0
+    pull_policy: build
     environment:
       LOGIN_EVENTS: ${LOGIN_EVENTS:-30}
     volumes:
@@ -32,3 +44,8 @@ services:
       - hydra
     ports:
       - "127.0.0.1:8080:8080"
+
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
