@@ -1,0 +1,104 @@
+# Phase 0 spike (#212): Kratos and Hydra on sub-paths of one origin, the way
+# production would serve them (plan §2.7). :8080 stands in for the app's
+# https origin, http://localhost:8080.
+#
+# Only the paths a browser needs are proxied (plan §8.5, D1); everything else
+# under /.ory/ is a 404, so a bug in an endpoint we don't use isn't reachable.
+# The browser needs Kratos's login, recovery and settings flows and its error
+# page, and Hydra's authorization and logout endpoints. Server-to-server calls
+# (Hydra's token endpoint and JWKS, the admin APIs) go over the internal
+# network instead. Requests are logged, so a smoke run shows which paths were
+# used.
+{
+	admin off
+	order rate_limit before handle
+}
+
+:8080 {
+	log {
+		output stdout
+		format json
+	}
+
+	# Kratos has no limits of its own (plan §3.7). Clinic staff often share
+	# one public IP, so the per-IP limits are generous. Behind another proxy
+	# or a CDN, key on {client_ip} with trusted_proxies set instead. The limits
+	# run before routing, so refused requests count too.
+	rate_limit {
+		# Password guessing.
+		zone kratos_login {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/login
+			}
+			key {remote_host}
+			events {$LOGIN_EVENTS:30}
+			window 1m
+		}
+		# Recovery POSTs both send an email (mail to the account) and check a
+		# 6-digit code. Per IP, and across all IPs, so an attacker spread over
+		# many addresses can neither guess codes nor flood a mailbox. The
+		# global cap also slows setup-code redemption while it's hit.
+		zone kratos_recovery_ip {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/recovery
+			}
+			key {remote_host}
+			events {$RECOVERY_EVENTS:10}
+			window 1m
+		}
+		zone kratos_recovery_all {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/recovery
+			}
+			key recovery
+			events {$RECOVERY_GLOBAL_EVENTS:30}
+			window 1m
+		}
+		# Password changes need a session already; per IP is enough.
+		zone kratos_settings {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/settings
+			}
+			key {remote_host}
+			events {$SETTINGS_EVENTS:10}
+			window 1m
+		}
+	}
+
+	# A write must come from our own pages (plan §2.5): no cross-site or
+	# same-site Sec-Fetch-Site, and no foreign Origin. Kratos's own CSRF
+	# check stays; its token is per cookie, not per flow.
+	@kratos {
+		path /.ory/kratos/public/self-service/login/browser /.ory/kratos/public/self-service/login/flows /.ory/kratos/public/self-service/login
+		path /.ory/kratos/public/self-service/recovery/browser /.ory/kratos/public/self-service/recovery/flows /.ory/kratos/public/self-service/recovery
+		path /.ory/kratos/public/self-service/settings/browser /.ory/kratos/public/self-service/settings/flows /.ory/kratos/public/self-service/settings
+		path /.ory/kratos/public/self-service/errors
+		expression `{method} in ["GET", "HEAD"] || ({header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "http://localhost:8080"])`
+	}
+	handle @kratos {
+		uri strip_prefix /.ory/kratos/public
+		reverse_proxy kratos:4433
+	}
+
+	# The authorization endpoint (login and consent round trips) and
+	# RP-initiated logout, which also ends the Kratos session.
+	@hydra {
+		path /.ory/hydra/oauth2/auth /.ory/hydra/oauth2/sessions/logout
+		expression `{method} in ["GET", "HEAD"] || ({header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "http://localhost:8080"])`
+	}
+	handle @hydra {
+		uri strip_prefix /.ory/hydra
+		reverse_proxy hydra:4444
+	}
+
+	handle /.ory/* {
+		respond 404
+	}
+	handle {
+		respond "app" 200
+	}
+}

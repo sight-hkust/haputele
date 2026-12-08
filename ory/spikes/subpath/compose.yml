@@ -1,0 +1,45 @@
+# Phase 0 spike (#212): serve Kratos and Hydra on sub-paths behind Caddy.
+# Layered on the dev stack, in its own compose project and volumes, so the
+# dev stack's data is untouched. It publishes the same host ports as the dev
+# stack (4433, 4434, 4444, 4445, 8025), plus 8080, so stop the dev stack's Ory
+# services first.
+#
+#   export POSTGRES_PORT=55432
+#   docker compose -p haputele-spike --profile ory \
+#     -f docker-compose.yml -f ory/spikes/subpath/compose.yml up -d --wait kratos hydra caddy
+#   KRATOS_PUBLIC=http://localhost:8080/.ory/kratos/public KRATOS_BACKCHANNEL=http://localhost:4433 \
+#   HYDRA_PUBLIC=http://localhost:8080/.ory/hydra HYDRA_BACKCHANNEL=http://localhost:4444 \
+#     python3 ory/smoke.py
+#   python3 ory/spikes/recovery/run.py           # recovery, setup codes, revocation
+#   docker compose -p haputele-spike logs caddy  # the paths a browser used
+#
+# ory/spikes/subpath/probe.py needs low limits; see its docstring.
+services:
+  kratos:
+    environment:
+      SERVE_PUBLIC_BASE_URL: http://localhost:8080/.ory/kratos/public/
+      SELFSERVICE_ALLOWED_RETURN_URLS: http://localhost:3000,http://localhost:8080/.ory/hydra
+
+  hydra:
+    environment:
+      URLS_SELF_ISSUER: http://localhost:8080/.ory/hydra/
+      URLS_SELF_PUBLIC: http://localhost:8080/.ory/hydra/
+
+  caddy:
+    # Caddy plus the rate-limit module (ory/spikes/caddy/Dockerfile). Always
+    # rebuilt on `up`, so an older local image with this name isn't reused.
+    build: ./ory/spikes/caddy
+    image: haputele-spike-caddy:2.10.2-ratelimit-0.1.0
+    pull_policy: build
+    environment:
+      LOGIN_EVENTS: ${LOGIN_EVENTS:-30}
+      RECOVERY_EVENTS: ${RECOVERY_EVENTS:-10}
+      RECOVERY_GLOBAL_EVENTS: ${RECOVERY_GLOBAL_EVENTS:-30}
+      SETTINGS_EVENTS: ${SETTINGS_EVENTS:-10}
+    volumes:
+      - ./ory/spikes/subpath/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - kratos
+      - hydra
+    ports:
+      - "127.0.0.1:8080:8080"

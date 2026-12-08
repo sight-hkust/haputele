@@ -6,12 +6,13 @@ Exercises the design in docs/ory-auth-migration.md without any UI or app code:
   token endpoint -> ID token whose `sub` is the Kratos identity id,
   then RP-initiated logout through Hydra ending the Kratos session.
 Also covers case-insensitive email login and uniqueness, disabled
-verification, recovery by code via Mailpit, admin invite codes, and
-admin-set passwords for staff with a placeholder address.
+verification, recovery by code via Mailpit, and setup codes (admin recovery
+codes) for an invitee and for staff with a placeholder address. Admins never
+set passwords.
 
 Run against the dev stack (safe to rerun; every run uses fresh addresses and
 its own OAuth2 client, `haputele-smoke`):
-    docker compose --profile ory up -d kratos hydra
+    docker compose --profile ory up -d --wait kratos hydra
     python3 ory/smoke.py       # standard library only
 """
 
@@ -27,10 +28,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-KRATOS_PUBLIC = "http://localhost:4433"
+# The public URLs can be overridden, to run the same checks through a proxy
+# (see ory/spikes/subpath). The *_BACKCHANNEL URLs are for calls the app makes
+# server to server, which never go through the browser's proxy: Hydra's token
+# endpoint, and Kratos API flows.
+KRATOS_PUBLIC = os.environ.get("KRATOS_PUBLIC", "http://localhost:4433")
+KRATOS_BACKCHANNEL = os.environ.get("KRATOS_BACKCHANNEL", KRATOS_PUBLIC)
+HYDRA_PUBLIC = os.environ.get("HYDRA_PUBLIC", "http://localhost:4444")
+HYDRA_BACKCHANNEL = os.environ.get("HYDRA_BACKCHANNEL", HYDRA_PUBLIC)
 # Debug ports that docker-compose.yml lets you move.
 KRATOS_ADMIN = f"http://localhost:{os.environ.get('KRATOS_ADMIN_PORT', '4434')}"
-HYDRA_PUBLIC = "http://localhost:4444"
 HYDRA_ADMIN = f"http://localhost:{os.environ.get('HYDRA_ADMIN_PORT', '4445')}"
 MAILPIT = f"http://localhost:{os.environ.get('MAILPIT_PORT', '8025')}"
 REDIRECT_URI = "http://localhost:3000/api/auth/callback"
@@ -96,7 +103,7 @@ check("admin creates an identity with a password", status == 201, f"status {stat
 identity_id = ident["id"]
 print(f"      stored identifier: {ident['credentials']['password']['identifiers']}")
 check("identity has no verifiable addresses (verification disabled)", not ident.get("verifiable_addresses"))
-_, _, vflow = call(plain, "GET", f"{KRATOS_PUBLIC}/self-service/verification/api")
+_, _, vflow = call(plain, "GET", f"{KRATOS_BACKCHANNEL}/self-service/verification/api")
 check("verification flow is disabled", (vflow or {}).get("error", {}).get("code") in (400, 404),
       f"{(vflow or {}).get('error', {}).get('reason', vflow)}"[:90])
 
@@ -140,6 +147,9 @@ login_challenge = urllib.parse.parse_qs(urllib.parse.urlparse(location).query)["
 # 4. The login page starts a Kratos browser login flow bound to the challenge.
 status, _, flow = call(browser, "GET", f"{KRATOS_PUBLIC}/self-service/login/browser?login_challenge={login_challenge}")
 check("Kratos login flow created with login_challenge", status == 200 and flow.get("oauth2_login_challenge") == login_challenge, f"status {status}")
+# The page re-fetches the flow by id when it renders /login?flow=.
+status, _, refetched = call(browser, "GET", f"{KRATOS_PUBLIC}/self-service/login/flows?id={flow['id']}")
+check("login flow can be fetched by id", status == 200 and refetched["id"] == flow["id"], f"status {status}")
 
 # 5. Submit the email (different case) + password.
 status, _, result = call(browser, "POST", f"{KRATOS_PUBLIC}/self-service/login?flow={flow['id']}", {
@@ -185,7 +195,7 @@ check("state round-trips", params.get("state") == [state])
 
 # 7. Back-channel code exchange.
 basic = base64.b64encode(f"{urllib.parse.quote(client_id)}:{urllib.parse.quote(client_secret)}".encode()).decode()
-status, _, tokens = call(plain, "POST", f"{HYDRA_PUBLIC}/oauth2/token", {
+status, _, tokens = call(plain, "POST", f"{HYDRA_BACKCHANNEL}/oauth2/token", {
     "grant_type": "authorization_code", "code": params["code"][0],
     "redirect_uri": REDIRECT_URI, "code_verifier": verifier,
 }, headers={"Authorization": f"Basic {basic}"}, form=True)
@@ -208,8 +218,8 @@ def code_in(message):
 
 flows = {}
 for address in (EMAIL.upper(), UNKNOWN):
-    _, _, rflow = call(plain, "GET", f"{KRATOS_PUBLIC}/self-service/recovery/api")
-    status, _, _ = call(plain, "POST", f"{KRATOS_PUBLIC}/self-service/recovery?flow={rflow['id']}",
+    _, _, rflow = call(plain, "GET", f"{KRATOS_BACKCHANNEL}/self-service/recovery/api")
+    status, _, _ = call(plain, "POST", f"{KRATOS_BACKCHANNEL}/self-service/recovery?flow={rflow['id']}",
                         {"method": "code", "email": address})
     check(f"recovery request accepted for {address}", status == 200, f"status {status}")
     flows[address] = rflow["id"]
@@ -251,42 +261,62 @@ target = (done or {}).get("redirect_browser_to") or ""
 print(f"      recovery submit: status {status}, redirect_browser_to={target[:70]}")
 check("recovery code is accepted and leads to the settings flow", target.startswith("http://localhost:3000/settings?flow="))
 
-# 10. Admin-created account with no password: an admin recovery code (the
-#     invite) lets the user set one. Nothing checks verification.
+# 10. Admin-created account with no password: a setup code (an admin
+#     recovery code, emailed by the app) lets the user choose one in Kratos.
+#     Nothing checks verification.
 status, _, inv = call(plain, "POST", f"{KRATOS_ADMIN}/admin/identities", {
     "schema_id": "staff", "traits": {"email": INVITEE}})
 check("create password-less identity for an invitee", status == 201, f"status {status}")
-status, _, rc = call(plain, "POST", f"{KRATOS_ADMIN}/admin/recovery/code", {"identity_id": inv["id"], "expires_in": "72h"})
-check("admin recovery code issued", status == 201 and rc.get("recovery_code"), f"status {status}")
-check("invite link opens the frontend recovery page", rc["recovery_link"].startswith("http://localhost:3000/recovery?flow="), rc["recovery_link"][:60])
+status, _, rc = call(plain, "POST", f"{KRATOS_ADMIN}/admin/recovery/code", {"identity_id": inv["id"], "expires_in": "24h"})
+check("setup code issued", status == 201 and rc.get("recovery_code"), f"status {status}")
+check("setup link opens the frontend recovery page", rc["recovery_link"].startswith("http://localhost:3000/recovery?flow="), rc["recovery_link"][:60])
 flow_id = urllib.parse.parse_qs(urllib.parse.urlparse(rc["recovery_link"]).query)["flow"][0]
 ijar = http.cookiejar.CookieJar()
 invitee = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(ijar), NoRedirect)
 _, _, rflow = call(invitee, "GET", f"{KRATOS_PUBLIC}/self-service/recovery/flows?id={flow_id}")
 status, _, done = call(invitee, "POST", f"{KRATOS_PUBLIC}/self-service/recovery?flow={flow_id}",
                        {"method": "code", "code": rc["recovery_code"]})
-check("invite code leads to the settings flow",
-      ((done or {}).get("redirect_browser_to") or "").startswith("http://localhost:3000/settings"), f"status {status}")
+settings_url = (done or {}).get("redirect_browser_to") or ""
+check("setup code leads to the settings flow",
+      settings_url.startswith("http://localhost:3000/settings"), f"status {status}")
 
-# 11. An admin-set password works for a staff member with no real mailbox,
-#     and an admin can reset it (no email involved).
+# 10b. The settings page sets the password, using the session the code gave.
+settings_id = urllib.parse.parse_qs(urllib.parse.urlparse(settings_url).query)["flow"][0]
+status, _, sflow = call(invitee, "GET", f"{KRATOS_PUBLIC}/self-service/settings/flows?id={settings_id}")
+check("settings flow can be fetched by id", status == 200 and sflow["id"] == settings_id, f"status {status}")
+INVITEE_PASSWORD = "invitee-chose-this-passphrase"
+status, _, saved = call(invitee, "POST", f"{KRATOS_PUBLIC}/self-service/settings?flow={settings_id}", {
+    "method": "password", "password": INVITEE_PASSWORD, "csrf_token": csrf_of(sflow)})
+check("invitee sets a password in the settings flow", status == 200 and saved.get("state") == "success", f"status {status}")
+nb2 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect)
+_, _, lf = call(nb2, "GET", f"{KRATOS_PUBLIC}/self-service/login/browser")
+status, _, _ = call(nb2, "POST", f"{KRATOS_PUBLIC}/self-service/login?flow={lf['id']}", {
+    "method": "password", "identifier": INVITEE, "password": INVITEE_PASSWORD, "csrf_token": csrf_of(lf)})
+check("invitee signs in with the password they set", status == 200, f"status {status}")
+
+# 11. Staff with no mailbox: the admin hands the setup code over in person,
+#     and nothing is mailed to the placeholder address.
 NOMAIL = f"nimal.hw+{RUN}@haputele.local"
 status, _, nm = call(plain, "POST", f"{KRATOS_ADMIN}/admin/identities", {
-    "schema_id": "staff", "traits": {"email": NOMAIL},
-    "credentials": {"password": {"config": {"password": "first-password-123"}}}})
-check("admin creates an account with a placeholder email and a password", status == 201, f"status {status}")
-status, _, full = call(plain, "GET", f"{KRATOS_ADMIN}/admin/identities/{nm['id']}")
-status, _, _ = call(plain, "PUT", f"{KRATOS_ADMIN}/admin/identities/{nm['id']}", {
-    "schema_id": "staff", "traits": full["traits"], "state": "active",
-    "credentials": {"password": {"config": {"password": "second-password-456"}}}})
-check("admin resets the password via the admin API", status == 200, f"status {status}")
-njar = http.cookiejar.CookieJar()
-nb = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(njar), NoRedirect)
-for pw, expect in (("first-password-123", False), ("second-password-456", True)):
-    _, _, lf = call(nb, "GET", f"{KRATOS_PUBLIC}/self-service/login/browser")
-    status, _, res = call(nb, "POST", f"{KRATOS_PUBLIC}/self-service/login?flow={lf['id']}", {
-        "method": "password", "identifier": NOMAIL, "password": pw, "csrf_token": csrf_of(lf)})
-    check(f"login with the {'new' if expect else 'old'} password {'succeeds' if expect else 'fails'}",
-          (status == 200) == expect, f"status {status}")
+    "schema_id": "staff", "traits": {"email": NOMAIL}})
+check("admin creates an account with a placeholder email and no password", status == 201, f"status {status}")
+_, _, rc = call(plain, "POST", f"{KRATOS_ADMIN}/admin/recovery/code", {"identity_id": nm["id"], "expires_in": "24h"})
+flow_id = urllib.parse.parse_qs(urllib.parse.urlparse(rc["recovery_link"]).query)["flow"][0]
+nb = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect)
+call(nb, "GET", f"{KRATOS_PUBLIC}/self-service/recovery/flows?id={flow_id}")
+_, _, done = call(nb, "POST", f"{KRATOS_PUBLIC}/self-service/recovery?flow={flow_id}",
+                  {"method": "code", "code": rc["recovery_code"]})
+settings_id = urllib.parse.parse_qs(urllib.parse.urlparse((done or {}).get("redirect_browser_to") or "").query)["flow"][0]
+_, _, sflow = call(nb, "GET", f"{KRATOS_PUBLIC}/self-service/settings/flows?id={settings_id}")
+status, _, saved = call(nb, "POST", f"{KRATOS_PUBLIC}/self-service/settings?flow={settings_id}", {
+    "method": "password", "password": "nimal-chose-this-passphrase", "csrf_token": csrf_of(sflow)})
+check("the staff member chooses a password with the code", status == 200 and saved.get("state") == "success",
+      f"status {status}")
+nb = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect)
+_, _, lf = call(nb, "GET", f"{KRATOS_PUBLIC}/self-service/login/browser")
+status, _, _ = call(nb, "POST", f"{KRATOS_PUBLIC}/self-service/login?flow={lf['id']}", {
+    "method": "password", "identifier": NOMAIL, "password": "nimal-chose-this-passphrase", "csrf_token": csrf_of(lf)})
+check("and signs in with it", status == 200, f"status {status}")
+check("nothing was mailed to the placeholder address", not mail_for(NOMAIL))
 
 print("ALL CHECKS PASSED")
