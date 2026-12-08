@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CancelQueueEntryQueueQidCancelPostOptions, CancelQueueEntryQueueQidCancelPostResponses } from '../types/CancelQueueEntryQueueQidCancelPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueCancelIn } from '../types/QueueCancelIn'
+import type { QueueEntryOut } from '../types/QueueEntryOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CancelQueueEntryQueueQidCancelPostResponses = {
+  '200': QueueEntryOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /queue/{qid}/cancel`
  * @summary Cancel Queue Entry
  */
-export function cancelQueueEntryQueueQidCancelPost<ThrowOnError extends boolean = true>(options: Options<CancelQueueEntryQueueQidCancelPostOptions, ThrowOnError>): Unwrappable<RequestResult<CancelQueueEntryQueueQidCancelPostResponses, ThrowOnError>> {
+export function cancelQueueEntryQueueQidCancelPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: QueueCancelIn;
+  path: ({
+  qid: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CancelQueueEntryQueueQidCancelPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CancelQueueEntryQueueQidCancelPostResponses, ThrowOnError>>(apiClient<CancelQueueEntryQueueQidCancelPostResponses, ThrowOnError>({ method: 'POST', url: '/queue/{qid}/cancel', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

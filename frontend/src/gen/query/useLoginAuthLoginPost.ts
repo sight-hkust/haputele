@@ -4,18 +4,25 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { LoginAuthLoginPostOptions, LoginAuthLoginPostStatus200, LoginAuthLoginPostStatus400, LoginAuthLoginPostStatus401, LoginAuthLoginPostStatus403, LoginAuthLoginPostStatus404, LoginAuthLoginPostStatus409, LoginAuthLoginPostStatus422, LoginAuthLoginPostStatus500 } from '../types/LoginAuthLoginPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { LoginIn } from '../types/LoginIn'
+import type { LoginOut } from '../types/LoginOut'
 import { loginAuthLoginPost } from '../clients/loginAuthLoginPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const loginAuthLoginPostMutationKey = () => [{ url: '/auth/login' }] as const
 
 export function loginAuthLoginPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = loginAuthLoginPostMutationKey()
-  return mutationOptions<LoginAuthLoginPostStatus200, ResponseErrorConfig<LoginAuthLoginPostStatus400 | LoginAuthLoginPostStatus401 | LoginAuthLoginPostStatus403 | LoginAuthLoginPostStatus404 | LoginAuthLoginPostStatus409 | LoginAuthLoginPostStatus422 | LoginAuthLoginPostStatus500>, LoginAuthLoginPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body }) => {
-      return loginAuthLoginPost({ ...config, body, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = loginAuthLoginPostMutationKey()
+        return mutationOptions<LoginOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: LoginIn;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: never | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body }) => {
+            return loginAuthLoginPost({ ...config, body, throwOnError: true }).unwrap()
+          },
+        })
 }

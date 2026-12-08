@@ -11,17 +11,14 @@ export type InitializeIn = {
   instituteIdentity: InstituteIdentityIn;
   /**
    * @minLength 1
-   * @type string
    */
   appTimezone: string;
   /**
    * @minLength 1
-   * @type string
    */
   exportTimezone: string;
   /**
    * @minLength 1
-   * @type string
    */
   masterConsentVersion: string;
 }

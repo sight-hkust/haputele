@@ -4,14 +4,41 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ListQueueQueueGetOptions, ListQueueQueueGetResponses } from '../types/ListQueueQueueGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueEntryOut } from '../types/QueueEntryOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ListQueueQueueGetResponses = {
+  '200': (QueueEntryOut[]);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /queue`
  * @summary List Queue
  */
-export function listQueueQueueGet<ThrowOnError extends boolean = true>(options: Options<ListQueueQueueGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ListQueueQueueGetResponses, ThrowOnError>> {
+export function listQueueQueueGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: ({
+  status?: (string | null) | undefined;
+  source?: (string | null) | undefined;
+  priority?: (string | null) | undefined;
+  preferredDoctorId?: (number | null) | undefined;
+  patientId?: (number | null) | undefined;
+  from?: (string | null) | undefined;
+  to?: (string | null) | undefined;
+}) | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<ListQueueQueueGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ListQueueQueueGetResponses, ThrowOnError>>(apiClient<ListQueueQueueGetResponses, ThrowOnError>({ method: 'GET', url: '/queue', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

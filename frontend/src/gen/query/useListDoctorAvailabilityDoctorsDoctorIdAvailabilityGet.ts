@@ -4,9 +4,26 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetOptions, ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus200, ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus400, ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus401, ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus403, ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus404, ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus409, ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus422, ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus500 } from '../types/ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AvailabilityOut } from '../types/AvailabilityOut'
 import { listDoctorAvailabilityDoctorsDoctorIdAvailabilityGet } from '../clients/listDoctorAvailabilityDoctorsDoctorIdAvailabilityGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetOptions = {
+  body?: never | undefined;
+  path: ({
+  doctor_id: number;
+});
+  query?: ({
+  from?: (string | null) | undefined;
+  to?: (string | null) | undefined;
+}) | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
+
+type ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus200 = AvailabilityOut[]
 
 export const listDoctorAvailabilityDoctorsDoctorIdAvailabilityGetQueryKey = ({ path, query, headers }: Omit<ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetOptions, 'headers'> & { headers?: ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetOptions['headers'] }) => [{ url: '/doctors/:doctor_id/availability', params: path }, ...(query ? [query] : [])] as const
 
@@ -14,7 +31,7 @@ type ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetQueryKey = ReturnType<t
 
 export function listDoctorAvailabilityDoctorsDoctorIdAvailabilityGetQueryOptions({ path, query, headers }: ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listDoctorAvailabilityDoctorsDoctorIdAvailabilityGetQueryKey({ path, query, headers })
-  return queryOptions<ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus200, ResponseErrorConfig<ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus400 | ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus401 | ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus403 | ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus404 | ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus409 | ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus422 | ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus500>, ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus200, typeof queryKey>({
+  return queryOptions<ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus200, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus200, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return listDoctorAvailabilityDoctorsDoctorIdAvailabilityGet({ ...config, path, query, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

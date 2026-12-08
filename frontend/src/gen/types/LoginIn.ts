@@ -14,5 +14,5 @@ export type LoginInRoleKey = (typeof loginInRole)[keyof typeof loginInRole]
 export type LoginIn = {
   username: string;
   password: string;
-  role?: (LoginInRoleKey | (null | null)) | undefined;
+  role?: (LoginInRoleKey | null) | undefined;
 }

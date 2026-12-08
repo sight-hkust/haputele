@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { RevokeOpenInviteDoctorsInvitesInviteIdDeleteOptions, RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus204, RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus400, RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus401, RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus403, RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus404, RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus409, RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus422, RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus500 } from '../types/RevokeOpenInviteDoctorsInvitesInviteIdDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { revokeOpenInviteDoctorsInvitesInviteIdDelete } from '../clients/revokeOpenInviteDoctorsInvitesInviteIdDelete'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const revokeOpenInviteDoctorsInvitesInviteIdDeleteMutationKey = () => [{ url: '/doctors/invites/:invite_id' }] as const
 
 export function revokeOpenInviteDoctorsInvitesInviteIdDeleteMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = revokeOpenInviteDoctorsInvitesInviteIdDeleteMutationKey()
-  return mutationOptions<RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus204, ResponseErrorConfig<RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus400 | RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus401 | RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus403 | RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus404 | RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus409 | RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus422 | RevokeOpenInviteDoctorsInvitesInviteIdDeleteStatus500>, RevokeOpenInviteDoctorsInvitesInviteIdDeleteOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return revokeOpenInviteDoctorsInvitesInviteIdDelete({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = revokeOpenInviteDoctorsInvitesInviteIdDeleteMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    invite_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return revokeOpenInviteDoctorsInvitesInviteIdDelete({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

@@ -4,14 +4,37 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ListAvailabilityAvailabilityGetOptions, ListAvailabilityAvailabilityGetResponses } from '../types/ListAvailabilityAvailabilityGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AvailabilityOut } from '../types/AvailabilityOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ListAvailabilityAvailabilityGetResponses = {
+  '200': (AvailabilityOut[]);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /availability`
  * @summary List Availability
  */
-export function listAvailabilityAvailabilityGet<ThrowOnError extends boolean = true>(options: Options<ListAvailabilityAvailabilityGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ListAvailabilityAvailabilityGetResponses, ThrowOnError>> {
+export function listAvailabilityAvailabilityGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: ({
+  from?: (string | null) | undefined;
+  to?: (string | null) | undefined;
+  doctorId?: (number | null) | undefined;
+}) | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<ListAvailabilityAvailabilityGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ListAvailabilityAvailabilityGetResponses, ThrowOnError>>(apiClient<ListAvailabilityAvailabilityGetResponses, ThrowOnError>({ method: 'GET', url: '/availability', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

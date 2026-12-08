@@ -4,8 +4,19 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CompleteDoctorOnboardingTokenPostOptions, CompleteDoctorOnboardingTokenPostResponses } from '../types/CompleteDoctorOnboardingTokenPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
+
+type CompleteDoctorOnboardingTokenPostResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /doctor-onboarding/{token}`
@@ -20,7 +31,16 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
  * invite or vice versa.
  * @summary Complete
  */
-export function completeDoctorOnboardingTokenPost<ThrowOnError extends boolean = true>(options: Options<CompleteDoctorOnboardingTokenPostOptions, ThrowOnError>): Unwrappable<RequestResult<CompleteDoctorOnboardingTokenPostResponses, ThrowOnError>> {
+export function completeDoctorOnboardingTokenPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: ({
+  [key: string]: unknown;
+});
+  path: ({
+  token: string;
+});
+  query?: never | undefined;
+  headers?: never | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CompleteDoctorOnboardingTokenPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CompleteDoctorOnboardingTokenPostResponses, ThrowOnError>>(apiClient<CompleteDoctorOnboardingTokenPostResponses, ThrowOnError>({ method: 'POST', url: '/doctor-onboarding/{token}', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

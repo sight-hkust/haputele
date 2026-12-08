@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ListAccountsAccountsGetOptions, ListAccountsAccountsGetStatus200, ListAccountsAccountsGetStatus400, ListAccountsAccountsGetStatus401, ListAccountsAccountsGetStatus403, ListAccountsAccountsGetStatus404, ListAccountsAccountsGetStatus409, ListAccountsAccountsGetStatus422, ListAccountsAccountsGetStatus500 } from '../types/ListAccountsAccountsGet'
+import type { AccountRow } from '../types/AccountRow'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { listAccountsAccountsGet } from '../clients/listAccountsAccountsGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type ListAccountsAccountsGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
+
+type ListAccountsAccountsGetStatus200 = AccountRow[]
 
 export const listAccountsAccountsGetQueryKey = ({ headers }: Omit<ListAccountsAccountsGetOptions, 'headers'> & { headers?: ListAccountsAccountsGetOptions['headers'] } = {}) => [{ url: '/accounts' }] as const
 
@@ -14,7 +26,7 @@ type ListAccountsAccountsGetQueryKey = ReturnType<typeof listAccountsAccountsGet
 
 export function listAccountsAccountsGetQueryOptions({ headers }: ListAccountsAccountsGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listAccountsAccountsGetQueryKey({ headers })
-  return queryOptions<ListAccountsAccountsGetStatus200, ResponseErrorConfig<ListAccountsAccountsGetStatus400 | ListAccountsAccountsGetStatus401 | ListAccountsAccountsGetStatus403 | ListAccountsAccountsGetStatus404 | ListAccountsAccountsGetStatus409 | ListAccountsAccountsGetStatus422 | ListAccountsAccountsGetStatus500>, ListAccountsAccountsGetStatus200, typeof queryKey>({
+  return queryOptions<ListAccountsAccountsGetStatus200, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ListAccountsAccountsGetStatus200, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return listAccountsAccountsGet({ ...config, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

@@ -4,18 +4,28 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { DisableAccountAccountsUsernameDisablePostOptions, DisableAccountAccountsUsernameDisablePostStatus200, DisableAccountAccountsUsernameDisablePostStatus400, DisableAccountAccountsUsernameDisablePostStatus401, DisableAccountAccountsUsernameDisablePostStatus403, DisableAccountAccountsUsernameDisablePostStatus404, DisableAccountAccountsUsernameDisablePostStatus409, DisableAccountAccountsUsernameDisablePostStatus422, DisableAccountAccountsUsernameDisablePostStatus500 } from '../types/DisableAccountAccountsUsernameDisablePost'
+import type { AccountRow } from '../types/AccountRow'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { disableAccountAccountsUsernameDisablePost } from '../clients/disableAccountAccountsUsernameDisablePost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const disableAccountAccountsUsernameDisablePostMutationKey = () => [{ url: '/accounts/:username/disable' }] as const
 
 export function disableAccountAccountsUsernameDisablePostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = disableAccountAccountsUsernameDisablePostMutationKey()
-  return mutationOptions<DisableAccountAccountsUsernameDisablePostStatus200, ResponseErrorConfig<DisableAccountAccountsUsernameDisablePostStatus400 | DisableAccountAccountsUsernameDisablePostStatus401 | DisableAccountAccountsUsernameDisablePostStatus403 | DisableAccountAccountsUsernameDisablePostStatus404 | DisableAccountAccountsUsernameDisablePostStatus409 | DisableAccountAccountsUsernameDisablePostStatus422 | DisableAccountAccountsUsernameDisablePostStatus500>, DisableAccountAccountsUsernameDisablePostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return disableAccountAccountsUsernameDisablePost({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = disableAccountAccountsUsernameDisablePostMutationKey()
+        return mutationOptions<AccountRow, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    username: string;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return disableAccountAccountsUsernameDisablePost({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

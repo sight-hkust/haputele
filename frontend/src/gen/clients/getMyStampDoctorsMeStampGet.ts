@@ -4,8 +4,25 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { GetMyStampDoctorsMeStampGetOptions, GetMyStampDoctorsMeStampGetResponses } from '../types/GetMyStampDoctorsMeStampGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type GetMyStampDoctorsMeStampGetResponses = {
+  '200': {
+    contentType: 'image/png';
+    data: Blob;
+  } | {
+    contentType: 'image/jpeg';
+    data: Blob;
+  };
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /doctors/me/stamp`
@@ -14,7 +31,14 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * stamp without bloating every /me call the doctor pages make.
  * @summary Get My Stamp
  */
-export function getMyStampDoctorsMeStampGet<ThrowOnError extends boolean = true>(options: Options<GetMyStampDoctorsMeStampGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<GetMyStampDoctorsMeStampGetResponses, ThrowOnError>> {
+export function getMyStampDoctorsMeStampGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<GetMyStampDoctorsMeStampGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<GetMyStampDoctorsMeStampGetResponses, ThrowOnError>>(apiClient<GetMyStampDoctorsMeStampGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors/me/stamp', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

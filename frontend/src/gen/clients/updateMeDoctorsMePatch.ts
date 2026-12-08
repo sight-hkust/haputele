@@ -4,8 +4,21 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UpdateMeDoctorsMePatchOptions, UpdateMeDoctorsMePatchResponses } from '../types/UpdateMeDoctorsMePatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOut } from '../types/DoctorOut'
+import type { DoctorSelfUpdate } from '../types/DoctorSelfUpdate'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UpdateMeDoctorsMePatchResponses = {
+  '200': DoctorOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PATCH /doctors/me`
@@ -15,7 +28,14 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * the superseded object is deleted only after the row commits.
  * @summary Update Me
  */
-export function updateMeDoctorsMePatch<ThrowOnError extends boolean = true>(options: Options<UpdateMeDoctorsMePatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateMeDoctorsMePatchResponses, ThrowOnError>> {
+export function updateMeDoctorsMePatch<ThrowOnError extends boolean = true>(options: Options<({
+  body: DoctorSelfUpdate;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UpdateMeDoctorsMePatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UpdateMeDoctorsMePatchResponses, ThrowOnError>>(apiClient<UpdateMeDoctorsMePatchResponses, ThrowOnError>({ method: 'PATCH', url: '/doctors/me', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

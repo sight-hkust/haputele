@@ -10,5 +10,5 @@ export type BodyUploadAttachmentAppointmentsApptIdAttachmentsPost = {
    * @remarks Pass a `File` to send its filename. A plain `Blob` is sent with the filename `blob`.
    */
   file: Blob;
-  caption?: (string | (null | null)) | undefined;
+  caption?: (string | null) | undefined;
 }

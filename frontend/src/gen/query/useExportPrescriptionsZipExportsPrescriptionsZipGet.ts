@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ExportPrescriptionsZipExportsPrescriptionsZipGetOptions, ExportPrescriptionsZipExportsPrescriptionsZipGetStatus200, ExportPrescriptionsZipExportsPrescriptionsZipGetStatus400, ExportPrescriptionsZipExportsPrescriptionsZipGetStatus401, ExportPrescriptionsZipExportsPrescriptionsZipGetStatus403, ExportPrescriptionsZipExportsPrescriptionsZipGetStatus404, ExportPrescriptionsZipExportsPrescriptionsZipGetStatus409, ExportPrescriptionsZipExportsPrescriptionsZipGetStatus422, ExportPrescriptionsZipExportsPrescriptionsZipGetStatus500 } from '../types/ExportPrescriptionsZipExportsPrescriptionsZipGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { exportPrescriptionsZipExportsPrescriptionsZipGet } from '../clients/exportPrescriptionsZipExportsPrescriptionsZipGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type ExportPrescriptionsZipExportsPrescriptionsZipGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query: ({
+  from: string;
+  to: string;
+});
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const exportPrescriptionsZipExportsPrescriptionsZipGetQueryKey = ({ query, headers }: Omit<ExportPrescriptionsZipExportsPrescriptionsZipGetOptions, 'headers'> & { headers?: ExportPrescriptionsZipExportsPrescriptionsZipGetOptions['headers'] }) => [{ url: '/exports/prescriptions.zip' }, ...(query ? [query] : [])] as const
 
@@ -14,7 +26,7 @@ type ExportPrescriptionsZipExportsPrescriptionsZipGetQueryKey = ReturnType<typeo
 
 export function exportPrescriptionsZipExportsPrescriptionsZipGetQueryOptions({ query, headers }: ExportPrescriptionsZipExportsPrescriptionsZipGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = exportPrescriptionsZipExportsPrescriptionsZipGetQueryKey({ query, headers })
-  return queryOptions<ExportPrescriptionsZipExportsPrescriptionsZipGetStatus200, ResponseErrorConfig<ExportPrescriptionsZipExportsPrescriptionsZipGetStatus400 | ExportPrescriptionsZipExportsPrescriptionsZipGetStatus401 | ExportPrescriptionsZipExportsPrescriptionsZipGetStatus403 | ExportPrescriptionsZipExportsPrescriptionsZipGetStatus404 | ExportPrescriptionsZipExportsPrescriptionsZipGetStatus409 | ExportPrescriptionsZipExportsPrescriptionsZipGetStatus422 | ExportPrescriptionsZipExportsPrescriptionsZipGetStatus500>, ExportPrescriptionsZipExportsPrescriptionsZipGetStatus200, typeof queryKey>({
+  return queryOptions<Blob, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, Blob, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return exportPrescriptionsZipExportsPrescriptionsZipGet({ ...config, query, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

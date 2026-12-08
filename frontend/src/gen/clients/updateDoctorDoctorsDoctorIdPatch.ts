@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UpdateDoctorDoctorsDoctorIdPatchOptions, UpdateDoctorDoctorsDoctorIdPatchResponses } from '../types/UpdateDoctorDoctorsDoctorIdPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOut } from '../types/DoctorOut'
+import type { DoctorUpdate } from '../types/DoctorUpdate'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UpdateDoctorDoctorsDoctorIdPatchResponses = {
+  '200': DoctorOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PATCH /doctors/{doctor_id}`
  * @summary Update Doctor
  */
-export function updateDoctorDoctorsDoctorIdPatch<ThrowOnError extends boolean = true>(options: Options<UpdateDoctorDoctorsDoctorIdPatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateDoctorDoctorsDoctorIdPatchResponses, ThrowOnError>> {
+export function updateDoctorDoctorsDoctorIdPatch<ThrowOnError extends boolean = true>(options: Options<({
+  body: DoctorUpdate;
+  path: ({
+  doctor_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UpdateDoctorDoctorsDoctorIdPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UpdateDoctorDoctorsDoctorIdPatchResponses, ThrowOnError>>(apiClient<UpdateDoctorDoctorsDoctorIdPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/doctors/{doctor_id}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

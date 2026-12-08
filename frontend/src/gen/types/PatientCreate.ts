@@ -21,12 +21,11 @@ export type PatientCreate = {
   /**
    * @description
    * Format: `date`
-   * @type string
    */
   dob: string;
-  language?: (PatientCreateLanguageKey | (null | null)) | undefined;
-  screeningRef?: (string | (null | null)) | undefined;
-  nationalId?: (string | (null | null)) | undefined;
-  contact?: (string | (null | null)) | undefined;
-  address?: (string | (null | null)) | undefined;
+  language?: (PatientCreateLanguageKey | null) | undefined;
+  screeningRef?: (string | null) | undefined;
+  nationalId?: (string | null) | undefined;
+  contact?: (string | null) | undefined;
+  address?: (string | null) | undefined;
 }

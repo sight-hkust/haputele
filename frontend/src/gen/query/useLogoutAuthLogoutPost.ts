@@ -4,18 +4,25 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { LogoutAuthLogoutPostOptions, LogoutAuthLogoutPostStatus204, LogoutAuthLogoutPostStatus400, LogoutAuthLogoutPostStatus401, LogoutAuthLogoutPostStatus403, LogoutAuthLogoutPostStatus404, LogoutAuthLogoutPostStatus409, LogoutAuthLogoutPostStatus422, LogoutAuthLogoutPostStatus500 } from '../types/LogoutAuthLogoutPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { logoutAuthLogoutPost } from '../clients/logoutAuthLogoutPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const logoutAuthLogoutPostMutationKey = () => [{ url: '/auth/logout' }] as const
 
 export function logoutAuthLogoutPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = logoutAuthLogoutPostMutationKey()
-  return mutationOptions<LogoutAuthLogoutPostStatus204, ResponseErrorConfig<LogoutAuthLogoutPostStatus400 | LogoutAuthLogoutPostStatus401 | LogoutAuthLogoutPostStatus403 | LogoutAuthLogoutPostStatus404 | LogoutAuthLogoutPostStatus409 | LogoutAuthLogoutPostStatus422 | LogoutAuthLogoutPostStatus500>, LogoutAuthLogoutPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ headers }) => {
-      return logoutAuthLogoutPost({ ...config, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = logoutAuthLogoutPostMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ headers }) => {
+            return logoutAuthLogoutPost({ ...config, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

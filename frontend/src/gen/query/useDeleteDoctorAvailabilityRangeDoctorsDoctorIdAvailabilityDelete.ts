@@ -4,18 +4,30 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteOptions, DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus204, DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus400, DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus401, DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus403, DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus404, DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus409, DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus422, DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus500 } from '../types/DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { deleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDelete } from '../clients/deleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDelete'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const deleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteMutationKey = () => [{ url: '/doctors/:doctor_id/availability' }] as const
 
 export function deleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = deleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteMutationKey()
-  return mutationOptions<DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus204, ResponseErrorConfig<DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus400 | DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus401 | DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus403 | DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus404 | DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus409 | DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus422 | DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteStatus500>, DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, query, headers }) => {
-      return deleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDelete({ ...config, path, query, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = deleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    doctor_id: number;
+  });
+    query: ({
+    from: string;
+    to: string;
+  });
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, query, headers }) => {
+            return deleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDelete({ ...config, path, query, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

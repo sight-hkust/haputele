@@ -4,14 +4,32 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { InitializeSetupInitializePostOptions, InitializeSetupInitializePostResponses } from '../types/InitializeSetupInitializePost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { InitializeIn } from '../types/InitializeIn'
+import type { InitializeOut } from '../types/InitializeOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type InitializeSetupInitializePostResponses = {
+  '201': InitializeOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /setup/initialize`
  * @summary Initialize
  */
-export function initializeSetupInitializePost<ThrowOnError extends boolean = true>(options: Options<InitializeSetupInitializePostOptions, ThrowOnError>): Unwrappable<RequestResult<InitializeSetupInitializePostResponses, ThrowOnError>> {
+export function initializeSetupInitializePost<ThrowOnError extends boolean = true>(options: Options<({
+  body: InitializeIn;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: never | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<InitializeSetupInitializePostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<InitializeSetupInitializePostResponses, ThrowOnError>>(apiClient<InitializeSetupInitializePostResponses, ThrowOnError>({ method: 'POST', url: '/setup/initialize', security: [securitySchemes.SetupBearer], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { RecordSessionConsentAppointmentsApptIdConsentPostOptions, RecordSessionConsentAppointmentsApptIdConsentPostStatus201, RecordSessionConsentAppointmentsApptIdConsentPostStatus400, RecordSessionConsentAppointmentsApptIdConsentPostStatus401, RecordSessionConsentAppointmentsApptIdConsentPostStatus403, RecordSessionConsentAppointmentsApptIdConsentPostStatus404, RecordSessionConsentAppointmentsApptIdConsentPostStatus409, RecordSessionConsentAppointmentsApptIdConsentPostStatus422, RecordSessionConsentAppointmentsApptIdConsentPostStatus500 } from '../types/RecordSessionConsentAppointmentsApptIdConsentPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { SessionConsentIn } from '../types/SessionConsentIn'
+import type { SessionConsentResponse } from '../types/SessionConsentResponse'
 import { recordSessionConsentAppointmentsApptIdConsentPost } from '../clients/recordSessionConsentAppointmentsApptIdConsentPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const recordSessionConsentAppointmentsApptIdConsentPostMutationKey = () => [{ url: '/appointments/:appt_id/consent' }] as const
 
 export function recordSessionConsentAppointmentsApptIdConsentPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = recordSessionConsentAppointmentsApptIdConsentPostMutationKey()
-  return mutationOptions<RecordSessionConsentAppointmentsApptIdConsentPostStatus201, ResponseErrorConfig<RecordSessionConsentAppointmentsApptIdConsentPostStatus400 | RecordSessionConsentAppointmentsApptIdConsentPostStatus401 | RecordSessionConsentAppointmentsApptIdConsentPostStatus403 | RecordSessionConsentAppointmentsApptIdConsentPostStatus404 | RecordSessionConsentAppointmentsApptIdConsentPostStatus409 | RecordSessionConsentAppointmentsApptIdConsentPostStatus422 | RecordSessionConsentAppointmentsApptIdConsentPostStatus500>, RecordSessionConsentAppointmentsApptIdConsentPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return recordSessionConsentAppointmentsApptIdConsentPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = recordSessionConsentAppointmentsApptIdConsentPostMutationKey()
+        return mutationOptions<SessionConsentResponse, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: SessionConsentIn;
+    path: ({
+    appt_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return recordSessionConsentAppointmentsApptIdConsentPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

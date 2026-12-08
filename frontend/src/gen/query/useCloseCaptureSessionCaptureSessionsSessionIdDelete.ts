@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CloseCaptureSessionCaptureSessionsSessionIdDeleteOptions, CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus204, CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus400, CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus401, CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus403, CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus404, CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus409, CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus422, CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus500 } from '../types/CloseCaptureSessionCaptureSessionsSessionIdDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { closeCaptureSessionCaptureSessionsSessionIdDelete } from '../clients/closeCaptureSessionCaptureSessionsSessionIdDelete'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const closeCaptureSessionCaptureSessionsSessionIdDeleteMutationKey = () => [{ url: '/capture/sessions/:session_id' }] as const
 
 export function closeCaptureSessionCaptureSessionsSessionIdDeleteMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = closeCaptureSessionCaptureSessionsSessionIdDeleteMutationKey()
-  return mutationOptions<CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus204, ResponseErrorConfig<CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus400 | CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus401 | CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus403 | CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus404 | CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus409 | CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus422 | CloseCaptureSessionCaptureSessionsSessionIdDeleteStatus500>, CloseCaptureSessionCaptureSessionsSessionIdDeleteOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return closeCaptureSessionCaptureSessionsSessionIdDelete({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = closeCaptureSessionCaptureSessionsSessionIdDeleteMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    session_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return closeCaptureSessionCaptureSessionsSessionIdDelete({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

@@ -15,9 +15,8 @@ export type CaptureSessionCreateInPurposeEnumKey = (typeof captureSessionCreateI
  * `appointmentId` is required when purpose is appointment_attachment
  * (that's where the phone's photos land) and ignored otherwise. The
  * server re-validates the appointment exists and is writeable.
- * @type object
  */
 export type CaptureSessionCreateIn = {
   purpose: CaptureSessionCreateInPurposeEnumKey;
-  appointmentId?: (number | (null | null)) | undefined;
+  appointmentId?: (number | null) | undefined;
 }

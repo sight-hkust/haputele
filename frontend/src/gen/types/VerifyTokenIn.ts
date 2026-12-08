@@ -6,7 +6,6 @@
 export type VerifyTokenIn = {
   /**
    * @minLength 1
-   * @type string
    */
   token: string;
 }

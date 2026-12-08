@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ReConsentPatientsPatientIdConsentsPostOptions, ReConsentPatientsPatientIdConsentsPostStatus201, ReConsentPatientsPatientIdConsentsPostStatus400, ReConsentPatientsPatientIdConsentsPostStatus401, ReConsentPatientsPatientIdConsentsPostStatus403, ReConsentPatientsPatientIdConsentsPostStatus404, ReConsentPatientsPatientIdConsentsPostStatus409, ReConsentPatientsPatientIdConsentsPostStatus422, ReConsentPatientsPatientIdConsentsPostStatus500 } from '../types/ReConsentPatientsPatientIdConsentsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { MasterConsentResponse } from '../types/MasterConsentResponse'
+import type { ReConsentIn } from '../types/ReConsentIn'
 import { reConsentPatientsPatientIdConsentsPost } from '../clients/reConsentPatientsPatientIdConsentsPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const reConsentPatientsPatientIdConsentsPostMutationKey = () => [{ url: '/patients/:patient_id/consents' }] as const
 
 export function reConsentPatientsPatientIdConsentsPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = reConsentPatientsPatientIdConsentsPostMutationKey()
-  return mutationOptions<ReConsentPatientsPatientIdConsentsPostStatus201, ResponseErrorConfig<ReConsentPatientsPatientIdConsentsPostStatus400 | ReConsentPatientsPatientIdConsentsPostStatus401 | ReConsentPatientsPatientIdConsentsPostStatus403 | ReConsentPatientsPatientIdConsentsPostStatus404 | ReConsentPatientsPatientIdConsentsPostStatus409 | ReConsentPatientsPatientIdConsentsPostStatus422 | ReConsentPatientsPatientIdConsentsPostStatus500>, ReConsentPatientsPatientIdConsentsPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return reConsentPatientsPatientIdConsentsPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = reConsentPatientsPatientIdConsentsPostMutationKey()
+        return mutationOptions<MasterConsentResponse, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: ReConsentIn;
+    path: ({
+    patient_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return reConsentPatientsPatientIdConsentsPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

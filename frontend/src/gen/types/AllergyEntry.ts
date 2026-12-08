@@ -14,6 +14,6 @@ export type AllergyEntryTypeEnumKey = (typeof allergyEntryTypeEnum)[keyof typeof
 export type AllergyEntry = {
   type: AllergyEntryTypeEnumKey;
   name: string;
-  medication?: (string | (null | null)) | undefined;
-  treatedWhere?: (string | (null | null)) | undefined;
+  medication?: (string | null) | undefined;
+  treatedWhere?: (string | null) | undefined;
 }

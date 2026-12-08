@@ -4,15 +4,34 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { GetMeDoctorsMeGetOptions, GetMeDoctorsMeGetResponses } from '../types/GetMeDoctorsMeGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOut } from '../types/DoctorOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type GetMeDoctorsMeGetResponses = {
+  '200': DoctorOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /doctors/me`
  * @description The calling doctor's own profile, resolved from their session.
  * @summary Get Me
  */
-export function getMeDoctorsMeGet<ThrowOnError extends boolean = true>(options: Options<GetMeDoctorsMeGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<GetMeDoctorsMeGetResponses, ThrowOnError>> {
+export function getMeDoctorsMeGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<GetMeDoctorsMeGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<GetMeDoctorsMeGetResponses, ThrowOnError>>(apiClient<GetMeDoctorsMeGetResponses, ThrowOnError>({ method: 'GET', url: '/doctors/me', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

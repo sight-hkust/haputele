@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UpdateAvailabilityAvailabilityAidPatchOptions, UpdateAvailabilityAvailabilityAidPatchResponses } from '../types/UpdateAvailabilityAvailabilityAidPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AvailabilityOut } from '../types/AvailabilityOut'
+import type { AvailabilityUpdate } from '../types/AvailabilityUpdate'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UpdateAvailabilityAvailabilityAidPatchResponses = {
+  '200': AvailabilityOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PATCH /availability/{aid}`
  * @summary Update Availability
  */
-export function updateAvailabilityAvailabilityAidPatch<ThrowOnError extends boolean = true>(options: Options<UpdateAvailabilityAvailabilityAidPatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateAvailabilityAvailabilityAidPatchResponses, ThrowOnError>> {
+export function updateAvailabilityAvailabilityAidPatch<ThrowOnError extends boolean = true>(options: Options<({
+  body: AvailabilityUpdate;
+  path: ({
+  aid: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UpdateAvailabilityAvailabilityAidPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UpdateAvailabilityAvailabilityAidPatchResponses, ThrowOnError>>(apiClient<UpdateAvailabilityAvailabilityAidPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/availability/{aid}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

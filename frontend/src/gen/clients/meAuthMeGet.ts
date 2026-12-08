@@ -4,14 +4,33 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { MeAuthMeGetOptions, MeAuthMeGetResponses } from '../types/MeAuthMeGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { MeOut } from '../types/MeOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type MeAuthMeGetResponses = {
+  '200': MeOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /auth/me`
  * @summary Me
  */
-export function meAuthMeGet<ThrowOnError extends boolean = true>(options: Options<MeAuthMeGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<MeAuthMeGetResponses, ThrowOnError>> {
+export function meAuthMeGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<MeAuthMeGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<MeAuthMeGetResponses, ThrowOnError>>(apiClient<MeAuthMeGetResponses, ThrowOnError>({ method: 'GET', url: '/auth/me', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

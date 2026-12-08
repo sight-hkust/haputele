@@ -25,8 +25,8 @@ export type ConsultationOut = {
   medications?: MedicationEntry[] | undefined;
   labs?: LabEntry[] | undefined;
   referrals?: ReferralEntry[] | undefined;
-  followUpDate?: (string | (null | null)) | undefined;
-  followUpWeeks?: (number | (null | null)) | undefined;
-  followUpAppointmentId?: (number | (null | null)) | undefined;
-  signedAt?: (string | (null | null)) | undefined;
+  followUpDate?: (string | null) | undefined;
+  followUpWeeks?: (number | null) | undefined;
+  followUpAppointmentId?: (number | null) | undefined;
+  signedAt?: (string | null) | undefined;
 }

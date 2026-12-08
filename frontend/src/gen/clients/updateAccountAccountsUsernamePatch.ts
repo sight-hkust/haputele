@@ -4,8 +4,21 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UpdateAccountAccountsUsernamePatchOptions, UpdateAccountAccountsUsernamePatchResponses } from '../types/UpdateAccountAccountsUsernamePatch'
+import type { AccountRow } from '../types/AccountRow'
+import type { AccountUpdateIn } from '../types/AccountUpdateIn'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UpdateAccountAccountsUsernamePatchResponses = {
+  '200': AccountRow;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PATCH /accounts/{username}`
@@ -15,7 +28,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * status via disable/enable.
  * @summary Update Account
  */
-export function updateAccountAccountsUsernamePatch<ThrowOnError extends boolean = true>(options: Options<UpdateAccountAccountsUsernamePatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateAccountAccountsUsernamePatchResponses, ThrowOnError>> {
+export function updateAccountAccountsUsernamePatch<ThrowOnError extends boolean = true>(options: Options<({
+  body: AccountUpdateIn;
+  path: ({
+  username: string;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UpdateAccountAccountsUsernamePatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UpdateAccountAccountsUsernamePatchResponses, ThrowOnError>>(apiClient<UpdateAccountAccountsUsernamePatchResponses, ThrowOnError>({ method: 'PATCH', url: '/accounts/{username}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

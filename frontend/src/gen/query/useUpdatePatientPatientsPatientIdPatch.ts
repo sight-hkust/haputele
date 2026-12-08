@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UpdatePatientPatientsPatientIdPatchOptions, UpdatePatientPatientsPatientIdPatchStatus200, UpdatePatientPatientsPatientIdPatchStatus400, UpdatePatientPatientsPatientIdPatchStatus401, UpdatePatientPatientsPatientIdPatchStatus403, UpdatePatientPatientsPatientIdPatchStatus404, UpdatePatientPatientsPatientIdPatchStatus409, UpdatePatientPatientsPatientIdPatchStatus422, UpdatePatientPatientsPatientIdPatchStatus500 } from '../types/UpdatePatientPatientsPatientIdPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PatientOut } from '../types/PatientOut'
+import type { PatientUpdate } from '../types/PatientUpdate'
 import { updatePatientPatientsPatientIdPatch } from '../clients/updatePatientPatientsPatientIdPatch'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const updatePatientPatientsPatientIdPatchMutationKey = () => [{ url: '/patients/:patient_id' }] as const
 
 export function updatePatientPatientsPatientIdPatchMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = updatePatientPatientsPatientIdPatchMutationKey()
-  return mutationOptions<UpdatePatientPatientsPatientIdPatchStatus200, ResponseErrorConfig<UpdatePatientPatientsPatientIdPatchStatus400 | UpdatePatientPatientsPatientIdPatchStatus401 | UpdatePatientPatientsPatientIdPatchStatus403 | UpdatePatientPatientsPatientIdPatchStatus404 | UpdatePatientPatientsPatientIdPatchStatus409 | UpdatePatientPatientsPatientIdPatchStatus422 | UpdatePatientPatientsPatientIdPatchStatus500>, UpdatePatientPatientsPatientIdPatchOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return updatePatientPatientsPatientIdPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = updatePatientPatientsPatientIdPatchMutationKey()
+        return mutationOptions<PatientOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: PatientUpdate;
+    path: ({
+    patient_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return updatePatientPatientsPatientIdPatch({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

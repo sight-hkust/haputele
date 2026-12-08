@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UpsertProfilePatientsPatientIdProfilePutOptions, UpsertProfilePatientsPatientIdProfilePutResponses } from '../types/UpsertProfilePatientsPatientIdProfilePut'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ProfileIn } from '../types/ProfileIn'
+import type { ProfileOut } from '../types/ProfileOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UpsertProfilePatientsPatientIdProfilePutResponses = {
+  '200': ProfileOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PUT /patients/{patient_id}/profile`
  * @summary Upsert Profile
  */
-export function upsertProfilePatientsPatientIdProfilePut<ThrowOnError extends boolean = true>(options: Options<UpsertProfilePatientsPatientIdProfilePutOptions, ThrowOnError>): Unwrappable<RequestResult<UpsertProfilePatientsPatientIdProfilePutResponses, ThrowOnError>> {
+export function upsertProfilePatientsPatientIdProfilePut<ThrowOnError extends boolean = true>(options: Options<({
+  body: ProfileIn;
+  path: ({
+  patient_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UpsertProfilePatientsPatientIdProfilePutResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UpsertProfilePatientsPatientIdProfilePutResponses, ThrowOnError>>(apiClient<UpsertProfilePatientsPatientIdProfilePutResponses, ThrowOnError>({ method: 'PUT', url: '/patients/{patient_id}/profile', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

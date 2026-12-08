@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { RejectDoctorDoctorsDoctorIdRejectPostOptions, RejectDoctorDoctorsDoctorIdRejectPostStatus200, RejectDoctorDoctorsDoctorIdRejectPostStatus400, RejectDoctorDoctorsDoctorIdRejectPostStatus401, RejectDoctorDoctorsDoctorIdRejectPostStatus403, RejectDoctorDoctorsDoctorIdRejectPostStatus404, RejectDoctorDoctorsDoctorIdRejectPostStatus409, RejectDoctorDoctorsDoctorIdRejectPostStatus422, RejectDoctorDoctorsDoctorIdRejectPostStatus500 } from '../types/RejectDoctorDoctorsDoctorIdRejectPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOut } from '../types/DoctorOut'
+import type { DoctorRejectIn } from '../types/DoctorRejectIn'
 import { rejectDoctorDoctorsDoctorIdRejectPost } from '../clients/rejectDoctorDoctorsDoctorIdRejectPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const rejectDoctorDoctorsDoctorIdRejectPostMutationKey = () => [{ url: '/doctors/:doctor_id/reject' }] as const
 
 export function rejectDoctorDoctorsDoctorIdRejectPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = rejectDoctorDoctorsDoctorIdRejectPostMutationKey()
-  return mutationOptions<RejectDoctorDoctorsDoctorIdRejectPostStatus200, ResponseErrorConfig<RejectDoctorDoctorsDoctorIdRejectPostStatus400 | RejectDoctorDoctorsDoctorIdRejectPostStatus401 | RejectDoctorDoctorsDoctorIdRejectPostStatus403 | RejectDoctorDoctorsDoctorIdRejectPostStatus404 | RejectDoctorDoctorsDoctorIdRejectPostStatus409 | RejectDoctorDoctorsDoctorIdRejectPostStatus422 | RejectDoctorDoctorsDoctorIdRejectPostStatus500>, RejectDoctorDoctorsDoctorIdRejectPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return rejectDoctorDoctorsDoctorIdRejectPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = rejectDoctorDoctorsDoctorIdRejectPostMutationKey()
+        return mutationOptions<DoctorOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: DoctorRejectIn;
+    path: ({
+    doctor_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return rejectDoctorDoctorsDoctorIdRejectPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { InviteNewDoctorDoctorsInvitesPostOptions, InviteNewDoctorDoctorsInvitesPostStatus201, InviteNewDoctorDoctorsInvitesPostStatus400, InviteNewDoctorDoctorsInvitesPostStatus401, InviteNewDoctorDoctorsInvitesPostStatus403, InviteNewDoctorDoctorsInvitesPostStatus404, InviteNewDoctorDoctorsInvitesPostStatus409, InviteNewDoctorDoctorsInvitesPostStatus422, InviteNewDoctorDoctorsInvitesPostStatus500 } from '../types/InviteNewDoctorDoctorsInvitesPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorInviteCreate } from '../types/DoctorInviteCreate'
+import type { DoctorInviteCreateOut } from '../types/DoctorInviteCreateOut'
 import { inviteNewDoctorDoctorsInvitesPost } from '../clients/inviteNewDoctorDoctorsInvitesPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const inviteNewDoctorDoctorsInvitesPostMutationKey = () => [{ url: '/doctors/invites' }] as const
 
 export function inviteNewDoctorDoctorsInvitesPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = inviteNewDoctorDoctorsInvitesPostMutationKey()
-  return mutationOptions<InviteNewDoctorDoctorsInvitesPostStatus201, ResponseErrorConfig<InviteNewDoctorDoctorsInvitesPostStatus400 | InviteNewDoctorDoctorsInvitesPostStatus401 | InviteNewDoctorDoctorsInvitesPostStatus403 | InviteNewDoctorDoctorsInvitesPostStatus404 | InviteNewDoctorDoctorsInvitesPostStatus409 | InviteNewDoctorDoctorsInvitesPostStatus422 | InviteNewDoctorDoctorsInvitesPostStatus500>, InviteNewDoctorDoctorsInvitesPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body, headers }) => {
-      return inviteNewDoctorDoctorsInvitesPost({ ...config, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = inviteNewDoctorDoctorsInvitesPostMutationKey()
+        return mutationOptions<DoctorInviteCreateOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: DoctorInviteCreate;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body, headers }) => {
+            return inviteNewDoctorDoctorsInvitesPost({ ...config, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

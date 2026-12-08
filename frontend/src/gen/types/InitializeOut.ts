@@ -10,7 +10,6 @@ export type InitializeOut = {
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   expiresAt: string;
 }

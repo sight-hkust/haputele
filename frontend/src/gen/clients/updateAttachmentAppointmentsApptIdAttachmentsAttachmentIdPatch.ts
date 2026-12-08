@@ -4,14 +4,37 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchOptions, UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchResponses } from '../types/UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AttachmentMetaOut } from '../types/AttachmentMetaOut'
+import type { AttachmentUpdateIn } from '../types/AttachmentUpdateIn'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchResponses = {
+  '200': AttachmentMetaOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PATCH /appointments/{appt_id}/attachments/{attachment_id}`
  * @summary Update Attachment
  */
-export function updateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatch<ThrowOnError extends boolean = true>(options: Options<UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchResponses, ThrowOnError>> {
+export function updateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatch<ThrowOnError extends boolean = true>(options: Options<({
+  body: AttachmentUpdateIn;
+  path: ({
+  appt_id: number;
+  attachment_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchResponses, ThrowOnError>>(apiClient<UpdateAttachmentAppointmentsApptIdAttachmentsAttachmentIdPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/appointments/{appt_id}/attachments/{attachment_id}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

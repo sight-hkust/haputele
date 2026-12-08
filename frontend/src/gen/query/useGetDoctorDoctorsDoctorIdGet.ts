@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { GetDoctorDoctorsDoctorIdGetOptions, GetDoctorDoctorsDoctorIdGetStatus200, GetDoctorDoctorsDoctorIdGetStatus400, GetDoctorDoctorsDoctorIdGetStatus401, GetDoctorDoctorsDoctorIdGetStatus403, GetDoctorDoctorsDoctorIdGetStatus404, GetDoctorDoctorsDoctorIdGetStatus409, GetDoctorDoctorsDoctorIdGetStatus422, GetDoctorDoctorsDoctorIdGetStatus500 } from '../types/GetDoctorDoctorsDoctorIdGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorDetailOut } from '../types/DoctorDetailOut'
 import { getDoctorDoctorsDoctorIdGet } from '../clients/getDoctorDoctorsDoctorIdGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type GetDoctorDoctorsDoctorIdGetOptions = {
+  body?: never | undefined;
+  path: ({
+  doctor_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const getDoctorDoctorsDoctorIdGetQueryKey = ({ path, headers }: Omit<GetDoctorDoctorsDoctorIdGetOptions, 'headers'> & { headers?: GetDoctorDoctorsDoctorIdGetOptions['headers'] }) => [{ url: '/doctors/:doctor_id', params: path }] as const
 
@@ -14,7 +26,7 @@ type GetDoctorDoctorsDoctorIdGetQueryKey = ReturnType<typeof getDoctorDoctorsDoc
 
 export function getDoctorDoctorsDoctorIdGetQueryOptions({ path, headers }: GetDoctorDoctorsDoctorIdGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getDoctorDoctorsDoctorIdGetQueryKey({ path, headers })
-  return queryOptions<GetDoctorDoctorsDoctorIdGetStatus200, ResponseErrorConfig<GetDoctorDoctorsDoctorIdGetStatus400 | GetDoctorDoctorsDoctorIdGetStatus401 | GetDoctorDoctorsDoctorIdGetStatus403 | GetDoctorDoctorsDoctorIdGetStatus404 | GetDoctorDoctorsDoctorIdGetStatus409 | GetDoctorDoctorsDoctorIdGetStatus422 | GetDoctorDoctorsDoctorIdGetStatus500>, GetDoctorDoctorsDoctorIdGetStatus200, typeof queryKey>({
+  return queryOptions<DoctorDetailOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, DoctorDetailOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return getDoctorDoctorsDoctorIdGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

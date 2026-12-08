@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { PurgeDoctorDoctorsDoctorIdPurgeDeleteOptions, PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus204, PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus400, PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus401, PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus403, PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus404, PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus409, PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus422, PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus500 } from '../types/PurgeDoctorDoctorsDoctorIdPurgeDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { purgeDoctorDoctorsDoctorIdPurgeDelete } from '../clients/purgeDoctorDoctorsDoctorIdPurgeDelete'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const purgeDoctorDoctorsDoctorIdPurgeDeleteMutationKey = () => [{ url: '/doctors/:doctor_id/purge' }] as const
 
 export function purgeDoctorDoctorsDoctorIdPurgeDeleteMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = purgeDoctorDoctorsDoctorIdPurgeDeleteMutationKey()
-  return mutationOptions<PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus204, ResponseErrorConfig<PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus400 | PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus401 | PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus403 | PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus404 | PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus409 | PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus422 | PurgeDoctorDoctorsDoctorIdPurgeDeleteStatus500>, PurgeDoctorDoctorsDoctorIdPurgeDeleteOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return purgeDoctorDoctorsDoctorIdPurgeDelete({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = purgeDoctorDoctorsDoctorIdPurgeDeleteMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    doctor_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return purgeDoctorDoctorsDoctorIdPurgeDelete({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

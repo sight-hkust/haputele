@@ -14,14 +14,12 @@ export type CapturePeekOutPurposeEnumKey = (typeof capturePeekOutPurposeEnum)[ke
  * @description Phone → server peek: just enough for the capture page to render the
  * right UI. No appointment/patient detail — the scanner is unauthenticated
  * beyond holding the token, so we leak nothing identifying.
- * @type object
  */
 export type CapturePeekOut = {
   purpose: CapturePeekOutPurposeEnumKey;
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   expiresAt: string;
 }

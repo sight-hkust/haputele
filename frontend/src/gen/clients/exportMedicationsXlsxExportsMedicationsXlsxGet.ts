@@ -4,14 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ExportMedicationsXlsxExportsMedicationsXlsxGetOptions, ExportMedicationsXlsxExportsMedicationsXlsxGetResponses } from '../types/ExportMedicationsXlsxExportsMedicationsXlsxGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ExportMedicationsXlsxExportsMedicationsXlsxGetResponses = {
+  '200': Blob;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /exports/medications.xlsx`
  * @summary Export Medications Xlsx
  */
-export function exportMedicationsXlsxExportsMedicationsXlsxGet<ThrowOnError extends boolean = true>(options: Options<ExportMedicationsXlsxExportsMedicationsXlsxGetOptions, ThrowOnError>): Unwrappable<RequestResult<ExportMedicationsXlsxExportsMedicationsXlsxGetResponses, ThrowOnError>> {
+export function exportMedicationsXlsxExportsMedicationsXlsxGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query: ({
+  from: string;
+  to: string;
+});
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<ExportMedicationsXlsxExportsMedicationsXlsxGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ExportMedicationsXlsxExportsMedicationsXlsxGetResponses, ThrowOnError>>(apiClient<ExportMedicationsXlsxExportsMedicationsXlsxGetResponses, ThrowOnError>({ method: 'GET', url: '/exports/medications.xlsx', security: [securitySchemes.SessionCookie], parseAs: 'blob', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

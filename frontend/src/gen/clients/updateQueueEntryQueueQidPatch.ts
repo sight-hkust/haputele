@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UpdateQueueEntryQueueQidPatchOptions, UpdateQueueEntryQueueQidPatchResponses } from '../types/UpdateQueueEntryQueueQidPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueEntryOut } from '../types/QueueEntryOut'
+import type { QueueEntryUpdate } from '../types/QueueEntryUpdate'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UpdateQueueEntryQueueQidPatchResponses = {
+  '200': QueueEntryOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PATCH /queue/{qid}`
  * @summary Update Queue Entry
  */
-export function updateQueueEntryQueueQidPatch<ThrowOnError extends boolean = true>(options: Options<UpdateQueueEntryQueueQidPatchOptions, ThrowOnError>): Unwrappable<RequestResult<UpdateQueueEntryQueueQidPatchResponses, ThrowOnError>> {
+export function updateQueueEntryQueueQidPatch<ThrowOnError extends boolean = true>(options: Options<({
+  body: QueueEntryUpdate;
+  path: ({
+  qid: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UpdateQueueEntryQueueQidPatchResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UpdateQueueEntryQueueQidPatchResponses, ThrowOnError>>(apiClient<UpdateQueueEntryQueueQidPatchResponses, ThrowOnError>({ method: 'PATCH', url: '/queue/{qid}', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { RevokeConsentPatientsPatientIdConsentsRevokePostOptions, RevokeConsentPatientsPatientIdConsentsRevokePostStatus200, RevokeConsentPatientsPatientIdConsentsRevokePostStatus400, RevokeConsentPatientsPatientIdConsentsRevokePostStatus401, RevokeConsentPatientsPatientIdConsentsRevokePostStatus403, RevokeConsentPatientsPatientIdConsentsRevokePostStatus404, RevokeConsentPatientsPatientIdConsentsRevokePostStatus409, RevokeConsentPatientsPatientIdConsentsRevokePostStatus422, RevokeConsentPatientsPatientIdConsentsRevokePostStatus500 } from '../types/RevokeConsentPatientsPatientIdConsentsRevokePost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { MasterConsentResponse } from '../types/MasterConsentResponse'
+import type { RevokeConsentIn } from '../types/RevokeConsentIn'
 import { revokeConsentPatientsPatientIdConsentsRevokePost } from '../clients/revokeConsentPatientsPatientIdConsentsRevokePost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const revokeConsentPatientsPatientIdConsentsRevokePostMutationKey = () => [{ url: '/patients/:patient_id/consents/revoke' }] as const
 
 export function revokeConsentPatientsPatientIdConsentsRevokePostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = revokeConsentPatientsPatientIdConsentsRevokePostMutationKey()
-  return mutationOptions<RevokeConsentPatientsPatientIdConsentsRevokePostStatus200, ResponseErrorConfig<RevokeConsentPatientsPatientIdConsentsRevokePostStatus400 | RevokeConsentPatientsPatientIdConsentsRevokePostStatus401 | RevokeConsentPatientsPatientIdConsentsRevokePostStatus403 | RevokeConsentPatientsPatientIdConsentsRevokePostStatus404 | RevokeConsentPatientsPatientIdConsentsRevokePostStatus409 | RevokeConsentPatientsPatientIdConsentsRevokePostStatus422 | RevokeConsentPatientsPatientIdConsentsRevokePostStatus500>, RevokeConsentPatientsPatientIdConsentsRevokePostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return revokeConsentPatientsPatientIdConsentsRevokePost({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = revokeConsentPatientsPatientIdConsentsRevokePostMutationKey()
+        return mutationOptions<MasterConsentResponse, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: RevokeConsentIn;
+    path: ({
+    patient_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return revokeConsentPatientsPatientIdConsentsRevokePost({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

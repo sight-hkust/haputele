@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ResendOpenInviteDoctorsInvitesInviteIdResendPostOptions, ResendOpenInviteDoctorsInvitesInviteIdResendPostResponses } from '../types/ResendOpenInviteDoctorsInvitesInviteIdResendPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorInviteOut } from '../types/DoctorInviteOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ResendOpenInviteDoctorsInvitesInviteIdResendPostResponses = {
+  '200': DoctorInviteOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /doctors/invites/{invite_id}/resend`
@@ -17,7 +29,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * load and resend, so refresh to find them in the approval queue.
  * @summary Resend Open Invite
  */
-export function resendOpenInviteDoctorsInvitesInviteIdResendPost<ThrowOnError extends boolean = true>(options: Options<ResendOpenInviteDoctorsInvitesInviteIdResendPostOptions, ThrowOnError>): Unwrappable<RequestResult<ResendOpenInviteDoctorsInvitesInviteIdResendPostResponses, ThrowOnError>> {
+export function resendOpenInviteDoctorsInvitesInviteIdResendPost<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  invite_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<ResendOpenInviteDoctorsInvitesInviteIdResendPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ResendOpenInviteDoctorsInvitesInviteIdResendPostResponses, ThrowOnError>>(apiClient<ResendOpenInviteDoctorsInvitesInviteIdResendPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/invites/{invite_id}/resend', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

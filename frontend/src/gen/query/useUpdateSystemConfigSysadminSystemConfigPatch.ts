@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UpdateSystemConfigSysadminSystemConfigPatchOptions, UpdateSystemConfigSysadminSystemConfigPatchStatus200, UpdateSystemConfigSysadminSystemConfigPatchStatus400, UpdateSystemConfigSysadminSystemConfigPatchStatus401, UpdateSystemConfigSysadminSystemConfigPatchStatus403, UpdateSystemConfigSysadminSystemConfigPatchStatus404, UpdateSystemConfigSysadminSystemConfigPatchStatus409, UpdateSystemConfigSysadminSystemConfigPatchStatus422, UpdateSystemConfigSysadminSystemConfigPatchStatus500 } from '../types/UpdateSystemConfigSysadminSystemConfigPatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { SystemConfigOut } from '../types/SystemConfigOut'
+import type { SystemConfigUpdateIn } from '../types/SystemConfigUpdateIn'
 import { updateSystemConfigSysadminSystemConfigPatch } from '../clients/updateSystemConfigSysadminSystemConfigPatch'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const updateSystemConfigSysadminSystemConfigPatchMutationKey = () => [{ url: '/sysadmin/system-config' }] as const
 
 export function updateSystemConfigSysadminSystemConfigPatchMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = updateSystemConfigSysadminSystemConfigPatchMutationKey()
-  return mutationOptions<UpdateSystemConfigSysadminSystemConfigPatchStatus200, ResponseErrorConfig<UpdateSystemConfigSysadminSystemConfigPatchStatus400 | UpdateSystemConfigSysadminSystemConfigPatchStatus401 | UpdateSystemConfigSysadminSystemConfigPatchStatus403 | UpdateSystemConfigSysadminSystemConfigPatchStatus404 | UpdateSystemConfigSysadminSystemConfigPatchStatus409 | UpdateSystemConfigSysadminSystemConfigPatchStatus422 | UpdateSystemConfigSysadminSystemConfigPatchStatus500>, UpdateSystemConfigSysadminSystemConfigPatchOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body, headers }) => {
-      return updateSystemConfigSysadminSystemConfigPatch({ ...config, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = updateSystemConfigSysadminSystemConfigPatchMutationKey()
+        return mutationOptions<SystemConfigOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: SystemConfigUpdateIn;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body, headers }) => {
+            return updateSystemConfigSysadminSystemConfigPatch({ ...config, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

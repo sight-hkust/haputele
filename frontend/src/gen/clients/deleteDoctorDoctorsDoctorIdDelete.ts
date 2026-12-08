@@ -4,14 +4,34 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { DeleteDoctorDoctorsDoctorIdDeleteOptions, DeleteDoctorDoctorsDoctorIdDeleteResponses } from '../types/DeleteDoctorDoctorsDoctorIdDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type DeleteDoctorDoctorsDoctorIdDeleteResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `DELETE /doctors/{doctor_id}`
  * @summary Delete Doctor
  */
-export function deleteDoctorDoctorsDoctorIdDelete<ThrowOnError extends boolean = true>(options: Options<DeleteDoctorDoctorsDoctorIdDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<DeleteDoctorDoctorsDoctorIdDeleteResponses, ThrowOnError>> {
+export function deleteDoctorDoctorsDoctorIdDelete<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  doctor_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<DeleteDoctorDoctorsDoctorIdDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<DeleteDoctorDoctorsDoctorIdDeleteResponses, ThrowOnError>>(apiClient<DeleteDoctorDoctorsDoctorIdDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/doctors/{doctor_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

@@ -13,7 +13,6 @@ export type HistoryConsultationItem = {
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   date: string;
   diagnoses?: DiagnosisEntry[] | undefined;

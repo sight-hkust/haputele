@@ -22,22 +22,19 @@ export type RequeueOnCancelPriorityEnumKey = (typeof requeueOnCancelPriorityEnum
  * Mirrors `QueueEntryCreate` minus `patientId` (taken from the cancelled
  * appointment) and `force` (an explicit HW action at cancel time bypasses
  * the soft duplicate check).
- * @type object
  */
 export type RequeueOnCancel = {
   /**
    * @default 'walk_in'
-   * @type string | undefined
    */
   source?: RequeueOnCancelSourceEnumKey | undefined;
   /**
    * @default 'routine'
-   * @type string | undefined
    */
   priority?: RequeueOnCancelPriorityEnumKey | undefined;
-  preferredDoctorId?: (number | (null | null)) | undefined;
-  targetDate?: (string | (null | null)) | undefined;
-  notes?: (string | (null | null)) | undefined;
+  preferredDoctorId?: (number | null) | undefined;
+  targetDate?: (string | null) | undefined;
+  notes?: (string | null) | undefined;
   sourceMeta?: {
     [key: string]: unknown;
   } | undefined;

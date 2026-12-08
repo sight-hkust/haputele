@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { GetQueueEntryQueueQidGetOptions, GetQueueEntryQueueQidGetStatus200, GetQueueEntryQueueQidGetStatus400, GetQueueEntryQueueQidGetStatus401, GetQueueEntryQueueQidGetStatus403, GetQueueEntryQueueQidGetStatus404, GetQueueEntryQueueQidGetStatus409, GetQueueEntryQueueQidGetStatus422, GetQueueEntryQueueQidGetStatus500 } from '../types/GetQueueEntryQueueQidGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueEntryOut } from '../types/QueueEntryOut'
 import { getQueueEntryQueueQidGet } from '../clients/getQueueEntryQueueQidGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type GetQueueEntryQueueQidGetOptions = {
+  body?: never | undefined;
+  path: ({
+  qid: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const getQueueEntryQueueQidGetQueryKey = ({ path, headers }: Omit<GetQueueEntryQueueQidGetOptions, 'headers'> & { headers?: GetQueueEntryQueueQidGetOptions['headers'] }) => [{ url: '/queue/:qid', params: path }] as const
 
@@ -14,7 +26,7 @@ type GetQueueEntryQueueQidGetQueryKey = ReturnType<typeof getQueueEntryQueueQidG
 
 export function getQueueEntryQueueQidGetQueryOptions({ path, headers }: GetQueueEntryQueueQidGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getQueueEntryQueueQidGetQueryKey({ path, headers })
-  return queryOptions<GetQueueEntryQueueQidGetStatus200, ResponseErrorConfig<GetQueueEntryQueueQidGetStatus400 | GetQueueEntryQueueQidGetStatus401 | GetQueueEntryQueueQidGetStatus403 | GetQueueEntryQueueQidGetStatus404 | GetQueueEntryQueueQidGetStatus409 | GetQueueEntryQueueQidGetStatus422 | GetQueueEntryQueueQidGetStatus500>, GetQueueEntryQueueQidGetStatus200, typeof queryKey>({
+  return queryOptions<QueueEntryOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, QueueEntryOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return getQueueEntryQueueQidGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

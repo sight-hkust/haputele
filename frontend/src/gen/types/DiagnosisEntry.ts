@@ -33,5 +33,5 @@ export type DiagnosisEntryCodeEnumKey = (typeof diagnosisEntryCodeEnum)[keyof ty
 
 export type DiagnosisEntry = {
   code: DiagnosisEntryCodeEnumKey;
-  text?: (string | (null | null)) | undefined;
+  text?: (string | null) | undefined;
 }

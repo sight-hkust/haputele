@@ -4,8 +4,19 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteOptions, DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteResponses } from '../types/DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `DELETE /doctors/{doctor_id}/availability`
@@ -14,7 +25,19 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * week's windows in one call (paired with the bulk-create endpoint).
  * @summary Delete Doctor Availability Range
  */
-export function deleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDelete<ThrowOnError extends boolean = true>(options: Options<DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteResponses, ThrowOnError>> {
+export function deleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDelete<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  doctor_id: number;
+});
+  query: ({
+  from: string;
+  to: string;
+});
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteResponses, ThrowOnError>>(apiClient<DeleteDoctorAvailabilityRangeDoctorsDoctorIdAvailabilityDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/doctors/{doctor_id}/availability', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

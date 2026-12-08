@@ -4,9 +4,18 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { GetMySignatureDoctorsMeSignatureGetOptions, GetMySignatureDoctorsMeSignatureGetStatus200, GetMySignatureDoctorsMeSignatureGetStatus400, GetMySignatureDoctorsMeSignatureGetStatus401, GetMySignatureDoctorsMeSignatureGetStatus403, GetMySignatureDoctorsMeSignatureGetStatus404, GetMySignatureDoctorsMeSignatureGetStatus409, GetMySignatureDoctorsMeSignatureGetStatus422, GetMySignatureDoctorsMeSignatureGetStatus500 } from '../types/GetMySignatureDoctorsMeSignatureGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { getMySignatureDoctorsMeSignatureGet } from '../clients/getMySignatureDoctorsMeSignatureGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type GetMySignatureDoctorsMeSignatureGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const getMySignatureDoctorsMeSignatureGetQueryKey = ({ headers }: Omit<GetMySignatureDoctorsMeSignatureGetOptions, 'headers'> & { headers?: GetMySignatureDoctorsMeSignatureGetOptions['headers'] } = {}) => [{ url: '/doctors/me/signature' }] as const
 
@@ -14,7 +23,7 @@ type GetMySignatureDoctorsMeSignatureGetQueryKey = ReturnType<typeof getMySignat
 
 export function getMySignatureDoctorsMeSignatureGetQueryOptions({ headers }: GetMySignatureDoctorsMeSignatureGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getMySignatureDoctorsMeSignatureGetQueryKey({ headers })
-  return queryOptions<GetMySignatureDoctorsMeSignatureGetStatus200, ResponseErrorConfig<GetMySignatureDoctorsMeSignatureGetStatus400 | GetMySignatureDoctorsMeSignatureGetStatus401 | GetMySignatureDoctorsMeSignatureGetStatus403 | GetMySignatureDoctorsMeSignatureGetStatus404 | GetMySignatureDoctorsMeSignatureGetStatus409 | GetMySignatureDoctorsMeSignatureGetStatus422 | GetMySignatureDoctorsMeSignatureGetStatus500>, GetMySignatureDoctorsMeSignatureGetStatus200, typeof queryKey>({
+  return queryOptions<Blob, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, Blob, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return getMySignatureDoctorsMeSignatureGet({ ...config, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

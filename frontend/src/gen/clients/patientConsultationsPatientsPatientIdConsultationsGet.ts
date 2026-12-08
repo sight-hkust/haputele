@@ -4,14 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { PatientConsultationsPatientsPatientIdConsultationsGetOptions, PatientConsultationsPatientsPatientIdConsultationsGetResponses } from '../types/PatientConsultationsPatientsPatientIdConsultationsGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { HistoryConsultationItem } from '../types/HistoryConsultationItem'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type PatientConsultationsPatientsPatientIdConsultationsGetResponses = {
+  '200': (HistoryConsultationItem[]);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /patients/{patient_id}/consultations`
  * @summary Patient Consultations
  */
-export function patientConsultationsPatientsPatientIdConsultationsGet<ThrowOnError extends boolean = true>(options: Options<PatientConsultationsPatientsPatientIdConsultationsGetOptions, ThrowOnError>): Unwrappable<RequestResult<PatientConsultationsPatientsPatientIdConsultationsGetResponses, ThrowOnError>> {
+export function patientConsultationsPatientsPatientIdConsultationsGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  patient_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<PatientConsultationsPatientsPatientIdConsultationsGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<PatientConsultationsPatientsPatientIdConsultationsGetResponses, ThrowOnError>>(apiClient<PatientConsultationsPatientsPatientIdConsultationsGetResponses, ThrowOnError>({ method: 'GET', url: '/patients/{patient_id}/consultations', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

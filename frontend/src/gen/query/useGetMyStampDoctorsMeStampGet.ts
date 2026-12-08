@@ -4,9 +4,18 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { GetMyStampDoctorsMeStampGetOptions, GetMyStampDoctorsMeStampGetStatus200, GetMyStampDoctorsMeStampGetStatus400, GetMyStampDoctorsMeStampGetStatus401, GetMyStampDoctorsMeStampGetStatus403, GetMyStampDoctorsMeStampGetStatus404, GetMyStampDoctorsMeStampGetStatus409, GetMyStampDoctorsMeStampGetStatus422, GetMyStampDoctorsMeStampGetStatus500 } from '../types/GetMyStampDoctorsMeStampGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { getMyStampDoctorsMeStampGet } from '../clients/getMyStampDoctorsMeStampGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type GetMyStampDoctorsMeStampGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const getMyStampDoctorsMeStampGetQueryKey = ({ headers }: Omit<GetMyStampDoctorsMeStampGetOptions, 'headers'> & { headers?: GetMyStampDoctorsMeStampGetOptions['headers'] } = {}) => [{ url: '/doctors/me/stamp' }] as const
 
@@ -14,7 +23,7 @@ type GetMyStampDoctorsMeStampGetQueryKey = ReturnType<typeof getMyStampDoctorsMe
 
 export function getMyStampDoctorsMeStampGetQueryOptions({ headers }: GetMyStampDoctorsMeStampGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getMyStampDoctorsMeStampGetQueryKey({ headers })
-  return queryOptions<GetMyStampDoctorsMeStampGetStatus200, ResponseErrorConfig<GetMyStampDoctorsMeStampGetStatus400 | GetMyStampDoctorsMeStampGetStatus401 | GetMyStampDoctorsMeStampGetStatus403 | GetMyStampDoctorsMeStampGetStatus404 | GetMyStampDoctorsMeStampGetStatus409 | GetMyStampDoctorsMeStampGetStatus422 | GetMyStampDoctorsMeStampGetStatus500>, GetMyStampDoctorsMeStampGetStatus200, typeof queryKey>({
+  return queryOptions<Blob, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, Blob, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return getMyStampDoctorsMeStampGet({ ...config, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

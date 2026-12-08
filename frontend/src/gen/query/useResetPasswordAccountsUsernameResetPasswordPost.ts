@@ -4,18 +4,28 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ResetPasswordAccountsUsernameResetPasswordPostOptions, ResetPasswordAccountsUsernameResetPasswordPostStatus204, ResetPasswordAccountsUsernameResetPasswordPostStatus400, ResetPasswordAccountsUsernameResetPasswordPostStatus401, ResetPasswordAccountsUsernameResetPasswordPostStatus403, ResetPasswordAccountsUsernameResetPasswordPostStatus404, ResetPasswordAccountsUsernameResetPasswordPostStatus409, ResetPasswordAccountsUsernameResetPasswordPostStatus422, ResetPasswordAccountsUsernameResetPasswordPostStatus500 } from '../types/ResetPasswordAccountsUsernameResetPasswordPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PasswordResetIn } from '../types/PasswordResetIn'
 import { resetPasswordAccountsUsernameResetPasswordPost } from '../clients/resetPasswordAccountsUsernameResetPasswordPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const resetPasswordAccountsUsernameResetPasswordPostMutationKey = () => [{ url: '/accounts/:username/reset-password' }] as const
 
 export function resetPasswordAccountsUsernameResetPasswordPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = resetPasswordAccountsUsernameResetPasswordPostMutationKey()
-  return mutationOptions<ResetPasswordAccountsUsernameResetPasswordPostStatus204, ResponseErrorConfig<ResetPasswordAccountsUsernameResetPasswordPostStatus400 | ResetPasswordAccountsUsernameResetPasswordPostStatus401 | ResetPasswordAccountsUsernameResetPasswordPostStatus403 | ResetPasswordAccountsUsernameResetPasswordPostStatus404 | ResetPasswordAccountsUsernameResetPasswordPostStatus409 | ResetPasswordAccountsUsernameResetPasswordPostStatus422 | ResetPasswordAccountsUsernameResetPasswordPostStatus500>, ResetPasswordAccountsUsernameResetPasswordPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return resetPasswordAccountsUsernameResetPasswordPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = resetPasswordAccountsUsernameResetPasswordPostMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: PasswordResetIn;
+    path: ({
+    username: string;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return resetPasswordAccountsUsernameResetPasswordPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

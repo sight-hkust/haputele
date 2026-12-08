@@ -4,18 +4,28 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { EnableAccountAccountsUsernameEnablePostOptions, EnableAccountAccountsUsernameEnablePostStatus200, EnableAccountAccountsUsernameEnablePostStatus400, EnableAccountAccountsUsernameEnablePostStatus401, EnableAccountAccountsUsernameEnablePostStatus403, EnableAccountAccountsUsernameEnablePostStatus404, EnableAccountAccountsUsernameEnablePostStatus409, EnableAccountAccountsUsernameEnablePostStatus422, EnableAccountAccountsUsernameEnablePostStatus500 } from '../types/EnableAccountAccountsUsernameEnablePost'
+import type { AccountRow } from '../types/AccountRow'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { enableAccountAccountsUsernameEnablePost } from '../clients/enableAccountAccountsUsernameEnablePost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const enableAccountAccountsUsernameEnablePostMutationKey = () => [{ url: '/accounts/:username/enable' }] as const
 
 export function enableAccountAccountsUsernameEnablePostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = enableAccountAccountsUsernameEnablePostMutationKey()
-  return mutationOptions<EnableAccountAccountsUsernameEnablePostStatus200, ResponseErrorConfig<EnableAccountAccountsUsernameEnablePostStatus400 | EnableAccountAccountsUsernameEnablePostStatus401 | EnableAccountAccountsUsernameEnablePostStatus403 | EnableAccountAccountsUsernameEnablePostStatus404 | EnableAccountAccountsUsernameEnablePostStatus409 | EnableAccountAccountsUsernameEnablePostStatus422 | EnableAccountAccountsUsernameEnablePostStatus500>, EnableAccountAccountsUsernameEnablePostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return enableAccountAccountsUsernameEnablePost({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = enableAccountAccountsUsernameEnablePostMutationKey()
+        return mutationOptions<AccountRow, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    username: string;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return enableAccountAccountsUsernameEnablePost({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

@@ -4,9 +4,23 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { PatientConsultationsPatientsPatientIdConsultationsGetOptions, PatientConsultationsPatientsPatientIdConsultationsGetStatus200, PatientConsultationsPatientsPatientIdConsultationsGetStatus400, PatientConsultationsPatientsPatientIdConsultationsGetStatus401, PatientConsultationsPatientsPatientIdConsultationsGetStatus403, PatientConsultationsPatientsPatientIdConsultationsGetStatus404, PatientConsultationsPatientsPatientIdConsultationsGetStatus409, PatientConsultationsPatientsPatientIdConsultationsGetStatus422, PatientConsultationsPatientsPatientIdConsultationsGetStatus500 } from '../types/PatientConsultationsPatientsPatientIdConsultationsGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { HistoryConsultationItem } from '../types/HistoryConsultationItem'
 import { patientConsultationsPatientsPatientIdConsultationsGet } from '../clients/patientConsultationsPatientsPatientIdConsultationsGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type PatientConsultationsPatientsPatientIdConsultationsGetOptions = {
+  body?: never | undefined;
+  path: ({
+  patient_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
+
+type PatientConsultationsPatientsPatientIdConsultationsGetStatus200 = HistoryConsultationItem[]
 
 export const patientConsultationsPatientsPatientIdConsultationsGetQueryKey = ({ path, headers }: Omit<PatientConsultationsPatientsPatientIdConsultationsGetOptions, 'headers'> & { headers?: PatientConsultationsPatientsPatientIdConsultationsGetOptions['headers'] }) => [{ url: '/patients/:patient_id/consultations', params: path }] as const
 
@@ -14,7 +28,7 @@ type PatientConsultationsPatientsPatientIdConsultationsGetQueryKey = ReturnType<
 
 export function patientConsultationsPatientsPatientIdConsultationsGetQueryOptions({ path, headers }: PatientConsultationsPatientsPatientIdConsultationsGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = patientConsultationsPatientsPatientIdConsultationsGetQueryKey({ path, headers })
-  return queryOptions<PatientConsultationsPatientsPatientIdConsultationsGetStatus200, ResponseErrorConfig<PatientConsultationsPatientsPatientIdConsultationsGetStatus400 | PatientConsultationsPatientsPatientIdConsultationsGetStatus401 | PatientConsultationsPatientsPatientIdConsultationsGetStatus403 | PatientConsultationsPatientsPatientIdConsultationsGetStatus404 | PatientConsultationsPatientsPatientIdConsultationsGetStatus409 | PatientConsultationsPatientsPatientIdConsultationsGetStatus422 | PatientConsultationsPatientsPatientIdConsultationsGetStatus500>, PatientConsultationsPatientsPatientIdConsultationsGetStatus200, typeof queryKey>({
+  return queryOptions<PatientConsultationsPatientsPatientIdConsultationsGetStatus200, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, PatientConsultationsPatientsPatientIdConsultationsGetStatus200, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return patientConsultationsPatientsPatientIdConsultationsGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

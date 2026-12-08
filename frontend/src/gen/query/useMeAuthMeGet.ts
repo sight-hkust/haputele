@@ -4,9 +4,19 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { MeAuthMeGetOptions, MeAuthMeGetStatus200, MeAuthMeGetStatus400, MeAuthMeGetStatus401, MeAuthMeGetStatus403, MeAuthMeGetStatus404, MeAuthMeGetStatus409, MeAuthMeGetStatus422, MeAuthMeGetStatus500 } from '../types/MeAuthMeGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { MeOut } from '../types/MeOut'
 import { meAuthMeGet } from '../clients/meAuthMeGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type MeAuthMeGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const meAuthMeGetQueryKey = ({ headers }: Omit<MeAuthMeGetOptions, 'headers'> & { headers?: MeAuthMeGetOptions['headers'] } = {}) => [{ url: '/auth/me' }] as const
 
@@ -14,7 +24,7 @@ type MeAuthMeGetQueryKey = ReturnType<typeof meAuthMeGetQueryKey>
 
 export function meAuthMeGetQueryOptions({ headers }: MeAuthMeGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = meAuthMeGetQueryKey({ headers })
-  return queryOptions<MeAuthMeGetStatus200, ResponseErrorConfig<MeAuthMeGetStatus400 | MeAuthMeGetStatus401 | MeAuthMeGetStatus403 | MeAuthMeGetStatus404 | MeAuthMeGetStatus409 | MeAuthMeGetStatus422 | MeAuthMeGetStatus500>, MeAuthMeGetStatus200, typeof queryKey>({
+  return queryOptions<MeOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, MeOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return meAuthMeGet({ ...config, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

@@ -4,8 +4,21 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CreateCaptureSessionCaptureSessionsPostOptions, CreateCaptureSessionCaptureSessionsPostResponses } from '../types/CreateCaptureSessionCaptureSessionsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { CaptureSessionCreateIn } from '../types/CaptureSessionCreateIn'
+import type { CaptureSessionOut } from '../types/CaptureSessionOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CreateCaptureSessionCaptureSessionsPostResponses = {
+  '201': CaptureSessionOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /capture/sessions`
@@ -13,7 +26,14 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * token can only ever do what the operator who minted it is allowed to do.
  * @summary Create Capture Session
  */
-export function createCaptureSessionCaptureSessionsPost<ThrowOnError extends boolean = true>(options: Options<CreateCaptureSessionCaptureSessionsPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateCaptureSessionCaptureSessionsPostResponses, ThrowOnError>> {
+export function createCaptureSessionCaptureSessionsPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: CaptureSessionCreateIn;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CreateCaptureSessionCaptureSessionsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CreateCaptureSessionCaptureSessionsPostResponses, ThrowOnError>>(apiClient<CreateCaptureSessionCaptureSessionsPostResponses, ThrowOnError>({ method: 'POST', url: '/capture/sessions', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

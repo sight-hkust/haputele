@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { BookQueueEntryQueueQidBookPostOptions, BookQueueEntryQueueQidBookPostResponses } from '../types/BookQueueEntryQueueQidBookPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueBookIn } from '../types/QueueBookIn'
+import type { QueueBookResponse } from '../types/QueueBookResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type BookQueueEntryQueueQidBookPostResponses = {
+  '200': QueueBookResponse;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /queue/{qid}/book`
  * @summary Book Queue Entry
  */
-export function bookQueueEntryQueueQidBookPost<ThrowOnError extends boolean = true>(options: Options<BookQueueEntryQueueQidBookPostOptions, ThrowOnError>): Unwrappable<RequestResult<BookQueueEntryQueueQidBookPostResponses, ThrowOnError>> {
+export function bookQueueEntryQueueQidBookPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: QueueBookIn;
+  path: ({
+  qid: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<BookQueueEntryQueueQidBookPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<BookQueueEntryQueueQidBookPostResponses, ThrowOnError>>(apiClient<BookQueueEntryQueueQidBookPostResponses, ThrowOnError>({ method: 'POST', url: '/queue/{qid}/book', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

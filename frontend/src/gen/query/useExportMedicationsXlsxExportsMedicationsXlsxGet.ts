@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ExportMedicationsXlsxExportsMedicationsXlsxGetOptions, ExportMedicationsXlsxExportsMedicationsXlsxGetStatus200, ExportMedicationsXlsxExportsMedicationsXlsxGetStatus400, ExportMedicationsXlsxExportsMedicationsXlsxGetStatus401, ExportMedicationsXlsxExportsMedicationsXlsxGetStatus403, ExportMedicationsXlsxExportsMedicationsXlsxGetStatus404, ExportMedicationsXlsxExportsMedicationsXlsxGetStatus409, ExportMedicationsXlsxExportsMedicationsXlsxGetStatus422, ExportMedicationsXlsxExportsMedicationsXlsxGetStatus500 } from '../types/ExportMedicationsXlsxExportsMedicationsXlsxGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { exportMedicationsXlsxExportsMedicationsXlsxGet } from '../clients/exportMedicationsXlsxExportsMedicationsXlsxGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type ExportMedicationsXlsxExportsMedicationsXlsxGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query: ({
+  from: string;
+  to: string;
+});
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const exportMedicationsXlsxExportsMedicationsXlsxGetQueryKey = ({ query, headers }: Omit<ExportMedicationsXlsxExportsMedicationsXlsxGetOptions, 'headers'> & { headers?: ExportMedicationsXlsxExportsMedicationsXlsxGetOptions['headers'] }) => [{ url: '/exports/medications.xlsx' }, ...(query ? [query] : [])] as const
 
@@ -14,7 +26,7 @@ type ExportMedicationsXlsxExportsMedicationsXlsxGetQueryKey = ReturnType<typeof 
 
 export function exportMedicationsXlsxExportsMedicationsXlsxGetQueryOptions({ query, headers }: ExportMedicationsXlsxExportsMedicationsXlsxGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = exportMedicationsXlsxExportsMedicationsXlsxGetQueryKey({ query, headers })
-  return queryOptions<ExportMedicationsXlsxExportsMedicationsXlsxGetStatus200, ResponseErrorConfig<ExportMedicationsXlsxExportsMedicationsXlsxGetStatus400 | ExportMedicationsXlsxExportsMedicationsXlsxGetStatus401 | ExportMedicationsXlsxExportsMedicationsXlsxGetStatus403 | ExportMedicationsXlsxExportsMedicationsXlsxGetStatus404 | ExportMedicationsXlsxExportsMedicationsXlsxGetStatus409 | ExportMedicationsXlsxExportsMedicationsXlsxGetStatus422 | ExportMedicationsXlsxExportsMedicationsXlsxGetStatus500>, ExportMedicationsXlsxExportsMedicationsXlsxGetStatus200, typeof queryKey>({
+  return queryOptions<Blob, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, Blob, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return exportMedicationsXlsxExportsMedicationsXlsxGet({ ...config, query, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

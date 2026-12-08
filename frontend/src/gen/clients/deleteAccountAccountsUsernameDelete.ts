@@ -4,8 +4,19 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { DeleteAccountAccountsUsernameDeleteOptions, DeleteAccountAccountsUsernameDeleteResponses } from '../types/DeleteAccountAccountsUsernameDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type DeleteAccountAccountsUsernameDeleteResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `DELETE /accounts/{username}`
@@ -13,7 +24,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * the account is FK-referenced by data it created — disable it instead.
  * @summary Delete Account
  */
-export function deleteAccountAccountsUsernameDelete<ThrowOnError extends boolean = true>(options: Options<DeleteAccountAccountsUsernameDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<DeleteAccountAccountsUsernameDeleteResponses, ThrowOnError>> {
+export function deleteAccountAccountsUsernameDelete<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  username: string;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<DeleteAccountAccountsUsernameDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<DeleteAccountAccountsUsernameDeleteResponses, ThrowOnError>>(apiClient<DeleteAccountAccountsUsernameDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/accounts/{username}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

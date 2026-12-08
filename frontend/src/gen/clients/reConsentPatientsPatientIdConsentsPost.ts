@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ReConsentPatientsPatientIdConsentsPostOptions, ReConsentPatientsPatientIdConsentsPostResponses } from '../types/ReConsentPatientsPatientIdConsentsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { MasterConsentResponse } from '../types/MasterConsentResponse'
+import type { ReConsentIn } from '../types/ReConsentIn'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ReConsentPatientsPatientIdConsentsPostResponses = {
+  '201': MasterConsentResponse;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /patients/{patient_id}/consents`
  * @summary Re Consent
  */
-export function reConsentPatientsPatientIdConsentsPost<ThrowOnError extends boolean = true>(options: Options<ReConsentPatientsPatientIdConsentsPostOptions, ThrowOnError>): Unwrappable<RequestResult<ReConsentPatientsPatientIdConsentsPostResponses, ThrowOnError>> {
+export function reConsentPatientsPatientIdConsentsPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: ReConsentIn;
+  path: ({
+  patient_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<ReConsentPatientsPatientIdConsentsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ReConsentPatientsPatientIdConsentsPostResponses, ThrowOnError>>(apiClient<ReConsentPatientsPatientIdConsentsPostResponses, ThrowOnError>({ method: 'POST', url: '/patients/{patient_id}/consents', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

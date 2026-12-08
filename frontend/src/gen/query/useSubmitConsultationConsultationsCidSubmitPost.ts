@@ -4,18 +4,31 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { SubmitConsultationConsultationsCidSubmitPostOptions, SubmitConsultationConsultationsCidSubmitPostStatus200, SubmitConsultationConsultationsCidSubmitPostStatus400, SubmitConsultationConsultationsCidSubmitPostStatus401, SubmitConsultationConsultationsCidSubmitPostStatus403, SubmitConsultationConsultationsCidSubmitPostStatus404, SubmitConsultationConsultationsCidSubmitPostStatus409, SubmitConsultationConsultationsCidSubmitPostStatus422, SubmitConsultationConsultationsCidSubmitPostStatus500 } from '../types/SubmitConsultationConsultationsCidSubmitPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ConsultationSubmitIn } from '../types/ConsultationSubmitIn'
+import type { SubmitConsultationResponse } from '../types/SubmitConsultationResponse'
+import type { SubmitConsultationWithAppointmentResponse } from '../types/SubmitConsultationWithAppointmentResponse'
+import type { SubmitConsultationWithQueueResponse } from '../types/SubmitConsultationWithQueueResponse'
 import { submitConsultationConsultationsCidSubmitPost } from '../clients/submitConsultationConsultationsCidSubmitPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const submitConsultationConsultationsCidSubmitPostMutationKey = () => [{ url: '/consultations/:cid/submit' }] as const
 
 export function submitConsultationConsultationsCidSubmitPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = submitConsultationConsultationsCidSubmitPostMutationKey()
-  return mutationOptions<SubmitConsultationConsultationsCidSubmitPostStatus200, ResponseErrorConfig<SubmitConsultationConsultationsCidSubmitPostStatus400 | SubmitConsultationConsultationsCidSubmitPostStatus401 | SubmitConsultationConsultationsCidSubmitPostStatus403 | SubmitConsultationConsultationsCidSubmitPostStatus404 | SubmitConsultationConsultationsCidSubmitPostStatus409 | SubmitConsultationConsultationsCidSubmitPostStatus422 | SubmitConsultationConsultationsCidSubmitPostStatus500>, SubmitConsultationConsultationsCidSubmitPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return submitConsultationConsultationsCidSubmitPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = submitConsultationConsultationsCidSubmitPostMutationKey()
+        return mutationOptions<(SubmitConsultationWithAppointmentResponse | SubmitConsultationWithQueueResponse | SubmitConsultationResponse), ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: ConsultationSubmitIn;
+    path: ({
+    cid: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return submitConsultationConsultationsCidSubmitPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

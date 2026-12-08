@@ -4,9 +4,19 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { SystemConfigSysadminSystemConfigGetOptions, SystemConfigSysadminSystemConfigGetStatus200, SystemConfigSysadminSystemConfigGetStatus400, SystemConfigSysadminSystemConfigGetStatus401, SystemConfigSysadminSystemConfigGetStatus403, SystemConfigSysadminSystemConfigGetStatus404, SystemConfigSysadminSystemConfigGetStatus409, SystemConfigSysadminSystemConfigGetStatus422, SystemConfigSysadminSystemConfigGetStatus500 } from '../types/SystemConfigSysadminSystemConfigGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { SystemConfigOut } from '../types/SystemConfigOut'
 import { systemConfigSysadminSystemConfigGet } from '../clients/systemConfigSysadminSystemConfigGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type SystemConfigSysadminSystemConfigGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const systemConfigSysadminSystemConfigGetQueryKey = ({ headers }: Omit<SystemConfigSysadminSystemConfigGetOptions, 'headers'> & { headers?: SystemConfigSysadminSystemConfigGetOptions['headers'] } = {}) => [{ url: '/sysadmin/system-config' }] as const
 
@@ -14,7 +24,7 @@ type SystemConfigSysadminSystemConfigGetQueryKey = ReturnType<typeof systemConfi
 
 export function systemConfigSysadminSystemConfigGetQueryOptions({ headers }: SystemConfigSysadminSystemConfigGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = systemConfigSysadminSystemConfigGetQueryKey({ headers })
-  return queryOptions<SystemConfigSysadminSystemConfigGetStatus200, ResponseErrorConfig<SystemConfigSysadminSystemConfigGetStatus400 | SystemConfigSysadminSystemConfigGetStatus401 | SystemConfigSysadminSystemConfigGetStatus403 | SystemConfigSysadminSystemConfigGetStatus404 | SystemConfigSysadminSystemConfigGetStatus409 | SystemConfigSysadminSystemConfigGetStatus422 | SystemConfigSysadminSystemConfigGetStatus500>, SystemConfigSysadminSystemConfigGetStatus200, typeof queryKey>({
+  return queryOptions<SystemConfigOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, SystemConfigOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return systemConfigSysadminSystemConfigGet({ ...config, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

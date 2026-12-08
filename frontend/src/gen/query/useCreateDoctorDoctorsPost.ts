@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CreateDoctorDoctorsPostOptions, CreateDoctorDoctorsPostStatus201, CreateDoctorDoctorsPostStatus400, CreateDoctorDoctorsPostStatus401, CreateDoctorDoctorsPostStatus403, CreateDoctorDoctorsPostStatus404, CreateDoctorDoctorsPostStatus409, CreateDoctorDoctorsPostStatus422, CreateDoctorDoctorsPostStatus500 } from '../types/CreateDoctorDoctorsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorCreate } from '../types/DoctorCreate'
+import type { DoctorOut } from '../types/DoctorOut'
 import { createDoctorDoctorsPost } from '../clients/createDoctorDoctorsPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const createDoctorDoctorsPostMutationKey = () => [{ url: '/doctors' }] as const
 
 export function createDoctorDoctorsPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = createDoctorDoctorsPostMutationKey()
-  return mutationOptions<CreateDoctorDoctorsPostStatus201, ResponseErrorConfig<CreateDoctorDoctorsPostStatus400 | CreateDoctorDoctorsPostStatus401 | CreateDoctorDoctorsPostStatus403 | CreateDoctorDoctorsPostStatus404 | CreateDoctorDoctorsPostStatus409 | CreateDoctorDoctorsPostStatus422 | CreateDoctorDoctorsPostStatus500>, CreateDoctorDoctorsPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body, headers }) => {
-      return createDoctorDoctorsPost({ ...config, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = createDoctorDoctorsPostMutationKey()
+        return mutationOptions<DoctorOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: DoctorCreate;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body, headers }) => {
+            return createDoctorDoctorsPost({ ...config, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

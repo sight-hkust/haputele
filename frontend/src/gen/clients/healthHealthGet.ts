@@ -4,8 +4,21 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { HealthHealthGetOptions, HealthHealthGetResponses } from '../types/HealthHealthGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { HealthOut } from '../types/HealthOut'
 import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
+
+type HealthHealthGetResponses = {
+  '200': HealthOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+  '503': HealthOut;
+}
 
 /**
  * `GET /health`
@@ -19,7 +32,14 @@ import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
  * healthcheck. See services/health_probe.py.
  * @summary Health
  */
-export function healthHealthGet<ThrowOnError extends boolean = true>(options: Options<HealthHealthGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<HealthHealthGetResponses, ThrowOnError>> {
+export function healthHealthGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: ({
+  full?: boolean | undefined;
+}) | undefined;
+  headers?: never | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<HealthHealthGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<HealthHealthGetResponses, ThrowOnError>>(apiClient<HealthHealthGetResponses, ThrowOnError>({ method: 'GET', url: '/health', ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

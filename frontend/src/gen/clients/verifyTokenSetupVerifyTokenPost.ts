@@ -4,14 +4,32 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { VerifyTokenSetupVerifyTokenPostOptions, VerifyTokenSetupVerifyTokenPostResponses } from '../types/VerifyTokenSetupVerifyTokenPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { VerifyTokenIn } from '../types/VerifyTokenIn'
+import type { VerifyTokenOut } from '../types/VerifyTokenOut'
 import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
+
+type VerifyTokenSetupVerifyTokenPostResponses = {
+  '200': VerifyTokenOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /setup/verify-token`
  * @summary Verify Token
  */
-export function verifyTokenSetupVerifyTokenPost<ThrowOnError extends boolean = true>(options: Options<VerifyTokenSetupVerifyTokenPostOptions, ThrowOnError>): Unwrappable<RequestResult<VerifyTokenSetupVerifyTokenPostResponses, ThrowOnError>> {
+export function verifyTokenSetupVerifyTokenPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: VerifyTokenIn;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: never | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<VerifyTokenSetupVerifyTokenPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<VerifyTokenSetupVerifyTokenPostResponses, ThrowOnError>>(apiClient<VerifyTokenSetupVerifyTokenPostResponses, ThrowOnError>({ method: 'POST', url: '/setup/verify-token', contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

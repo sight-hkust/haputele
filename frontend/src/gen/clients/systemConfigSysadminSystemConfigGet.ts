@@ -4,14 +4,33 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { SystemConfigSysadminSystemConfigGetOptions, SystemConfigSysadminSystemConfigGetResponses } from '../types/SystemConfigSysadminSystemConfigGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { SystemConfigOut } from '../types/SystemConfigOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type SystemConfigSysadminSystemConfigGetResponses = {
+  '200': SystemConfigOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /sysadmin/system-config`
  * @summary System Config
  */
-export function systemConfigSysadminSystemConfigGet<ThrowOnError extends boolean = true>(options: Options<SystemConfigSysadminSystemConfigGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<SystemConfigSysadminSystemConfigGetResponses, ThrowOnError>> {
+export function systemConfigSysadminSystemConfigGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<SystemConfigSysadminSystemConfigGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<SystemConfigSysadminSystemConfigGetResponses, ThrowOnError>>(apiClient<SystemConfigSysadminSystemConfigGetResponses, ThrowOnError>({ method: 'GET', url: '/sysadmin/system-config', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

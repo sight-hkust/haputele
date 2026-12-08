@@ -4,9 +4,19 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { MeSysadminMeGetOptions, MeSysadminMeGetStatus200, MeSysadminMeGetStatus400, MeSysadminMeGetStatus401, MeSysadminMeGetStatus403, MeSysadminMeGetStatus404, MeSysadminMeGetStatus409, MeSysadminMeGetStatus422, MeSysadminMeGetStatus500 } from '../types/MeSysadminMeGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { SysadminMeOut } from '../types/SysadminMeOut'
 import { meSysadminMeGet } from '../clients/meSysadminMeGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type MeSysadminMeGetOptions = {
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const meSysadminMeGetQueryKey = ({ headers }: Omit<MeSysadminMeGetOptions, 'headers'> & { headers?: MeSysadminMeGetOptions['headers'] } = {}) => [{ url: '/sysadmin/me' }] as const
 
@@ -14,7 +24,7 @@ type MeSysadminMeGetQueryKey = ReturnType<typeof meSysadminMeGetQueryKey>
 
 export function meSysadminMeGetQueryOptions({ headers }: MeSysadminMeGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = meSysadminMeGetQueryKey({ headers })
-  return queryOptions<MeSysadminMeGetStatus200, ResponseErrorConfig<MeSysadminMeGetStatus400 | MeSysadminMeGetStatus401 | MeSysadminMeGetStatus403 | MeSysadminMeGetStatus404 | MeSysadminMeGetStatus409 | MeSysadminMeGetStatus422 | MeSysadminMeGetStatus500>, MeSysadminMeGetStatus200, typeof queryKey>({
+  return queryOptions<SysadminMeOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, SysadminMeOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return meSysadminMeGet({ ...config, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

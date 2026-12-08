@@ -4,8 +4,19 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ReissueInviteDoctorsDoctorIdInvitesPostOptions, ReissueInviteDoctorsDoctorIdInvitesPostResponses } from '../types/ReissueInviteDoctorsDoctorIdInvitesPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ReissueInviteDoctorsDoctorIdInvitesPostResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /doctors/{doctor_id}/invites`
@@ -15,7 +26,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * doctor is revoked inside `invites.issue_rotation()`.
  * @summary Reissue Invite
  */
-export function reissueInviteDoctorsDoctorIdInvitesPost<ThrowOnError extends boolean = true>(options: Options<ReissueInviteDoctorsDoctorIdInvitesPostOptions, ThrowOnError>): Unwrappable<RequestResult<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>> {
+export function reissueInviteDoctorsDoctorIdInvitesPost<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  doctor_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>>(apiClient<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/invites', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

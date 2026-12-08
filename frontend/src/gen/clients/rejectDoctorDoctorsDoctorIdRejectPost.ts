@@ -4,8 +4,21 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { RejectDoctorDoctorsDoctorIdRejectPostOptions, RejectDoctorDoctorsDoctorIdRejectPostResponses } from '../types/RejectDoctorDoctorsDoctorIdRejectPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOut } from '../types/DoctorOut'
+import type { DoctorRejectIn } from '../types/DoctorRejectIn'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type RejectDoctorDoctorsDoctorIdRejectPostResponses = {
+  '200': DoctorOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /doctors/{doctor_id}/reject`
@@ -17,7 +30,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * onboarding submission was bad).
  * @summary Reject Doctor
  */
-export function rejectDoctorDoctorsDoctorIdRejectPost<ThrowOnError extends boolean = true>(options: Options<RejectDoctorDoctorsDoctorIdRejectPostOptions, ThrowOnError>): Unwrappable<RequestResult<RejectDoctorDoctorsDoctorIdRejectPostResponses, ThrowOnError>> {
+export function rejectDoctorDoctorsDoctorIdRejectPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: DoctorRejectIn;
+  path: ({
+  doctor_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<RejectDoctorDoctorsDoctorIdRejectPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<RejectDoctorDoctorsDoctorIdRejectPostResponses, ThrowOnError>>(apiClient<RejectDoctorDoctorsDoctorIdRejectPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/reject', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

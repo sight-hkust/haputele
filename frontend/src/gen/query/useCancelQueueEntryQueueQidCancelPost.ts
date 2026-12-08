@@ -4,18 +4,29 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CancelQueueEntryQueueQidCancelPostOptions, CancelQueueEntryQueueQidCancelPostStatus200, CancelQueueEntryQueueQidCancelPostStatus400, CancelQueueEntryQueueQidCancelPostStatus401, CancelQueueEntryQueueQidCancelPostStatus403, CancelQueueEntryQueueQidCancelPostStatus404, CancelQueueEntryQueueQidCancelPostStatus409, CancelQueueEntryQueueQidCancelPostStatus422, CancelQueueEntryQueueQidCancelPostStatus500 } from '../types/CancelQueueEntryQueueQidCancelPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { QueueCancelIn } from '../types/QueueCancelIn'
+import type { QueueEntryOut } from '../types/QueueEntryOut'
 import { cancelQueueEntryQueueQidCancelPost } from '../clients/cancelQueueEntryQueueQidCancelPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const cancelQueueEntryQueueQidCancelPostMutationKey = () => [{ url: '/queue/:qid/cancel' }] as const
 
 export function cancelQueueEntryQueueQidCancelPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = cancelQueueEntryQueueQidCancelPostMutationKey()
-  return mutationOptions<CancelQueueEntryQueueQidCancelPostStatus200, ResponseErrorConfig<CancelQueueEntryQueueQidCancelPostStatus400 | CancelQueueEntryQueueQidCancelPostStatus401 | CancelQueueEntryQueueQidCancelPostStatus403 | CancelQueueEntryQueueQidCancelPostStatus404 | CancelQueueEntryQueueQidCancelPostStatus409 | CancelQueueEntryQueueQidCancelPostStatus422 | CancelQueueEntryQueueQidCancelPostStatus500>, CancelQueueEntryQueueQidCancelPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, body, headers }) => {
-      return cancelQueueEntryQueueQidCancelPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = cancelQueueEntryQueueQidCancelPostMutationKey()
+        return mutationOptions<QueueEntryOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: QueueCancelIn;
+    path: ({
+    qid: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, body, headers }) => {
+            return cancelQueueEntryQueueQidCancelPost({ ...config, path, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

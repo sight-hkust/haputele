@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { GetConsultationConsultationsCidGetOptions, GetConsultationConsultationsCidGetStatus200, GetConsultationConsultationsCidGetStatus400, GetConsultationConsultationsCidGetStatus401, GetConsultationConsultationsCidGetStatus403, GetConsultationConsultationsCidGetStatus404, GetConsultationConsultationsCidGetStatus409, GetConsultationConsultationsCidGetStatus422, GetConsultationConsultationsCidGetStatus500 } from '../types/GetConsultationConsultationsCidGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ConsultationOut } from '../types/ConsultationOut'
 import { getConsultationConsultationsCidGet } from '../clients/getConsultationConsultationsCidGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type GetConsultationConsultationsCidGetOptions = {
+  body?: never | undefined;
+  path: ({
+  cid: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const getConsultationConsultationsCidGetQueryKey = ({ path, headers }: Omit<GetConsultationConsultationsCidGetOptions, 'headers'> & { headers?: GetConsultationConsultationsCidGetOptions['headers'] }) => [{ url: '/consultations/:cid', params: path }] as const
 
@@ -14,7 +26,7 @@ type GetConsultationConsultationsCidGetQueryKey = ReturnType<typeof getConsultat
 
 export function getConsultationConsultationsCidGetQueryOptions({ path, headers }: GetConsultationConsultationsCidGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getConsultationConsultationsCidGetQueryKey({ path, headers })
-  return queryOptions<GetConsultationConsultationsCidGetStatus200, ResponseErrorConfig<GetConsultationConsultationsCidGetStatus400 | GetConsultationConsultationsCidGetStatus401 | GetConsultationConsultationsCidGetStatus403 | GetConsultationConsultationsCidGetStatus404 | GetConsultationConsultationsCidGetStatus409 | GetConsultationConsultationsCidGetStatus422 | GetConsultationConsultationsCidGetStatus500>, GetConsultationConsultationsCidGetStatus200, typeof queryKey>({
+  return queryOptions<ConsultationOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ConsultationOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return getConsultationConsultationsCidGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

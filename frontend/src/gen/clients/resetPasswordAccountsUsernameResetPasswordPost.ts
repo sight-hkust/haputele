@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ResetPasswordAccountsUsernameResetPasswordPostOptions, ResetPasswordAccountsUsernameResetPasswordPostResponses } from '../types/ResetPasswordAccountsUsernameResetPasswordPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PasswordResetIn } from '../types/PasswordResetIn'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ResetPasswordAccountsUsernameResetPasswordPostResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /accounts/{username}/reset-password`
@@ -17,7 +29,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * session, so only the others are signed out.
  * @summary Reset Password
  */
-export function resetPasswordAccountsUsernameResetPasswordPost<ThrowOnError extends boolean = true>(options: Options<ResetPasswordAccountsUsernameResetPasswordPostOptions, ThrowOnError>): Unwrappable<RequestResult<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>> {
+export function resetPasswordAccountsUsernameResetPasswordPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: PasswordResetIn;
+  path: ({
+  username: string;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>>(apiClient<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>({ method: 'POST', url: '/accounts/{username}/reset-password', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

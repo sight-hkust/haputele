@@ -4,14 +4,39 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { ListAppointmentsAppointmentsGetOptions, ListAppointmentsAppointmentsGetResponses } from '../types/ListAppointmentsAppointmentsGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { CalendarAppointmentOut } from '../types/CalendarAppointmentOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type ListAppointmentsAppointmentsGetResponses = {
+  '200': (CalendarAppointmentOut[]);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /appointments`
  * @summary List Appointments
  */
-export function listAppointmentsAppointmentsGet<ThrowOnError extends boolean = true>(options: Options<ListAppointmentsAppointmentsGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<ListAppointmentsAppointmentsGetResponses, ThrowOnError>> {
+export function listAppointmentsAppointmentsGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: ({
+  from?: (string | null) | undefined;
+  to?: (string | null) | undefined;
+  status?: (string | null) | undefined;
+  patientId?: (number | null) | undefined;
+  doctorId?: (number | null) | undefined;
+}) | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<ListAppointmentsAppointmentsGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<ListAppointmentsAppointmentsGetResponses, ThrowOnError>>(apiClient<ListAppointmentsAppointmentsGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

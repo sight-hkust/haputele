@@ -4,18 +4,28 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostOptions, ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus201, ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus400, ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus401, ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus403, ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus404, ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus409, ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus422, ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus500 } from '../types/ReinviteReapplyDoctorsDoctorIdReinviteReapplyPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorInviteCreateOut } from '../types/DoctorInviteCreateOut'
 import { reinviteReapplyDoctorsDoctorIdReinviteReapplyPost } from '../clients/reinviteReapplyDoctorsDoctorIdReinviteReapplyPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const reinviteReapplyDoctorsDoctorIdReinviteReapplyPostMutationKey = () => [{ url: '/doctors/:doctor_id/reinvite-reapply' }] as const
 
 export function reinviteReapplyDoctorsDoctorIdReinviteReapplyPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = reinviteReapplyDoctorsDoctorIdReinviteReapplyPostMutationKey()
-  return mutationOptions<ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus201, ResponseErrorConfig<ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus400 | ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus401 | ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus403 | ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus404 | ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus409 | ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus422 | ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostStatus500>, ReinviteReapplyDoctorsDoctorIdReinviteReapplyPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return reinviteReapplyDoctorsDoctorIdReinviteReapplyPost({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = reinviteReapplyDoctorsDoctorIdReinviteReapplyPostMutationKey()
+        return mutationOptions<DoctorInviteCreateOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    doctor_id: number;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return reinviteReapplyDoctorsDoctorIdReinviteReapplyPost({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

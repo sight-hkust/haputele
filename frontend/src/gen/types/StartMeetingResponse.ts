@@ -8,7 +8,6 @@ import type { AppointmentOut } from './AppointmentOut'
 /**
  * @description POST /appointments/{id}/start-meeting — token payload plus the
  * appointment flipped to in_progress.
- * @type object
  */
 export type StartMeetingResponse = {
   room: string;

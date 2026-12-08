@@ -21,5 +21,5 @@ export type HealthOut = {
   commit: string;
   dependencies?: ({
     [key: string]: HealthDependencyOut;
-  } | (null | null)) | undefined;
+  } | null) | undefined;
 }

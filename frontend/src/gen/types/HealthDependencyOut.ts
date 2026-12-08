@@ -13,6 +13,6 @@ export type HealthDependencyOutStatusEnumKey = (typeof healthDependencyOutStatus
 
 export type HealthDependencyOut = {
   status: HealthDependencyOutStatusEnumKey;
-  error?: (string | (null | null)) | undefined;
-  latency_ms?: (number | (null | null)) | undefined;
+  error?: (string | null) | undefined;
+  latency_ms?: (number | null) | undefined;
 }

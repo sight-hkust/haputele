@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { MeSysadminMeGetOptions, MeSysadminMeGetResponses } from '../types/MeSysadminMeGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { SysadminMeOut } from '../types/SysadminMeOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type MeSysadminMeGetResponses = {
+  '200': SysadminMeOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /sysadmin/me`
@@ -14,7 +26,14 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * from the /accounts roster), so this carries full_name/contact.
  * @summary Me
  */
-export function meSysadminMeGet<ThrowOnError extends boolean = true>(options: Options<MeSysadminMeGetOptions, ThrowOnError> = {}): Unwrappable<RequestResult<MeSysadminMeGetResponses, ThrowOnError>> {
+export function meSysadminMeGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError> = {}): Unwrappable<RequestResult<MeSysadminMeGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<MeSysadminMeGetResponses, ThrowOnError>>(apiClient<MeSysadminMeGetResponses, ThrowOnError>({ method: 'GET', url: '/sysadmin/me', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

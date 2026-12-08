@@ -17,27 +17,23 @@ export type DoctorInviteOutStatusEnumKey = (typeof doctorInviteOutStatusEnum)[ke
  * `status` is computed in the router from expiry, not stored:
  *   "invited"        → live, the onboarding link still works.
  *   "invite_expired" → unconsumed but past expires_at; resend to refresh.
- * @type object
  */
 export type DoctorInviteOut = {
   inviteId: number;
   email: string;
-  familyName?: (string | (null | null)) | undefined;
+  familyName?: (string | null) | undefined;
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   createdAt: string;
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   expiresAt: string;
   /**
    * @default 'invited'
-   * @type string | undefined
    */
   status?: DoctorInviteOutStatusEnumKey | undefined;
 }

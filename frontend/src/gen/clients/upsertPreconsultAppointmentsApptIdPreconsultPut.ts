@@ -4,14 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { UpsertPreconsultAppointmentsApptIdPreconsultPutOptions, UpsertPreconsultAppointmentsApptIdPreconsultPutResponses } from '../types/UpsertPreconsultAppointmentsApptIdPreconsultPut'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PreconsultIn } from '../types/PreconsultIn'
+import type { PreconsultUpsertResponse } from '../types/PreconsultUpsertResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type UpsertPreconsultAppointmentsApptIdPreconsultPutResponses = {
+  '200': PreconsultUpsertResponse;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `PUT /appointments/{appt_id}/preconsult`
  * @summary Upsert Preconsult
  */
-export function upsertPreconsultAppointmentsApptIdPreconsultPut<ThrowOnError extends boolean = true>(options: Options<UpsertPreconsultAppointmentsApptIdPreconsultPutOptions, ThrowOnError>): Unwrappable<RequestResult<UpsertPreconsultAppointmentsApptIdPreconsultPutResponses, ThrowOnError>> {
+export function upsertPreconsultAppointmentsApptIdPreconsultPut<ThrowOnError extends boolean = true>(options: Options<({
+  body: PreconsultIn;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<UpsertPreconsultAppointmentsApptIdPreconsultPutResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<UpsertPreconsultAppointmentsApptIdPreconsultPutResponses, ThrowOnError>>(apiClient<UpsertPreconsultAppointmentsApptIdPreconsultPutResponses, ThrowOnError>({ method: 'PUT', url: '/appointments/{appt_id}/preconsult', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

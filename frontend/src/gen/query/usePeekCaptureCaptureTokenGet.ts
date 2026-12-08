@@ -4,9 +4,19 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { PeekCaptureCaptureTokenGetOptions, PeekCaptureCaptureTokenGetStatus200, PeekCaptureCaptureTokenGetStatus400, PeekCaptureCaptureTokenGetStatus401, PeekCaptureCaptureTokenGetStatus403, PeekCaptureCaptureTokenGetStatus404, PeekCaptureCaptureTokenGetStatus409, PeekCaptureCaptureTokenGetStatus422, PeekCaptureCaptureTokenGetStatus500 } from '../types/PeekCaptureCaptureTokenGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { CapturePeekOut } from '../types/CapturePeekOut'
 import { peekCaptureCaptureTokenGet } from '../clients/peekCaptureCaptureTokenGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type PeekCaptureCaptureTokenGetOptions = {
+  body?: never | undefined;
+  path: ({
+  token: string;
+});
+  query?: never | undefined;
+  headers?: never | undefined;
+}
 
 export const peekCaptureCaptureTokenGetQueryKey = ({ path }: Omit<PeekCaptureCaptureTokenGetOptions, 'headers'>) => [{ url: '/capture/:token', params: path }] as const
 
@@ -14,7 +24,7 @@ type PeekCaptureCaptureTokenGetQueryKey = ReturnType<typeof peekCaptureCaptureTo
 
 export function peekCaptureCaptureTokenGetQueryOptions({ path }: PeekCaptureCaptureTokenGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = peekCaptureCaptureTokenGetQueryKey({ path })
-  return queryOptions<PeekCaptureCaptureTokenGetStatus200, ResponseErrorConfig<PeekCaptureCaptureTokenGetStatus400 | PeekCaptureCaptureTokenGetStatus401 | PeekCaptureCaptureTokenGetStatus403 | PeekCaptureCaptureTokenGetStatus404 | PeekCaptureCaptureTokenGetStatus409 | PeekCaptureCaptureTokenGetStatus422 | PeekCaptureCaptureTokenGetStatus500>, PeekCaptureCaptureTokenGetStatus200, typeof queryKey>({
+  return queryOptions<CapturePeekOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, CapturePeekOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return peekCaptureCaptureTokenGet({ ...config, path, signal: config.signal ?? signal, throwOnError: true }).unwrap()

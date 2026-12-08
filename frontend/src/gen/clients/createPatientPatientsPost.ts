@@ -4,14 +4,34 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CreatePatientPatientsPostOptions, CreatePatientPatientsPostResponses } from '../types/CreatePatientPatientsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PatientCreate } from '../types/PatientCreate'
+import type { PatientCreateResponse } from '../types/PatientCreateResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CreatePatientPatientsPostResponses = {
+  '201': PatientCreateResponse;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /patients`
  * @summary Create Patient
  */
-export function createPatientPatientsPost<ThrowOnError extends boolean = true>(options: Options<CreatePatientPatientsPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreatePatientPatientsPostResponses, ThrowOnError>> {
+export function createPatientPatientsPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: PatientCreate;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CreatePatientPatientsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CreatePatientPatientsPostResponses, ThrowOnError>>(apiClient<CreatePatientPatientsPostResponses, ThrowOnError>({ method: 'POST', url: '/patients', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

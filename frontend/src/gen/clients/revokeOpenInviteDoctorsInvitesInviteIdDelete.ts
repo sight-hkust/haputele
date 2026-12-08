@@ -4,8 +4,19 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { RevokeOpenInviteDoctorsInvitesInviteIdDeleteOptions, RevokeOpenInviteDoctorsInvitesInviteIdDeleteResponses } from '../types/RevokeOpenInviteDoctorsInvitesInviteIdDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type RevokeOpenInviteDoctorsInvitesInviteIdDeleteResponses = {
+  '204': unknown;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `DELETE /doctors/invites/{invite_id}`
@@ -13,7 +24,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * queue. 404 `invite_not_found` if it isn't an open invite.
  * @summary Revoke Open Invite
  */
-export function revokeOpenInviteDoctorsInvitesInviteIdDelete<ThrowOnError extends boolean = true>(options: Options<RevokeOpenInviteDoctorsInvitesInviteIdDeleteOptions, ThrowOnError>): Unwrappable<RequestResult<RevokeOpenInviteDoctorsInvitesInviteIdDeleteResponses, ThrowOnError>> {
+export function revokeOpenInviteDoctorsInvitesInviteIdDelete<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  invite_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<RevokeOpenInviteDoctorsInvitesInviteIdDeleteResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<RevokeOpenInviteDoctorsInvitesInviteIdDeleteResponses, ThrowOnError>>(apiClient<RevokeOpenInviteDoctorsInvitesInviteIdDeleteResponses, ThrowOnError>({ method: 'DELETE', url: '/doctors/invites/{invite_id}', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

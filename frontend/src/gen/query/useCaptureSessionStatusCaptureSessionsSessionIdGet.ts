@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CaptureSessionStatusCaptureSessionsSessionIdGetOptions, CaptureSessionStatusCaptureSessionsSessionIdGetStatus200, CaptureSessionStatusCaptureSessionsSessionIdGetStatus400, CaptureSessionStatusCaptureSessionsSessionIdGetStatus401, CaptureSessionStatusCaptureSessionsSessionIdGetStatus403, CaptureSessionStatusCaptureSessionsSessionIdGetStatus404, CaptureSessionStatusCaptureSessionsSessionIdGetStatus409, CaptureSessionStatusCaptureSessionsSessionIdGetStatus422, CaptureSessionStatusCaptureSessionsSessionIdGetStatus500 } from '../types/CaptureSessionStatusCaptureSessionsSessionIdGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { CaptureSessionStatusOut } from '../types/CaptureSessionStatusOut'
 import { captureSessionStatusCaptureSessionsSessionIdGet } from '../clients/captureSessionStatusCaptureSessionsSessionIdGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type CaptureSessionStatusCaptureSessionsSessionIdGetOptions = {
+  body?: never | undefined;
+  path: ({
+  session_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const captureSessionStatusCaptureSessionsSessionIdGetQueryKey = ({ path, headers }: Omit<CaptureSessionStatusCaptureSessionsSessionIdGetOptions, 'headers'> & { headers?: CaptureSessionStatusCaptureSessionsSessionIdGetOptions['headers'] }) => [{ url: '/capture/sessions/:session_id', params: path }] as const
 
@@ -14,7 +26,7 @@ type CaptureSessionStatusCaptureSessionsSessionIdGetQueryKey = ReturnType<typeof
 
 export function captureSessionStatusCaptureSessionsSessionIdGetQueryOptions({ path, headers }: CaptureSessionStatusCaptureSessionsSessionIdGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = captureSessionStatusCaptureSessionsSessionIdGetQueryKey({ path, headers })
-  return queryOptions<CaptureSessionStatusCaptureSessionsSessionIdGetStatus200, ResponseErrorConfig<CaptureSessionStatusCaptureSessionsSessionIdGetStatus400 | CaptureSessionStatusCaptureSessionsSessionIdGetStatus401 | CaptureSessionStatusCaptureSessionsSessionIdGetStatus403 | CaptureSessionStatusCaptureSessionsSessionIdGetStatus404 | CaptureSessionStatusCaptureSessionsSessionIdGetStatus409 | CaptureSessionStatusCaptureSessionsSessionIdGetStatus422 | CaptureSessionStatusCaptureSessionsSessionIdGetStatus500>, CaptureSessionStatusCaptureSessionsSessionIdGetStatus200, typeof queryKey>({
+  return queryOptions<CaptureSessionStatusOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, CaptureSessionStatusOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return captureSessionStatusCaptureSessionsSessionIdGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

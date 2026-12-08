@@ -4,14 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { StartMeetingAppointmentsApptIdStartMeetingPostOptions, StartMeetingAppointmentsApptIdStartMeetingPostResponses } from '../types/StartMeetingAppointmentsApptIdStartMeetingPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { StartMeetingResponse } from '../types/StartMeetingResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type StartMeetingAppointmentsApptIdStartMeetingPostResponses = {
+  '200': StartMeetingResponse;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /appointments/{appt_id}/start-meeting`
  * @summary Start Meeting
  */
-export function startMeetingAppointmentsApptIdStartMeetingPost<ThrowOnError extends boolean = true>(options: Options<StartMeetingAppointmentsApptIdStartMeetingPostOptions, ThrowOnError>): Unwrappable<RequestResult<StartMeetingAppointmentsApptIdStartMeetingPostResponses, ThrowOnError>> {
+export function startMeetingAppointmentsApptIdStartMeetingPost<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<StartMeetingAppointmentsApptIdStartMeetingPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<StartMeetingAppointmentsApptIdStartMeetingPostResponses, ThrowOnError>>(apiClient<StartMeetingAppointmentsApptIdStartMeetingPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/start-meeting', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

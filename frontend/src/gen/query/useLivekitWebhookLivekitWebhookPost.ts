@@ -4,18 +4,25 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { LivekitWebhookLivekitWebhookPostOptions, LivekitWebhookLivekitWebhookPostStatus204, LivekitWebhookLivekitWebhookPostStatus400, LivekitWebhookLivekitWebhookPostStatus401, LivekitWebhookLivekitWebhookPostStatus403, LivekitWebhookLivekitWebhookPostStatus404, LivekitWebhookLivekitWebhookPostStatus409, LivekitWebhookLivekitWebhookPostStatus422, LivekitWebhookLivekitWebhookPostStatus500 } from '../types/LivekitWebhookLivekitWebhookPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { livekitWebhookLivekitWebhookPost } from '../clients/livekitWebhookLivekitWebhookPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const livekitWebhookLivekitWebhookPostMutationKey = () => [{ url: '/livekit/webhook' }] as const
 
 export function livekitWebhookLivekitWebhookPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = livekitWebhookLivekitWebhookPostMutationKey()
-  return mutationOptions<LivekitWebhookLivekitWebhookPostStatus204, ResponseErrorConfig<LivekitWebhookLivekitWebhookPostStatus400 | LivekitWebhookLivekitWebhookPostStatus401 | LivekitWebhookLivekitWebhookPostStatus403 | LivekitWebhookLivekitWebhookPostStatus404 | LivekitWebhookLivekitWebhookPostStatus409 | LivekitWebhookLivekitWebhookPostStatus422 | LivekitWebhookLivekitWebhookPostStatus500>, LivekitWebhookLivekitWebhookPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ headers }) => {
-      return livekitWebhookLivekitWebhookPost({ ...config, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = livekitWebhookLivekitWebhookPostMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    authorization?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ headers }) => {
+            return livekitWebhookLivekitWebhookPost({ ...config, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

@@ -4,8 +4,20 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { DisableAccountAccountsUsernameDisablePostOptions, DisableAccountAccountsUsernameDisablePostResponses } from '../types/DisableAccountAccountsUsernameDisablePost'
+import type { AccountRow } from '../types/AccountRow'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type DisableAccountAccountsUsernameDisablePostResponses = {
+  '200': AccountRow;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /accounts/{username}/disable`
@@ -14,7 +26,16 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * disabled account leaves the original stamp untouched.
  * @summary Disable Account
  */
-export function disableAccountAccountsUsernameDisablePost<ThrowOnError extends boolean = true>(options: Options<DisableAccountAccountsUsernameDisablePostOptions, ThrowOnError>): Unwrappable<RequestResult<DisableAccountAccountsUsernameDisablePostResponses, ThrowOnError>> {
+export function disableAccountAccountsUsernameDisablePost<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  username: string;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<DisableAccountAccountsUsernameDisablePostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<DisableAccountAccountsUsernameDisablePostResponses, ThrowOnError>>(apiClient<DisableAccountAccountsUsernameDisablePostResponses, ThrowOnError>({ method: 'POST', url: '/accounts/{username}/disable', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

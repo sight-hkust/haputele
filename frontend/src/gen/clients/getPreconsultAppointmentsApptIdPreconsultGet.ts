@@ -4,14 +4,35 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { GetPreconsultAppointmentsApptIdPreconsultGetOptions, GetPreconsultAppointmentsApptIdPreconsultGetResponses } from '../types/GetPreconsultAppointmentsApptIdPreconsultGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { PreconsultGetResponse } from '../types/PreconsultGetResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type GetPreconsultAppointmentsApptIdPreconsultGetResponses = {
+  '200': PreconsultGetResponse;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `GET /appointments/{appt_id}/preconsult`
  * @summary Get Preconsult
  */
-export function getPreconsultAppointmentsApptIdPreconsultGet<ThrowOnError extends boolean = true>(options: Options<GetPreconsultAppointmentsApptIdPreconsultGetOptions, ThrowOnError>): Unwrappable<RequestResult<GetPreconsultAppointmentsApptIdPreconsultGetResponses, ThrowOnError>> {
+export function getPreconsultAppointmentsApptIdPreconsultGet<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<GetPreconsultAppointmentsApptIdPreconsultGetResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<GetPreconsultAppointmentsApptIdPreconsultGetResponses, ThrowOnError>>(apiClient<GetPreconsultAppointmentsApptIdPreconsultGetResponses, ThrowOnError>({ method: 'GET', url: '/appointments/{appt_id}/preconsult', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

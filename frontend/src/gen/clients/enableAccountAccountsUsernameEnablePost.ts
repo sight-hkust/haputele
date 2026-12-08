@@ -4,15 +4,36 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { EnableAccountAccountsUsernameEnablePostOptions, EnableAccountAccountsUsernameEnablePostResponses } from '../types/EnableAccountAccountsUsernameEnablePost'
+import type { AccountRow } from '../types/AccountRow'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type EnableAccountAccountsUsernameEnablePostResponses = {
+  '200': AccountRow;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /accounts/{username}/enable`
  * @description Re-enable a disabled operating account. Idempotent.
  * @summary Enable Account
  */
-export function enableAccountAccountsUsernameEnablePost<ThrowOnError extends boolean = true>(options: Options<EnableAccountAccountsUsernameEnablePostOptions, ThrowOnError>): Unwrappable<RequestResult<EnableAccountAccountsUsernameEnablePostResponses, ThrowOnError>> {
+export function enableAccountAccountsUsernameEnablePost<ThrowOnError extends boolean = true>(options: Options<({
+  body?: never | undefined;
+  path: ({
+  username: string;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<EnableAccountAccountsUsernameEnablePostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<EnableAccountAccountsUsernameEnablePostResponses, ThrowOnError>>(apiClient<EnableAccountAccountsUsernameEnablePostResponses, ThrowOnError>({ method: 'POST', url: '/accounts/{username}/enable', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

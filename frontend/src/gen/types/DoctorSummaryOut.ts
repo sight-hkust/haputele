@@ -9,37 +9,30 @@
  * and are blocked on the admin. Computed in one pass over the doctor
  * table plus the batched live-invite lookup the list endpoint already
  * uses.
- * @type object
  */
 export type DoctorSummaryOut = {
   /**
    * @default 0
-   * @type integer | undefined
    */
   awaitingApproval?: number | undefined;
   /**
    * @default 0
-   * @type integer | undefined
    */
   awaitingSetup?: number | undefined;
   /**
    * @default 0
-   * @type integer | undefined
    */
   invited?: number | undefined;
   /**
    * @default 0
-   * @type integer | undefined
    */
   active?: number | undefined;
   /**
    * @default 0
-   * @type integer | undefined
    */
   rejected?: number | undefined;
   /**
    * @default 0
-   * @type integer | undefined
    */
   total?: number | undefined;
 }

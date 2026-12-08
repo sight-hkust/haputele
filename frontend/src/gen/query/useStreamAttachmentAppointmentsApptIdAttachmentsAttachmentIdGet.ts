@@ -4,9 +4,21 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions, StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus200, StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus400, StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus401, StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus403, StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus404, StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus409, StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus422, StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus500 } from '../types/StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGet } from '../clients/streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions = {
+  body?: never | undefined;
+  path: ({
+  appt_id: number;
+  attachment_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetQueryKey = ({ path, headers }: Omit<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions, 'headers'> & { headers?: StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions['headers'] }) => [{ url: '/appointments/:appt_id/attachments/:attachment_id', params: path }] as const
 
@@ -14,7 +26,7 @@ type StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetQueryKey = Retu
 
 export function streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetQueryOptions({ path, headers }: StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetQueryKey({ path, headers })
-  return queryOptions<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus200, ResponseErrorConfig<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus400 | StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus401 | StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus403 | StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus404 | StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus409 | StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus422 | StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus500>, StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetStatus200, typeof queryKey>({
+  return queryOptions<Blob, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, Blob, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

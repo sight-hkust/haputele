@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { UpdateMeDoctorsMePatchOptions, UpdateMeDoctorsMePatchStatus200, UpdateMeDoctorsMePatchStatus400, UpdateMeDoctorsMePatchStatus401, UpdateMeDoctorsMePatchStatus403, UpdateMeDoctorsMePatchStatus404, UpdateMeDoctorsMePatchStatus409, UpdateMeDoctorsMePatchStatus422, UpdateMeDoctorsMePatchStatus500 } from '../types/UpdateMeDoctorsMePatch'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOut } from '../types/DoctorOut'
+import type { DoctorSelfUpdate } from '../types/DoctorSelfUpdate'
 import { updateMeDoctorsMePatch } from '../clients/updateMeDoctorsMePatch'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const updateMeDoctorsMePatchMutationKey = () => [{ url: '/doctors/me' }] as const
 
 export function updateMeDoctorsMePatchMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = updateMeDoctorsMePatchMutationKey()
-  return mutationOptions<UpdateMeDoctorsMePatchStatus200, ResponseErrorConfig<UpdateMeDoctorsMePatchStatus400 | UpdateMeDoctorsMePatchStatus401 | UpdateMeDoctorsMePatchStatus403 | UpdateMeDoctorsMePatchStatus404 | UpdateMeDoctorsMePatchStatus409 | UpdateMeDoctorsMePatchStatus422 | UpdateMeDoctorsMePatchStatus500>, UpdateMeDoctorsMePatchOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body, headers }) => {
-      return updateMeDoctorsMePatch({ ...config, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = updateMeDoctorsMePatchMutationKey()
+        return mutationOptions<DoctorOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: DoctorSelfUpdate;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body, headers }) => {
+            return updateMeDoctorsMePatch({ ...config, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

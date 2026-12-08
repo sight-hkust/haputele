@@ -4,14 +4,37 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CancelAppointmentAppointmentsApptIdCancelPostOptions, CancelAppointmentAppointmentsApptIdCancelPostResponses } from '../types/CancelAppointmentAppointmentsApptIdCancelPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { AppointmentCancelIn } from '../types/AppointmentCancelIn'
+import type { AppointmentCancelRequeueResponse } from '../types/AppointmentCancelRequeueResponse'
+import type { AppointmentCancelResponse } from '../types/AppointmentCancelResponse'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CancelAppointmentAppointmentsApptIdCancelPostResponses = {
+  '200': (AppointmentCancelRequeueResponse | AppointmentCancelResponse);
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /appointments/{appt_id}/cancel`
  * @summary Cancel Appointment
  */
-export function cancelAppointmentAppointmentsApptIdCancelPost<ThrowOnError extends boolean = true>(options: Options<CancelAppointmentAppointmentsApptIdCancelPostOptions, ThrowOnError>): Unwrappable<RequestResult<CancelAppointmentAppointmentsApptIdCancelPostResponses, ThrowOnError>> {
+export function cancelAppointmentAppointmentsApptIdCancelPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: AppointmentCancelIn;
+  path: ({
+  appt_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CancelAppointmentAppointmentsApptIdCancelPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CancelAppointmentAppointmentsApptIdCancelPostResponses, ThrowOnError>>(apiClient<CancelAppointmentAppointmentsApptIdCancelPostResponses, ThrowOnError>({ method: 'POST', url: '/appointments/{appt_id}/cancel', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

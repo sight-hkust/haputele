@@ -9,10 +9,9 @@ import type { PreconsultOut } from './PreconsultOut'
 /**
  * @description GET /appointments/{id}/preconsult — `editable` mirrors the backend
  * state gate (consent_pending / data_collection).
- * @type object
  */
 export type PreconsultGetResponse = {
-  preconsult: PreconsultOut | (null | null);
+  preconsult: PreconsultOut | null;
   appointment: AppointmentOut;
   editable: boolean;
 }

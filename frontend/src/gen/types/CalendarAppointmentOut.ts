@@ -17,7 +17,6 @@ export type CalendarAppointmentOutStatusEnumKey = (typeof calendarAppointmentOut
 
 /**
  * @description Calendar list item — adds denormalised display fields per §6.
- * @type object
  */
 export type CalendarAppointmentOut = {
   id: number;
@@ -26,15 +25,13 @@ export type CalendarAppointmentOut = {
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   scheduledAt: string;
   status: CalendarAppointmentOutStatusEnumKey;
-  cancellationReason?: (string | (null | null)) | undefined;
+  cancellationReason?: (string | null) | undefined;
   /**
    * @description
    * Format: `date-time`
-   * @type string
    */
   createdAt: string;
   patientName: string;

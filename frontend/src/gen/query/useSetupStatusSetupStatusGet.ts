@@ -4,7 +4,8 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { SetupStatusSetupStatusGetStatus200, SetupStatusSetupStatusGetStatus400, SetupStatusSetupStatusGetStatus401, SetupStatusSetupStatusGetStatus403, SetupStatusSetupStatusGetStatus404, SetupStatusSetupStatusGetStatus409, SetupStatusSetupStatusGetStatus422, SetupStatusSetupStatusGetStatus500 } from '../types/SetupStatusSetupStatusGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { SetupStatusOut } from '../types/SetupStatusOut'
 import { setupStatusSetupStatusGet } from '../clients/setupStatusSetupStatusGet'
 import { queryOptions } from '@tanstack/react-query'
 
@@ -14,7 +15,7 @@ type SetupStatusSetupStatusGetQueryKey = ReturnType<typeof setupStatusSetupStatu
 
 export function setupStatusSetupStatusGetQueryOptions(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = setupStatusSetupStatusGetQueryKey()
-  return queryOptions<SetupStatusSetupStatusGetStatus200, ResponseErrorConfig<SetupStatusSetupStatusGetStatus400 | SetupStatusSetupStatusGetStatus401 | SetupStatusSetupStatusGetStatus403 | SetupStatusSetupStatusGetStatus404 | SetupStatusSetupStatusGetStatus409 | SetupStatusSetupStatusGetStatus422 | SetupStatusSetupStatusGetStatus500>, SetupStatusSetupStatusGetStatus200, typeof queryKey>({
+  return queryOptions<SetupStatusOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, SetupStatusOut, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return setupStatusSetupStatusGet({ ...config, signal: config.signal ?? signal, throwOnError: true }).unwrap()

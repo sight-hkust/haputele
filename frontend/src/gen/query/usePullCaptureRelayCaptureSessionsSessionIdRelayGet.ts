@@ -4,9 +4,20 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions, PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus200, PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus400, PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus401, PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus403, PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus404, PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus409, PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus422, PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus500 } from '../types/PullCaptureRelayCaptureSessionsSessionIdRelayGet'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { pullCaptureRelayCaptureSessionsSessionIdRelayGet } from '../clients/pullCaptureRelayCaptureSessionsSessionIdRelayGet'
 import { queryOptions } from '@tanstack/react-query'
+
+type PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions = {
+  body?: never | undefined;
+  path: ({
+  session_id: number;
+});
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}
 
 export const pullCaptureRelayCaptureSessionsSessionIdRelayGetQueryKey = ({ path, headers }: Omit<PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions, 'headers'> & { headers?: PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions['headers'] }) => [{ url: '/capture/sessions/:session_id/relay', params: path }] as const
 
@@ -14,7 +25,7 @@ type PullCaptureRelayCaptureSessionsSessionIdRelayGetQueryKey = ReturnType<typeo
 
 export function pullCaptureRelayCaptureSessionsSessionIdRelayGetQueryOptions({ path, headers }: PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = pullCaptureRelayCaptureSessionsSessionIdRelayGetQueryKey({ path, headers })
-  return queryOptions<PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus200, ResponseErrorConfig<PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus400 | PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus401 | PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus403 | PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus404 | PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus409 | PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus422 | PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus500>, PullCaptureRelayCaptureSessionsSessionIdRelayGetStatus200, typeof queryKey>({
+  return queryOptions<Blob, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, Blob, typeof queryKey>({
    queryKey,
    queryFn: async ({ signal }) => {
       return pullCaptureRelayCaptureSessionsSessionIdRelayGet({ ...config, path, headers, signal: config.signal ?? signal, throwOnError: true }).unwrap()

@@ -4,8 +4,21 @@
 */
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
-import type { CreateDoctorDoctorsPostOptions, CreateDoctorDoctorsPostResponses } from '../types/CreateDoctorDoctorsPost'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorCreate } from '../types/DoctorCreate'
+import type { DoctorOut } from '../types/DoctorOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
+
+type CreateDoctorDoctorsPostResponses = {
+  '201': DoctorOut;
+  '400': ApiErrorResponse;
+  '401': ApiErrorResponse;
+  '403': ApiErrorResponse;
+  '404': ApiErrorResponse;
+  '409': ApiErrorResponse;
+  '422': ApiErrorResponse;
+  '500': ApiErrorResponse;
+}
 
 /**
  * `POST /doctors`
@@ -19,7 +32,14 @@ import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.ku
  * everything" path use POST /doctors/invites instead.
  * @summary Create Doctor
  */
-export function createDoctorDoctorsPost<ThrowOnError extends boolean = true>(options: Options<CreateDoctorDoctorsPostOptions, ThrowOnError>): Unwrappable<RequestResult<CreateDoctorDoctorsPostResponses, ThrowOnError>> {
+export function createDoctorDoctorsPost<ThrowOnError extends boolean = true>(options: Options<({
+  body: DoctorCreate;
+  path?: never | undefined;
+  query?: never | undefined;
+  headers?: ({
+  'X-CSRF-Token'?: (string | null) | undefined;
+}) | undefined;
+}), ThrowOnError>): Unwrappable<RequestResult<CreateDoctorDoctorsPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
   return withUnwrap<RequestResult<CreateDoctorDoctorsPostResponses, ThrowOnError>>(apiClient<CreateDoctorDoctorsPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))

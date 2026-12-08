@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { CreateAccountAccountsPostOptions, CreateAccountAccountsPostStatus201, CreateAccountAccountsPostStatus400, CreateAccountAccountsPostStatus401, CreateAccountAccountsPostStatus403, CreateAccountAccountsPostStatus404, CreateAccountAccountsPostStatus409, CreateAccountAccountsPostStatus422, CreateAccountAccountsPostStatus500 } from '../types/CreateAccountAccountsPost'
+import type { AccountCreateIn } from '../types/AccountCreateIn'
+import type { AccountOut } from '../types/AccountOut'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { createAccountAccountsPost } from '../clients/createAccountAccountsPost'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const createAccountAccountsPostMutationKey = () => [{ url: '/accounts' }] as const
 
 export function createAccountAccountsPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = createAccountAccountsPostMutationKey()
-  return mutationOptions<CreateAccountAccountsPostStatus201, ResponseErrorConfig<CreateAccountAccountsPostStatus400 | CreateAccountAccountsPostStatus401 | CreateAccountAccountsPostStatus403 | CreateAccountAccountsPostStatus404 | CreateAccountAccountsPostStatus409 | CreateAccountAccountsPostStatus422 | CreateAccountAccountsPostStatus500>, CreateAccountAccountsPostOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ body, headers }) => {
-      return createAccountAccountsPost({ ...config, body, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = createAccountAccountsPostMutationKey()
+        return mutationOptions<AccountOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body: AccountCreateIn;
+    path?: never | undefined;
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ body, headers }) => {
+            return createAccountAccountsPost({ ...config, body, headers, throwOnError: true }).unwrap()
+          },
+        })
 }

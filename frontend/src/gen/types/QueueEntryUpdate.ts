@@ -11,11 +11,11 @@ export const queueEntryUpdatePriority = {
 export type QueueEntryUpdatePriorityKey = (typeof queueEntryUpdatePriority)[keyof typeof queueEntryUpdatePriority]
 
 export type QueueEntryUpdate = {
-  priority?: (QueueEntryUpdatePriorityKey | (null | null)) | undefined;
-  preferredDoctorId?: (number | (null | null)) | undefined;
-  targetDate?: (string | (null | null)) | undefined;
-  notes?: (string | (null | null)) | undefined;
+  priority?: (QueueEntryUpdatePriorityKey | null) | undefined;
+  preferredDoctorId?: (number | null) | undefined;
+  targetDate?: (string | null) | undefined;
+  notes?: (string | null) | undefined;
   sourceMeta?: ({
     [key: string]: unknown;
-  } | (null | null)) | undefined;
+  } | null) | undefined;
 }

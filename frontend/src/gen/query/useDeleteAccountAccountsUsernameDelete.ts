@@ -4,18 +4,27 @@
 */
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
-import type { DeleteAccountAccountsUsernameDeleteOptions, DeleteAccountAccountsUsernameDeleteStatus204, DeleteAccountAccountsUsernameDeleteStatus400, DeleteAccountAccountsUsernameDeleteStatus401, DeleteAccountAccountsUsernameDeleteStatus403, DeleteAccountAccountsUsernameDeleteStatus404, DeleteAccountAccountsUsernameDeleteStatus409, DeleteAccountAccountsUsernameDeleteStatus422, DeleteAccountAccountsUsernameDeleteStatus500 } from '../types/DeleteAccountAccountsUsernameDelete'
+import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import { deleteAccountAccountsUsernameDelete } from '../clients/deleteAccountAccountsUsernameDelete'
 import { mutationOptions } from '@tanstack/react-query'
 
 export const deleteAccountAccountsUsernameDeleteMutationKey = () => [{ url: '/accounts/:username' }] as const
 
 export function deleteAccountAccountsUsernameDeleteMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
-  const mutationKey = deleteAccountAccountsUsernameDeleteMutationKey()
-  return mutationOptions<DeleteAccountAccountsUsernameDeleteStatus204, ResponseErrorConfig<DeleteAccountAccountsUsernameDeleteStatus400 | DeleteAccountAccountsUsernameDeleteStatus401 | DeleteAccountAccountsUsernameDeleteStatus403 | DeleteAccountAccountsUsernameDeleteStatus404 | DeleteAccountAccountsUsernameDeleteStatus409 | DeleteAccountAccountsUsernameDeleteStatus422 | DeleteAccountAccountsUsernameDeleteStatus500>, DeleteAccountAccountsUsernameDeleteOptions, TContext>({
-    mutationKey,
-    mutationFn: async({ path, headers }) => {
-      return deleteAccountAccountsUsernameDelete({ ...config, path, headers, throwOnError: true }).unwrap()
-    },
-  })
+        const mutationKey = deleteAccountAccountsUsernameDeleteMutationKey()
+        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: never | undefined;
+    path: ({
+    username: string;
+  });
+    query?: never | undefined;
+    headers?: ({
+    'X-CSRF-Token'?: (string | null) | undefined;
+  }) | undefined;
+  }), TContext>({
+          mutationKey,
+          mutationFn: async({ path, headers }) => {
+            return deleteAccountAccountsUsernameDelete({ ...config, path, headers, throwOnError: true }).unwrap()
+          },
+        })
 }
