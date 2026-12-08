@@ -6,6 +6,7 @@
 export type InitializeOut = {
   ok: boolean;
   username: string;
+  email: string;
   role: 'sys-admin';
   /**
    * @description

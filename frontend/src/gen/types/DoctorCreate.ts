@@ -7,10 +7,6 @@ export type DoctorCreate = {
   givenName: string;
   familyName: string;
   contact: string;
-  /**
-   * @description
-   * Format: `email`
-   */
   email: string;
   slmcRegistrationNumber: string;
   qualifications: string;
@@ -18,7 +14,6 @@ export type DoctorCreate = {
   instituteName: string;
   instituteContact?: (string | null) | undefined;
   rubberStampImage: string;
-  username: string;
   password?: (string | null) | undefined;
   defaultSignatureImage?: (string | null) | undefined;
 }
