@@ -335,10 +335,16 @@ def reset_password(
     # Password rules enforced by PasswordResetIn.password's type.
     account.password = hash_password(payload.password)
     revoke_sessions(account)
+    # Read the bumped value back while the UPDATE still holds the row lock.
+    # Read after commit, it could already include a concurrent reset from
+    # another browser, and this cookie would survive that reset.
+    db.flush()
+    db.refresh(account, ["session_version"])
+    new_session_version = account.session_version
     db.commit()
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     if account.username == user.username:
-        token, _ = create_token(account.username, account.role, account.session_version)
+        token, _ = create_token(account.username, account.role, new_session_version)
         set_session_cookies(
             response,
             session_token=token,

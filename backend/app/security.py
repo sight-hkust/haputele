@@ -79,8 +79,16 @@ def create_token(subject: str, role: str, session_version: int) -> tuple[str, da
 
 def decode_token(token: str, *, typ: str) -> dict:
     """Verify signature and expiry, and that the token is of type `typ`.
-    Raises a `jwt.PyJWTError` subclass otherwise."""
-    payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALG])
+    Raises a `jwt.PyJWTError` subclass otherwise.
+
+    `exp`, `sub` and `typ` are required: PyJWT checks `exp` only when it is
+    present, so a token without one would otherwise never expire."""
+    payload = jwt.decode(
+        token,
+        settings.JWT_SECRET,
+        algorithms=[settings.JWT_ALG],
+        options={"require": ["exp", "sub", "typ"]},
+    )
     if payload.get("typ") != typ:
         raise jwt.InvalidTokenError(f"expected a {typ} token")
     return payload

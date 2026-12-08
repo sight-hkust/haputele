@@ -145,9 +145,25 @@ def test_login_as_signs_in_without_a_password(client, healthworker_account, logi
     assert r.json() == {"username": username, "role": "healthworker"}
 
 
-def test_token_without_sv_is_invalid(client, healthworker_account):
+@pytest.mark.parametrize("sv", [None, True, "0", 1.0])
+def test_a_session_token_needs_an_integer_sv(client, healthworker_account, sv):
+    # A well-formed session token in every other respect, so the `sv` check
+    # is what rejects it. True and 1.0 compare equal to 1 in Python, so
+    # each could pass `session_version != sv` against a real value.
     username, _ = healthworker_account
-    token = _jwt({"sub": username, "role": "healthworker", "exp": _in(30)})
+    _set_account(username, session_version=1)
+    payload = {"sub": username, "role": "healthworker", "typ": "session", "exp": _in(30)}
+    if sv is not None:
+        payload["sv"] = sv
+    r = _me(client, {"session": _jwt(payload)})
+    assert r.status_code == 401
+    assert _code(r) == "invalid_token"
+
+
+def test_a_token_without_exp_is_invalid(client, healthworker_account):
+    username, _ = healthworker_account
+    token = _jwt({"sub": username, "role": "healthworker", "typ": "session",
+                  "sv": _session_version(username)})
     r = _me(client, {"session": token})
     assert r.status_code == 401
     assert _code(r) == "invalid_token"
@@ -253,9 +269,9 @@ def test_disabling_an_already_disabled_account_changes_nothing(
     _seed_account("ops", "sys-admin")
     _seed_account("nimal", "healthworker")
     login_as("ops")
-    client.post("/accounts/nimal/disable", headers=_csrf(client))
+    assert client.post("/accounts/nimal/disable", headers=_csrf(client)).status_code == 200
     before = _session_version("nimal")
-    client.post("/accounts/nimal/disable", headers=_csrf(client))
+    assert client.post("/accounts/nimal/disable", headers=_csrf(client)).status_code == 200
     assert _session_version("nimal") == before
 
 
@@ -345,6 +361,37 @@ def test_deactivating_a_doctor_ends_their_sessions(
     assert _code(r) == "session_revoked"
 
 
+def test_deactivating_and_setting_a_password_at_once_ends_their_sessions(
+    client, initialized_system, login_as,
+):
+    _seed_account("adm", "admin")
+    doctor_id = _seed_doctor("dr_perera")
+    doc = login_as("dr_perera")
+    login_as("adm")
+
+    r = client.patch(f"/doctors/{doctor_id}", json={"active": False, "password": OTHER},
+                     headers=_csrf(client))
+    assert r.status_code == 200, r.text
+    r = _me(client, doc)
+    assert r.status_code == 401
+    assert _code(r) == "session_revoked"
+
+
+def test_a_reactivated_doctor_can_sign_in_again(client, initialized_system, login_as):
+    _seed_account("adm", "admin")
+    doctor_id = _seed_doctor("dr_perera")
+    login_as("adm")
+    for active in (False, True):
+        r = client.patch(f"/doctors/{doctor_id}", json={"active": active},
+                         headers=_csrf(client))
+        assert r.status_code == 200, r.text
+
+    client.cookies.clear()
+    r = client.post("/auth/login", json={"username": "dr_perera", "password": STRONG})
+    assert r.status_code == 200, r.text
+    assert client.get("/auth/me").status_code == 200
+
+
 def test_rejecting_a_doctor_ends_their_sessions(client, initialized_system, login_as):
     _seed_account("adm", "admin")
     doctor_id = _seed_doctor("dr_perera", approved=False)
@@ -356,6 +403,21 @@ def test_rejecting_a_doctor_ends_their_sessions(client, initialized_system, logi
     r = client.post(f"/doctors/{doctor_id}/reject", json={"reason": "incomplete"},
                     headers=_csrf(client))
     assert r.status_code == 200, r.text
+    r = _me(client, doc)
+    assert r.status_code == 401
+    assert _code(r) == "session_revoked"
+
+
+def test_purging_a_rejected_doctor_ends_their_sessions(
+    client, initialized_system, login_as,
+):
+    _seed_account("adm", "admin")
+    doctor_id = _seed_doctor("dr_perera", approved=False, active=False, rejected=True)
+    doc = login_as("dr_perera")
+    login_as("adm")
+
+    r = client.delete(f"/doctors/{doctor_id}/purge", headers=_csrf(client))
+    assert r.status_code == 204, r.text
     r = _me(client, doc)
     assert r.status_code == 401
     assert _code(r) == "session_revoked"
@@ -386,6 +448,21 @@ def test_a_password_set_through_a_rotation_invite_ends_old_sessions(
 # ── logout ──────────────────────────────────────────────────────────
 
 
+def test_a_revoked_session_cannot_make_changes(client, initialized_system, login_as):
+    # The check runs for unsafe requests too, not only on /auth/me, and
+    # the request has no effect.
+    _seed_account("adm", "admin")
+    _seed_account("nimal", "healthworker")
+    login_as("adm")
+    _set_account("adm", session_version=_session_version("adm") + 1)
+
+    r = client.post("/accounts/nimal/disable", headers=_csrf(client))
+    assert r.status_code == 401
+    assert _code(r) == "session_revoked"
+    r = client.post("/auth/login", json={"username": "nimal", "password": STRONG})
+    assert r.status_code == 200, r.text
+
+
 def test_logout_works_for_a_revoked_session(client, healthworker_account, login_as):
     username, _ = healthworker_account
     login_as(username)
@@ -409,6 +486,14 @@ def test_logout_still_needs_the_csrf_header(client, healthworker_account, login_
 
 def test_a_deactivated_doctor_cannot_sign_in(client, initialized_system):
     _seed_doctor("dr_perera", active=False)
+    r = client.post("/auth/login", json={"username": "dr_perera", "password": STRONG})
+    assert r.status_code == 403
+    assert _code(r) == "account_disabled"
+
+
+def test_a_doctor_deactivated_before_approval_sees_disabled(client, initialized_system):
+    # Not "pending approval": no approval email is coming any more.
+    _seed_doctor("dr_perera", approved=False, active=False)
     r = client.post("/auth/login", json={"username": "dr_perera", "password": STRONG})
     assert r.status_code == 403
     assert _code(r) == "account_disabled"

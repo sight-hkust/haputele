@@ -45,7 +45,9 @@ class Account(Base):
     # New accounts start at a random value, so a username that is deleted
     # and created again can't match a token minted for the old account.
     session_version: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=_initial_session_version, server_default=text("0"),
+        Integer, nullable=False, default=_initial_session_version,
+        # Matches migration 0019, for rows inserted without the ORM.
+        server_default=text("(floor(random() * 1073741824)::int)"),
     )
 
 

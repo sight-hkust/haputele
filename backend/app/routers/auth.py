@@ -41,13 +41,15 @@ def post_login_gate(db: Session, account: Account) -> None:
     if doctor is None:
         return
     # Rejection first: a rejected doctor is also inactive, and should see
-    # why rather than a generic "disabled".
+    # why rather than a generic "disabled". Inactive before pending: a
+    # doctor deactivated while still awaiting approval is not waiting on an
+    # approval email any more.
     if doctor.rejected_at is not None:
         raise forbidden("account_rejected")
-    if doctor.approved_at is None:
-        raise forbidden("account_pending_approval")
     if not doctor.active:
         raise forbidden("account_disabled")
+    if doctor.approved_at is None:
+        raise forbidden("account_pending_approval")
 
 
 @router.post("/login", response_model=LoginOut)

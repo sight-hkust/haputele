@@ -85,7 +85,8 @@ def current_user(
     role = payload.get("role")
     sv = payload.get("sv")
     # A token without `sv` predates revocable sessions: treat it as invalid.
-    if not sub or not role or not isinstance(sv, int):
+    # `type(...) is int`, because bool is a subclass of int and True == 1.
+    if not sub or not role or type(sv) is not int:
         raise unauthorized("invalid_token")
     # One primary-key read per request ends the session as soon as the
     # account is deleted, disabled or given another role, or its
