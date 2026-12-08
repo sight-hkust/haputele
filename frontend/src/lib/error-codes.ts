@@ -43,7 +43,6 @@ const MESSAGES: Record<string, string> = {
   medication_generic_name_required:
     "Every medication needs a generic name before signing. Your partial prescription can still be saved as a draft.",
   doctor_profile_missing: "Your doctor profile is incomplete — contact an admin.",
-  username_taken: "That username is already in use.",
   rubber_stamp_required: "Upload a rubber-stamp image for the doctor.",
   invalid_rubber_stamp_image: "The rubber-stamp image couldn't be decoded.",
   rubber_stamp_too_large: "That stamp image is too large — keep it under 1 MB.",
@@ -69,13 +68,13 @@ const MESSAGES: Record<string, string> = {
   setup_token_missing: "No setup token is active. Restart the api container to mint a new one.",
   setup_password_too_short: PASSWORD_TOO_SHORT_MESSAGE,
   setup_password_weak: "That password is on the common-weak list. Pick something less obvious.",
-  setup_username_taken: "That username is already in use.",
   // Credential policy (backend/app/services/credentials.py). The forms
   // catch these before submitting; these strings are the fallback for
   // a direct API call or a client that skipped validation.
-  username_whitespace: "Username cannot contain spaces.",
-  username_required: "Username is required.",
-  username_too_long: "That username is too long.",
+  email_required: "Email is required.",
+  email_invalid: "That doesn't look like an email address.",
+  email_too_long: "That email address is too long.",
+  email_taken: "Another account already uses that email address.",
   password_whitespace: "Password cannot start or end with a space.",
   password_too_long: PASSWORD_TOO_LONG_MESSAGE,
   setup_address_required: "Provide at least one institute address line.",
@@ -91,7 +90,10 @@ const MESSAGES: Record<string, string> = {
   missing_password: "Choose a password.",
   email_not_configured:
     "Email isn't set up on the server, so an invite can't be sent. Ask an administrator to either configure the email service or create the account with a manual password.",
-  email_already_used: "An active doctor account or pending invite already uses that email address.",
+  email_already_used:
+    "Another account, an active doctor or a pending invite already uses that email address.",
+  placeholder_email_needs_password:
+    "An invite can't go to a placeholder address. Use their real email, or set a password for them instead.",
   email_mismatch: "The email in the form has to match the one your invite was sent to.",
   wrong_invite_mode:
     "This invite link is for a different onboarding flow. Ask your admin to resend it.",

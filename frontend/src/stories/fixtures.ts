@@ -203,6 +203,7 @@ export const systemConfig: SystemConfig = {
 export const accounts: AccountRosterEntry[] = [
   {
     username: "demo.admin",
+    email: "demo.admin@example.test",
     role: "admin",
     fullName: "Demo Administrator",
     contact: "0700000003",
@@ -213,6 +214,8 @@ export const accounts: AccountRosterEntry[] = [
   },
   {
     username: "demo.healthworker",
+    // A placeholder: staff with no mailbox (D24).
+    email: "demo.healthworker@haputele.local",
     role: "healthworker",
     fullName: "Demo Health Worker",
     contact: "0700000004",
@@ -223,6 +226,7 @@ export const accounts: AccountRosterEntry[] = [
   },
   {
     username: "demo.doctor",
+    email: "doctor@example.test",
     role: "doctor",
     fullName: "Anjali Silva",
     contact: "0700000002",

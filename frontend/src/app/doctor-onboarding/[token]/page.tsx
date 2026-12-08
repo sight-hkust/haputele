@@ -108,7 +108,7 @@ export default function DoctorOnboardingPage() {
         {state.mode === "submitted_new" && (
           <SuccessPanel
             title="Submitted for review."
-            message="An administrator will review your profile shortly. You'll be able to sign in once it's approved."
+            message="An administrator will review your profile shortly. Once it's approved, we'll email you the username to sign in with."
             redirectTo="/login"
             redirectDelayMs={3500}
           />
@@ -378,10 +378,6 @@ function NewDoctorPanel({
       setErrorMessage(pwErr);
       return;
     }
-    if (!payload.username) {
-      setErrorMessage("Pick a username.");
-      return;
-    }
     if (!payload.rubberStampImage) {
       setErrorMessage("Upload your rubber-stamp image.");
       return;
@@ -393,8 +389,8 @@ function NewDoctorPanel({
         body: {
           // Intentionally no `email` — the invite owns that value and
           // the server uses invite.email when creating the Doctor row.
-          // Sending one here would just get dropped by the schema.
-          username: payload.username,
+          // Sending one here would just get dropped by the schema. No
+          // `username` either: the server derives it from that email (D23).
           password: payload.password,
           givenName: payload.givenName,
           familyName: payload.familyName,

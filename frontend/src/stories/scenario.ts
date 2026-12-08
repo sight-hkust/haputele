@@ -37,6 +37,14 @@ const errorResponse = (code: string, status = 422) =>
     { detail: { error: code, requestId: "storybook-synthetic-reference" } },
     { status, headers: { "X-Request-ID": "storybook-synthetic-reference" } },
   );
+// The server derives a username from the login email (D23); the mock keeps
+// the local part, without the collision suffixes.
+const derivedUsername = (email: string) =>
+  email
+    .split("@")[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "");
+
 const imageResponse = (image: string) =>
   new HttpResponse(image, { headers: { "Content-Type": "image/svg+xml" } });
 const binaryResponse = (bytes: Uint8Array, type: string, filename: string) =>
@@ -206,7 +214,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
         const input = await body();
         initialized = true;
         role = "sys-admin";
-        const admin = input.sysAdmin as { username?: string } | undefined;
+        const admin = input.sysAdmin as { email?: string } | undefined;
         const institute = input.instituteIdentity as {
           name: string;
           addressLines: string[];
@@ -224,7 +232,8 @@ export function createHandlers(options: ScenarioOptions = {}) {
         });
         return json({
           ok: true,
-          username: admin?.username ?? "demo.sysadmin",
+          username: admin?.email ? derivedUsername(admin.email) : "demo.sysadmin",
+          email: admin?.email ?? "demo.sysadmin@example.test",
           role,
           expiresAt: new Date(Date.now() + 28800000).toISOString(),
         });
@@ -359,9 +368,11 @@ export function createHandlers(options: ScenarioOptions = {}) {
           ),
         );
       if (path === "/doctors" && method === "POST") {
+        const input = await body();
         const created = {
           ...fixtures.doctor,
-          ...(await body()),
+          ...input,
+          username: derivedUsername(String(input.email)),
           id: state.doctors.length + 1,
         } as Doctor;
         state.doctors.push(created);
@@ -699,12 +710,18 @@ export function createHandlers(options: ScenarioOptions = {}) {
       if (path === "/sysadmin/me" && method === "GET")
         return json({
           username: "demo.sysadmin",
+          email: "demo.sysadmin@example.test",
           role: "sys-admin",
           fullName: "Demo Operator",
           contact: "0700000000",
         });
       if (path === "/sysadmin/me" && method === "PATCH")
-        return json({ username: "demo.sysadmin", role: "sys-admin", ...(await body()) });
+        return json({
+          username: "demo.sysadmin",
+          email: "demo.sysadmin@example.test",
+          role: "sys-admin",
+          ...(await body()),
+        });
       if (path === "/accounts" && method === "GET")
         return json(
           state.accounts
@@ -718,9 +735,11 @@ export function createHandlers(options: ScenarioOptions = {}) {
             })),
         );
       if (path === "/accounts" && method === "POST") {
+        const input = await body();
         const entry = {
           ...state.accounts[0],
-          ...(await body()),
+          ...input,
+          username: derivedUsername(String(input.email)),
           disabledAt: null,
           manageable: true,
           doctorId: null,
