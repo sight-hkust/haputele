@@ -36,7 +36,6 @@ def _csrf(client) -> dict[str, str]:
 
 def _submission(**overrides) -> dict:
     base = {
-        "username": "drnewbie",
         "password": "MyNewSecure-Password-123",
         "givenName": "Asha",
         "familyName": "Silva",
@@ -80,7 +79,7 @@ def test_reject_records_actor_and_preserves_row(
     admin_client, email_env, captured_emails, client,
 ):
     _onboard(client, "asha.silva@example.com")
-    did = _doctor_id(admin_client, "drnewbie")
+    did = _doctor_id(admin_client, "asha.silva")
 
     r = admin_client.post(
         f"/doctors/{did}/reject", json={"reason": "blurry stamp"},
@@ -108,7 +107,7 @@ def test_reapply_after_reject_succeeds_and_links_previous(
     admin_client, email_env, captured_emails, client,
 ):
     _onboard(client, "asha.silva@example.com")
-    rejected_id = _doctor_id(admin_client, "drnewbie")
+    rejected_id = _doctor_id(admin_client, "asha.silva")
     admin_client.post(
         f"/doctors/{rejected_id}/reject", json={"reason": "x"},
         headers=_csrf(admin_client),
@@ -122,15 +121,13 @@ def test_reapply_after_reject_succeeds_and_links_previous(
     assert r.status_code == 201, r.text
     assert r.json()["email"] == "asha.silva@example.com"
 
-    # The doctor reapplies with the same email but a new username.
+    # The doctor reapplies with the same email. The rejected tombstone
+    # keeps its username, so the new account derives the next free one.
     raw = _fresh_token("asha.silva@example.com")
-    r = client.post(
-        f"/doctor-onboarding/{raw}",
-        json=_submission(username="drnewbie2"),
-    )
+    r = client.post(f"/doctor-onboarding/{raw}", json=_submission())
     assert r.status_code == 204, r.text
 
-    new_id = _doctor_id(admin_client, "drnewbie2")
+    new_id = _doctor_id(admin_client, "asha.silva-2")
     r = admin_client.get(f"/doctors/{new_id}")
     new_doc = r.json()
     assert new_doc["onboardingStatus"] == "awaiting_approval"
@@ -146,7 +143,7 @@ def test_reinvite_reapply_refuses_non_rejected(
     admin_client, email_env, captured_emails, client,
 ):
     _onboard(client, "asha.silva@example.com")  # awaiting_approval, not rejected
-    did = _doctor_id(admin_client, "drnewbie")
+    did = _doctor_id(admin_client, "asha.silva")
     r = admin_client.post(
         f"/doctors/{did}/reinvite-reapply", headers=_csrf(admin_client),
     )
@@ -177,7 +174,7 @@ def test_purge_removes_rejected_record(
     admin_client, email_env, captured_emails, client,
 ):
     _onboard(client, "asha.silva@example.com")
-    did = _doctor_id(admin_client, "drnewbie")
+    did = _doctor_id(admin_client, "asha.silva")
     admin_client.post(
         f"/doctors/{did}/reject", json={"reason": "x"}, headers=_csrf(admin_client),
     )
@@ -188,7 +185,7 @@ def test_purge_removes_rejected_record(
     db = SessionLocal()
     try:
         assert db.query(Doctor).filter_by(doctor_id=did).count() == 0
-        assert db.query(Account).filter_by(username="drnewbie").count() == 0
+        assert db.query(Account).filter_by(username="asha.silva").count() == 0
     finally:
         db.close()
 
@@ -197,7 +194,7 @@ def test_purge_refuses_non_rejected(
     admin_client, email_env, captured_emails, client,
 ):
     _onboard(client, "asha.silva@example.com")  # awaiting_approval
-    did = _doctor_id(admin_client, "drnewbie")
+    did = _doctor_id(admin_client, "asha.silva")
     r = admin_client.delete(f"/doctors/{did}/purge", headers=_csrf(admin_client))
     assert r.status_code == 409
     assert r.json()["detail"]["error"] == "doctor_not_rejected"
@@ -209,9 +206,9 @@ def test_summary_counts_by_status(
     admin_client, email_env, captured_emails, client,
 ):
     # One awaiting_approval, one approved, one rejected.
-    _onboard(client, "await@example.com", username="dr_await")
-    _onboard(client, "approve@example.com", username="dr_approve")
-    _onboard(client, "reject@example.com", username="dr_reject")
+    _onboard(client, "dr_await@example.com")
+    _onboard(client, "dr_approve@example.com")
+    _onboard(client, "dr_reject@example.com")
 
     approve_id = _doctor_id(admin_client, "dr_approve")
     reject_id = _doctor_id(admin_client, "dr_reject")
@@ -232,8 +229,8 @@ def test_summary_counts_by_status(
 def test_list_status_filter(
     admin_client, email_env, captured_emails, client,
 ):
-    _onboard(client, "await@example.com", username="dr_await")
-    _onboard(client, "approve@example.com", username="dr_approve")
+    _onboard(client, "dr_await@example.com")
+    _onboard(client, "dr_approve@example.com")
     approve_id = _doctor_id(admin_client, "dr_approve")
     admin_client.post(f"/doctors/{approve_id}/approve", headers=_csrf(admin_client))
 
@@ -256,7 +253,7 @@ def test_approve_records_approved_by(
     admin_client, email_env, captured_emails, client,
 ):
     _onboard(client, "asha.silva@example.com")
-    did = _doctor_id(admin_client, "drnewbie")
+    did = _doctor_id(admin_client, "asha.silva")
     r = admin_client.post(f"/doctors/{did}/approve", headers=_csrf(admin_client))
     assert r.status_code == 200
     assert r.json()["approvedBy"] == "test_admin"
@@ -268,7 +265,6 @@ def test_legacy_create_records_approved_by_and_submitted_at(
     r = admin_client.post(
         "/doctors",
         json={
-            "username": "dr_manual",
             "password": "Manual-Password-123",
             "givenName": "Manual",
             "familyName": "Doctor",

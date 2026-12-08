@@ -79,7 +79,7 @@ def test_openapi_open_when_uninitialized(client):
 
 def _body() -> dict:
     return {
-        "sysAdmin": {"username": "ops", "password": "correct-horse-battery-staple"},
+        "sysAdmin": {"email": "ops@clinic.example", "password": "correct-horse-battery-staple"},
         "instituteIdentity": {
             "name": "HapuTele Demo Clinic",
             "addressLines": ["12 Test Lane", "Colombo 03"],
@@ -128,6 +128,7 @@ def test_full_setup_flow(client, seeded_setup_token):
     # the System page); unset right after first-run init.
     assert r.json() == {
         "username": "ops",
+        "email": "ops@clinic.example",
         "role": "sys-admin",
         "fullName": None,
         "contact": None,

@@ -36,7 +36,6 @@ def _csrf(client) -> dict[str, str]:
 
 def _doctor_payload(**overrides) -> dict:
     base = {
-        "username": "dr_invite_test",
         "givenName": "Asha",
         "familyName": "Silva",
         "contact": "+94 11 555 0100",
@@ -74,7 +73,7 @@ def test_create_doctor_without_password_fires_invite_email(
     # A live invite row exists for the new doctor.
     db = SessionLocal()
     try:
-        doctor = db.query(Doctor).filter_by(username="dr_invite_test").one()
+        doctor = db.query(Doctor).filter_by(username="asha.silva").one()
         invite_rows = db.query(DoctorInvite).filter_by(doctor_id=doctor.doctor_id).all()
         assert len(invite_rows) == 1
         assert invite_rows[0].consumed_at is None
@@ -96,7 +95,7 @@ def test_create_doctor_with_password_does_not_fire_invite(
     assert invite_calls == []
     db = SessionLocal()
     try:
-        doctor = db.query(Doctor).filter_by(username="dr_invite_test").one()
+        doctor = db.query(Doctor).filter_by(username="asha.silva").one()
         n = db.query(DoctorInvite).filter_by(doctor_id=doctor.doctor_id).count()
         assert n == 0
     finally:
@@ -132,7 +131,7 @@ def test_reissue_invite_revokes_prior(
 
     db = SessionLocal()
     try:
-        doctor = db.query(Doctor).filter_by(username="dr_invite_test").one()
+        doctor = db.query(Doctor).filter_by(username="asha.silva").one()
         doctor_id = doctor.doctor_id
     finally:
         db.close()

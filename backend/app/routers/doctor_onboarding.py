@@ -130,9 +130,9 @@ def complete(
     invite = invites.lookup_live(db, raw_token=token)
     # Dispatch first, THEN parse. The body arrives as a raw dict because the
     # schema depends on the invite, so each branch hands it to the model
-    # that branch expects — and the NewUsername / NewPassword field types on
-    # those models are what apply the credential policy here, exactly as
-    # they do on the other six credential-setting paths. Validating the
+    # that branch expects — and the NewPassword field type on those models
+    # is what applies the credential policy here, exactly as it does on the
+    # other credential-setting paths. Validating the
     # password by hand before the branch (as this did) meant one code path
     # reimplementing the rules, and it accepted anything truthy: a JSON
     # number reached str.strip() and 500'd.
@@ -173,9 +173,6 @@ def complete(
     doctor = invites.consume_new_doctor(
         db,
         raw_token=token,
-        # No .strip() — NewUsername rejects whitespace outright rather than
-        # silently repairing it, so what was submitted is what gets stored.
-        username=submission.username,
         password=submission.password,
         profile={
             "givenName": submission.givenName.strip(),

@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..deps import db_dep
 from ..errors import conflict, unauthorized, unprocessable
-from ..models import Account, SetupToken, SystemConfig
+from ..models import SetupToken, SystemConfig
 from ..security import (
     SETUP_TOKEN_TYPE,
     create_token,
@@ -34,7 +34,8 @@ from ..security import (
     hash_password,
     set_session_cookies,
 )
-from ..services.credentials import NewPassword, NewUsername
+from ..services.accounts import EmailTaken, add_account, email_in_use
+from ..services.credentials import NewEmail, NewPassword
 from ..services.system_config import get_system_config, reload_system_config
 
 
@@ -113,7 +114,8 @@ class VerifyTokenOut(BaseModel):
 
 
 class SysAdminIn(BaseModel):
-    username: NewUsername
+    # The login email; the username is derived from it (D23) and returned.
+    email: NewEmail
     password: NewPassword
 
 
@@ -135,6 +137,7 @@ class InitializeIn(BaseModel):
 class InitializeOut(BaseModel):
     ok: bool
     username: str
+    email: str
     role: Literal["sys-admin"]
     expiresAt: datetime
 
@@ -179,7 +182,7 @@ def initialize(
     if get_system_config().is_initialized:
         raise conflict("setup_already_completed")
 
-    # Credential rules are enforced by the NewUsername / NewPassword types on
+    # Credential rules are enforced by the NewEmail / NewPassword types on
     # SysAdminIn — Pydantic has already rejected a bad payload before we get
     # here, so there is no imperative validate call to forget.
 
@@ -192,17 +195,19 @@ def initialize(
     if not body.instituteIdentity.contactPhone.strip():
         raise unprocessable("setup_institute_phone_required")
 
-    # Username uniqueness — the DB also enforces it via PK, but a
-    # pre-check yields a stable 422 instead of an IntegrityError.
-    if db.get(Account, body.sysAdmin.username) is not None:
-        raise unprocessable("setup_username_taken")
-
-    sysadmin = Account(
-        username=body.sysAdmin.username,
-        password=hash_password(body.sysAdmin.password),
-        role=SYSADMIN_ROLE,
-    )
-    db.add(sysadmin)
+    # Accounts can exist before setup only in a hand-edited DB; a pre-check
+    # still yields a stable 422 instead of an IntegrityError.
+    if email_in_use(db, body.sysAdmin.email):
+        raise unprocessable("email_taken")
+    try:
+        sysadmin = add_account(
+            db,
+            email=body.sysAdmin.email,
+            role=SYSADMIN_ROLE,
+            password_hash=hash_password(body.sysAdmin.password),
+        )
+    except EmailTaken:
+        raise unprocessable("email_taken")
 
     cfg = db.get(SystemConfig, 1)
     if cfg is None:
@@ -260,7 +265,8 @@ def initialize(
     )
     return InitializeOut(
         ok=True,
-        username=body.sysAdmin.username,
+        username=sysadmin.username,
+        email=body.sysAdmin.email,
         role=SYSADMIN_ROLE,
         expiresAt=expires_at,
     )

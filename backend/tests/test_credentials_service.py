@@ -2,17 +2,18 @@
 
 Anchors the contract so every credential-setting path can't silently
 drift on what counts as a 'weak', 'too-short', 'too-long', or
-whitespace-bearing password, or on what makes a username invalid.
+whitespace-bearing password, or on what makes a login email invalid.
 """
 import pytest
 
 from app.errors import HTTPException
 from app.services.credentials import (
+    MAX_EMAIL_LEN,
     MAX_PASSWORD_LEN,
-    MAX_USERNAME_LEN,
     MIN_PASSWORD_LEN,
+    is_placeholder_email,
+    validate_new_email,
     validate_new_password,
-    validate_new_username,
 )
 
 
@@ -109,8 +110,7 @@ def test_validate_rejects_weak_password_case_insensitive():
 # ── password: whitespace policy ───────────────────────────────────────
 #
 # Edge whitespace is rejected; internal whitespace is explicitly allowed
-# so passphrases stay usable. This is the one rule that differs between
-# the username and password fields.
+# so passphrases stay usable.
 
 
 @pytest.mark.parametrize("pw", [" leadingspace1", "trailingspace1 ", " both1234567 ", "\ttab1234567"])
@@ -141,27 +141,49 @@ def test_validate_returns_password_unchanged():
     assert validate_new_password("correct-horse-battery") == "correct-horse-battery"
 
 
-# ── username: no whitespace at all ────────────────────────────────────
+# ── login email (plan §3.2) ───────────────────────────────────────────
 
 
-@pytest.mark.parametrize("name", [" alice", "alice ", "al ice", "al\tice", " "])
-def test_validate_rejects_any_whitespace_username(name):
+def test_email_is_trimmed_and_lowercased():
+    """Kratos stores and compares the login email lowercased."""
+    assert validate_new_email("  Nimal.Perera@Clinic.Example ") == "nimal.perera@clinic.example"
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_email_is_required(value):
     with pytest.raises(HTTPException) as exc:
-        validate_new_username(name)
-    assert _detail(exc.value)["error"] == "username_whitespace"
+        validate_new_email(value)
+    assert _detail(exc.value)["error"] == "email_required"
 
 
-def test_validate_rejects_empty_username():
+@pytest.mark.parametrize("value", ["nimal", "nimal@", "@clinic.example", "ni mal@clinic.example", "nimal@clinic"])
+def test_email_rejects_malformed_addresses(value):
     with pytest.raises(HTTPException) as exc:
-        validate_new_username("")
-    assert _detail(exc.value)["error"] == "username_required"
+        validate_new_email(value)
+    assert _detail(exc.value)["error"] == "email_invalid"
 
 
-def test_validate_rejects_overlong_username():
+def test_email_rejects_overlong_addresses():
     with pytest.raises(HTTPException) as exc:
-        validate_new_username("a" * (MAX_USERNAME_LEN + 1))
-    assert _detail(exc.value)["error"] == "username_too_long"
+        validate_new_email("a" * MAX_EMAIL_LEN + "@clinic.example")
+    assert _detail(exc.value)["error"] == "email_too_long"
 
 
-def test_validate_returns_username_unchanged():
-    assert validate_new_username("alice") == "alice"
+def test_placeholder_domain_is_accepted():
+    """Staff with no mailbox (D24). email-validator rejects every `.local`
+    domain, so the placeholder gets a targeted rule."""
+    assert validate_new_email("Nimal.HW@Haputele.Local") == "nimal.hw@haputele.local"
+    assert is_placeholder_email("nimal.hw@haputele.local")
+
+
+@pytest.mark.parametrize("value", ["x@printer.local", "x@haputele.local.example.local", "x@sub.haputele.local"])
+def test_other_local_domains_are_still_rejected(value):
+    with pytest.raises(HTTPException) as exc:
+        validate_new_email(value)
+    assert _detail(exc.value)["error"] == "email_invalid"
+
+
+def test_placeholder_local_part_gets_the_normal_syntax_rules():
+    with pytest.raises(HTTPException) as exc:
+        validate_new_email("ni mal@haputele.local")
+    assert _detail(exc.value)["error"] == "email_invalid"

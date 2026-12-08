@@ -1,7 +1,7 @@
 """Operating-account management, shared by the two administrative roles.
 
 An "operating account" is a person who is *only* an `accounts` row —
-username, password, display name, contact. Admins and healthworkers are
+login email, derived username, password, display name, contact. Admins and healthworkers are
 operating accounts; that single row is the whole person, so create /
 edit / disable / delete on this surface is complete and correct.
 
@@ -36,7 +36,6 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import Literal
 
@@ -57,7 +56,8 @@ from ..security import (
     hash_password,
     set_session_cookies,
 )
-from ..services.credentials import NewPassword, NewUsername
+from ..services.accounts import EmailTaken, add_account, change_email, commit, email_in_use
+from ..services.credentials import NewEmail, NewPassword
 from ..services.sessions import revoke_sessions
 
 
@@ -98,6 +98,9 @@ def _clean(value: str | None) -> str | None:
 
 class AccountRow(BaseModel):
     username: str
+    # The login email. None only for rows created before it was required
+    # (Alembic 0020).
+    email: str | None = None
     role: Literal["sys-admin", "admin", "healthworker", "doctor"]
     # Ops-managed profile (operating accounts only); None for doctors.
     fullName: str | None = None
@@ -165,6 +168,7 @@ def list_accounts(
         rows.append(
             AccountRow(
                 username=a.username,
+                email=a.email,
                 role=a.role,
                 fullName=a.full_name,
                 contact=a.contact,
@@ -181,7 +185,8 @@ def list_accounts(
 
 
 class AccountCreateIn(BaseModel):
-    username: NewUsername
+    # The login email. The username is derived from it (D23) and returned.
+    email: NewEmail
     password: NewPassword
     # Pydantic rejects a role outside the literal with a 422 before the
     # handler runs; the handler then decides whether THIS caller may create
@@ -195,6 +200,7 @@ class AccountCreateIn(BaseModel):
 
 class AccountOut(BaseModel):
     username: str
+    email: str
     role: Literal["admin", "healthworker"]
 
 
@@ -209,28 +215,24 @@ def create_account(
         raise forbidden("cannot_manage_role")
     # Credential rules live on AccountCreateIn's field types — Pydantic has
     # already rejected a bad payload before this handler runs.
-    # Fast-path duplicate check; the PK below is authoritative against races.
-    if db.get(Account, payload.username):
-        raise unprocessable("username_taken")
-    account = Account(
-        username=payload.username,
-        password=hash_password(payload.password),
-        role=payload.role,
-        full_name=_clean(payload.fullName),
-        contact=_clean(payload.contact),
-    )
-    db.add(account)
+    # Fast-path duplicate check; the unique index is authoritative against
+    # races, and add_account / commit turn it into the same 422.
+    if email_in_use(db, payload.email):
+        raise unprocessable("email_taken")
     try:
-        db.commit()
-    except IntegrityError:
-        # Concurrent insert won the race; the DB's PK uniqueness is the
-        # ultimate source of truth, so we surface the same 422 as the
-        # pre-check rather than leak a 500.
-        db.rollback()
-        raise unprocessable("username_taken")
-    # Account has no server-side defaults today; the response can echo
-    # the payload directly without refreshing from the DB.
-    return AccountOut(username=payload.username, role=payload.role)
+        account = add_account(
+            db,
+            email=payload.email,
+            role=payload.role,
+            password_hash=hash_password(payload.password),
+            full_name=_clean(payload.fullName),
+            contact=_clean(payload.contact),
+        )
+        username = account.username
+        commit(db)
+    except EmailTaken:
+        raise unprocessable("email_taken")
+    return AccountOut(username=username, email=payload.email, role=payload.role)
 
 
 # ── management (profile / password / disable / delete) ───────────────
@@ -276,6 +278,7 @@ def _self_editable_account(db: Session, username: str, user: CurrentUser) -> Acc
 def _row(account: Account, user: CurrentUser) -> AccountRow:
     return AccountRow(
         username=account.username,
+        email=account.email,
         role=account.role,
         fullName=account.full_name,
         contact=account.contact,
@@ -285,10 +288,13 @@ def _row(account: Account, user: CurrentUser) -> AccountRow:
 
 
 class AccountUpdateIn(BaseModel):
-    # Both optional and only applied when present (PATCH semantics): an
-    # omitted field is left untouched; an explicit "" clears it to NULL.
+    # Optional and only applied when present (PATCH semantics): an omitted
+    # field is left untouched; an explicit "" clears a profile field to NULL.
     fullName: str | None = None
     contact: str | None = None
+    # The login email: changing it changes how the user signs in, so the
+    # admin must tell them. It can't be cleared.
+    email: NewEmail | None = None
 
 
 @router.patch("/{username}", response_model=AccountRow)
@@ -298,17 +304,24 @@ def update_account(
     db: Session = Depends(db_dep),
     user: CurrentUser = Depends(admin_or_sysadmin),
 ) -> AccountRow:
-    """Edit an operating account's ops-managed profile (display name,
-    contact); the sys-admin may also edit its own row. Username (the PK)
-    and role are immutable here; password is set via reset-password and
-    status via disable/enable."""
+    """Edit an operating account's login email and ops-managed profile
+    (display name, contact); the sys-admin may also edit its own row.
+    Username (the PK) and role are immutable here; password is set via
+    reset-password and status via disable/enable."""
     account = _self_editable_account(db, username, user)
     fields = payload.model_dump(exclude_unset=True)
-    if "fullName" in fields:
-        account.full_name = _clean(payload.fullName)
-    if "contact" in fields:
-        account.contact = _clean(payload.contact)
-    db.commit()
+    try:
+        if "email" in fields:
+            if payload.email is None:
+                raise unprocessable("email_required")
+            change_email(db, account, payload.email)
+        if "fullName" in fields:
+            account.full_name = _clean(payload.fullName)
+        if "contact" in fields:
+            account.contact = _clean(payload.contact)
+        commit(db)
+    except EmailTaken:
+        raise unprocessable("email_taken")
     db.refresh(account)
     return _row(account, user)
 

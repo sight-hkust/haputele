@@ -39,6 +39,7 @@ from ..config import settings
 from ..errors import conflict, not_found, unprocessable
 from ..models import Account, Doctor, DoctorInvite
 from ..security import hash_password
+from .accounts import EmailTaken, add_account, commit, email_in_use
 from .sessions import revoke_sessions
 from .storage import object_key, put_bytes
 
@@ -90,9 +91,9 @@ def issue_new_doctor(
 ) -> tuple[DoctorInvite, str]:
     """New mode: mint an invite for a doctor who doesn't have a row yet.
 
-    Refuses (409 `email_already_used`) if the email is already linked to
-    a *live* (non-rejected) Doctor row OR has another live unconsumed
-    new-doctor invite. The second check is the cheap way to prevent two
+    Refuses (409 `email_already_used`) if the email is already another
+    account's login email or linked to a *live* (non-rejected) Doctor row,
+    OR has another live unconsumed new-doctor invite. The second check is the cheap way to prevent two
     admins from inviting the same address twice in parallel; we revoke
     prior live invites for the same email on the happy path below.
 
@@ -103,13 +104,9 @@ def issue_new_doctor(
     """
     normalised = email.strip().lower()
 
-    # Already-a-(live)-doctor check. Rejected rows don't count.
-    if db.scalar(
-        select(Doctor).where(
-            func.lower(Doctor.email) == normalised,
-            Doctor.rejected_at.is_(None),
-        )
-    ):
+    # Already an account's login email, or a live doctor's. Rejected rows
+    # don't count.
+    if email_in_use(db, normalised):
         raise conflict("email_already_used")
 
     now = datetime.now(timezone.utc)
@@ -288,7 +285,6 @@ def consume_new_doctor(
     db: Session,
     *,
     raw_token: str,
-    username: str,
     password: str,
     profile: dict,
     rubber_stamp: bytes,
@@ -299,9 +295,12 @@ def consume_new_doctor(
     `profile` carries the §1.7 fields (givenName, familyName, contact,
     slmcRegistrationNumber, qualifications, practitionerAddress,
     instituteName, instituteContact). The new Doctor row gets approved_at
-    = NULL so it shows up in the admin's awaiting-approval queue.
+    = NULL so it shows up in the admin's awaiting-approval queue. The
+    invite's email becomes the login email, and the username is derived
+    from it (D23).
 
-    Raises 422 username_taken if `username` is already in use.
+    Raises 409 email_already_used if the email became another account's
+    login, or a live doctor's, after the invite was issued.
 
     The whole thing happens in one DB commit so a crash between steps
     can't leave an Account with no Doctor row.
@@ -313,8 +312,8 @@ def consume_new_doctor(
     if invite.doctor_id is not None:
         raise unprocessable("wrong_invite_mode")
 
-    if db.get(Account, username):
-        raise unprocessable("username_taken")
+    if email_in_use(db, invite.email):
+        raise conflict("email_already_used")
 
     # Upload the rubber stamp bytes to S3 first; only the object key
     # lands on the Doctor row. We commit-then-rollback isn't possible
@@ -346,13 +345,17 @@ def consume_new_doctor(
         .order_by(Doctor.doctor_id.desc())
     )
 
-    account = Account(
-        username=username,
-        password=hash_password(password),
-        role="doctor",
-    )
+    try:
+        account = add_account(
+            db,
+            email=invite.email,
+            role="doctor",
+            password_hash=hash_password(password),
+        )
+    except EmailTaken:
+        raise conflict("email_already_used")
     doctor = Doctor(
-        username=username,
+        username=account.username,
         given_name=profile["givenName"],
         family_name=profile["familyName"],
         contact=profile["contact"],
@@ -369,12 +372,14 @@ def consume_new_doctor(
         created_at=now,
         previous_doctor_id=predecessor.doctor_id if predecessor else None,
     )
-    db.add(account)
     db.add(doctor)
     db.flush()  # populate doctor.doctor_id so we can link the invite
     invite.doctor_id = doctor.doctor_id
     invite.consumed_at = datetime.now(timezone.utc)
-    db.commit()
+    try:
+        commit(db)
+    except EmailTaken:
+        raise conflict("email_already_used")
     db.refresh(doctor)
     return doctor
 

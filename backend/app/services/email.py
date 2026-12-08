@@ -41,6 +41,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..errors import unprocessable
 from ..models import EmailSuppression
+from .credentials import is_placeholder_email
 
 
 _logger = logging.getLogger("haputele.email")
@@ -77,14 +78,17 @@ def _sanitize_tag(value: str) -> str:
 
 
 def _filter_suppressed(db: Session, addresses: Iterable[str]) -> tuple[list[str], list[str]]:
-    """Split `addresses` into (sendable, suppressed). Both lowercased."""
+    """Split `addresses` into (sendable, suppressed). Both lowercased.
+
+    Placeholder addresses (staff with no mailbox, plan §3.2) are always
+    suppressed: nobody can receive mail there."""
     lowered = [_normalize(a) for a in addresses if a]
     if not lowered:
         return [], []
     rows = db.execute(
         select(EmailSuppression.email).where(EmailSuppression.email.in_(lowered))
     ).all()
-    suppressed = {r[0] for r in rows}
+    suppressed = {r[0] for r in rows} | {a for a in lowered if is_placeholder_email(a)}
     sendable = [a for a in lowered if a not in suppressed]
     return sendable, sorted(suppressed)
 

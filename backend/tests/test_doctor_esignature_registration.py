@@ -29,7 +29,6 @@ def _csrf(client) -> dict[str, str]:
 
 def _create_payload(**overrides) -> dict:
     base = {
-        "username": "dr_reg",
         "password": "DrReg-Password-123",
         "givenName": "Nadia",
         "familyName": "Fernando",
@@ -48,7 +47,6 @@ def _create_payload(**overrides) -> dict:
 
 def _onboard_payload(**overrides) -> dict:
     base = {
-        "username": "dr_onb",
         "password": "DrOnb-Password-123",
         "givenName": "Ravi",
         "familyName": "Jay",
@@ -99,7 +97,7 @@ def test_register_without_signature_leaves_flag_false(admin_client):
 # ── self-onboarding POST /doctor-onboarding/{token} ──────────────────────
 
 def test_onboard_without_institute_contact_succeeds(client, initialized_system):
-    raw = _new_doctor_token("onb_no_phone@example.com")
+    raw = _new_doctor_token("dr_onb@example.com")
     payload = _onboard_payload()
     payload.pop("instituteContact")
     r = client.post(f"/doctor-onboarding/{raw}", json=payload)
@@ -113,7 +111,7 @@ def test_onboard_without_institute_contact_succeeds(client, initialized_system):
 
 
 def test_onboard_with_default_signature_stores_key(client, initialized_system):
-    raw = _new_doctor_token("onb_sig@example.com")
+    raw = _new_doctor_token("dr_onb@example.com")
     payload = _onboard_payload(defaultSignatureImage=_PNG_1x1)
     r = client.post(f"/doctor-onboarding/{raw}", json=payload)
     assert r.status_code == 204, r.text

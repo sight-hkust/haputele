@@ -40,6 +40,11 @@ class Account(Base):
     # Doctors carry their richer profile on the `doctor` table instead.
     full_name: Mapped[str | None] = mapped_column(Text)
     contact: Mapped[str | None] = mapped_column(Text)
+    # The login email (plan §3.2), lowercased and unique among non-NULL rows
+    # (0020). Required for every live account; NULL on a rejected doctor's
+    # tombstone and on rows created before 0020. Unlike `username` it can
+    # change. Written only through services/accounts.py.
+    email: Mapped[str | None] = mapped_column(String(320))
     # Carried in the session JWT as `sv` and checked on every request:
     # bumping it (services/sessions.py) ends every session minted before.
     # New accounts start at a random value, so a username that is deleted
@@ -61,7 +66,7 @@ class Doctor(Base):
     given_name: Mapped[str] = mapped_column(String(255), nullable=False)
     family_name: Mapped[str] = mapped_column(String(255), nullable=False)
     contact: Mapped[str] = mapped_column(String(255), nullable=False)
-    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
     slmc_registration_number: Mapped[str] = mapped_column(String(50), nullable=False)
     qualifications: Mapped[str] = mapped_column(Text, nullable=False)
     practitioner_address: Mapped[str] = mapped_column(Text, nullable=False)

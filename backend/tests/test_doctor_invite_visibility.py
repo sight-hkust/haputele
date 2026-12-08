@@ -35,7 +35,6 @@ def _csrf(client) -> dict[str, str]:
 
 def _submission(**overrides) -> dict:
     base = {
-        "username": "drnewbie",
         "password": "MyNewSecure-Password-123",
         "givenName": "Asha",
         "familyName": "Silva",
@@ -146,7 +145,7 @@ def test_consumed_invite_drops_from_open_list(
     assert "onboards@example.com" not in emails
     # ...and the doctor is now visible in the regular list, awaiting approval.
     doctors = admin_client.get("/doctors").json()
-    assert any(d["username"] == "drnewbie"
+    assert any(d["username"] == "onboards"
                and d["onboardingStatus"] == "awaiting_approval" for d in doctors)
 
 

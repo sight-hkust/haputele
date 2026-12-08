@@ -20,7 +20,7 @@ def _csrf(client) -> dict[str, str]:
 
 def _init_body() -> dict:
     return {
-        "sysAdmin": {"username": "ops", "password": "correct-horse-battery-staple"},
+        "sysAdmin": {"email": "ops@clinic.example", "password": "correct-horse-battery-staple"},
         "instituteIdentity": {
             "name": "HapuTele Demo Clinic",
             "addressLines": ["12 Test Lane", "Colombo 03"],
@@ -49,7 +49,7 @@ def _initialize_and_login_sysadmin(client, seeded_setup_token):
 def _create_account(client, username, role, password="correct-horse-battery-staple"):
     r = client.post(
         "/accounts",
-        json={"username": username, "password": password, "role": role},
+        json={"email": f"{username}@clinic.example", "password": password, "role": role},
         headers=_csrf(client),
     )
     assert r.status_code == 201, r.text
@@ -393,7 +393,7 @@ def test_create_with_profile_fields(client, seeded_setup_token):
     r = client.post(
         "/accounts",
         json={
-            "username": "alice",
+            "email": "alice@clinic.example",
             "password": "correct-horse-battery-staple",
             "role": "admin",
             "fullName": "Alice Adams",

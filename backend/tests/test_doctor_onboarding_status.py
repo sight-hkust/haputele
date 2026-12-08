@@ -31,7 +31,6 @@ def _csrf(client) -> dict[str, str]:
 
 def _doctor_payload(**overrides) -> dict:
     base = {
-        "username": "dr_status_test",
         "givenName": "Asha",
         "familyName": "Silva",
         "contact": "+94 11 555 0100",
@@ -75,7 +74,7 @@ def test_list_endpoint_reports_status_per_doctor(
 ):
     # Doctor 1 — invite mode
     r = admin_client.post(
-        "/doctors", json=_doctor_payload(username="dr_a", email="a@example.com"),
+        "/doctors", json=_doctor_payload(email="dr_a@example.com"),
         headers=_csrf(admin_client),
     )
     assert r.status_code == 201
@@ -84,7 +83,7 @@ def test_list_endpoint_reports_status_per_doctor(
     r = admin_client.post(
         "/doctors",
         json=_doctor_payload(
-            username="dr_b", email="b@example.com", password="manual-password-1",
+            email="dr_b@example.com", password="manual-password-1",
         ),
         headers=_csrf(admin_client),
     )
@@ -170,9 +169,7 @@ def test_status_uses_single_query_for_list(
     for i, (username, password) in enumerate([
         ("dr_w1", None), ("dr_w2", None), ("dr_w3", "manual-password-1"),
     ]):
-        body = _doctor_payload(
-            username=username, email=f"{username}@example.com",
-        )
+        body = _doctor_payload(email=f"{username}@example.com")
         if password:
             body["password"] = password
         r = admin_client.post("/doctors", json=body, headers=_csrf(admin_client))

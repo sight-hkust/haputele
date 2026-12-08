@@ -4,9 +4,10 @@
   <p>Hi Dr. {{ family_name }},</p>
   <p>
     Your account at {{ institute_name | default("HapuTele") }} has been approved
-    by an administrator. You can now sign in using the username and password
-    you chose during onboarding.
+    by an administrator. You can now sign in with the password you chose
+    during onboarding and this username:
   </p>
+  <p><strong>{{ username }}</strong></p>
 {% endblock %}
 {% block cta %}
   <div style="margin-top:24px;">
