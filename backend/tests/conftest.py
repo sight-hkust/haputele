@@ -32,6 +32,7 @@ from urllib.parse import urlparse
 
 import pytest
 
+from tests.cookies import use_cookies
 from tests.dbguard import assert_test_database
 
 # Session cookies are Secure by default — browsers (and httpx) refuse to
@@ -334,6 +335,33 @@ def admin_client(client, admin_account):
     r = client.post("/auth/login", json={"username": username, "password": password})
     assert r.status_code == 200, r.text
     return client
+
+
+@pytest.fixture
+def login_as(client):
+    """Sign `client` in as an existing account without its password.
+
+    Mints the same session and CSRF cookie pair a login would, from the
+    account's current `session_version`. Returns the pair, so a test can
+    hold several browsers' sessions and switch between them.
+    """
+    from app.database import SessionLocal
+    from app.models import Account
+    from app.security import create_token, generate_csrf_token
+
+    def _login(username: str) -> dict[str, str]:
+        db = SessionLocal()
+        try:
+            account = db.get(Account, username)
+            assert account is not None, f"no account {username!r}"
+            token, _ = create_token(account.username, account.role, account.session_version)
+        finally:
+            db.close()
+        cookies = {"session": token, "csrf_token": generate_csrf_token()}
+        use_cookies(client, cookies)
+        return cookies
+
+    return _login
 
 
 @pytest.fixture

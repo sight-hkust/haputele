@@ -23,18 +23,10 @@ The properties under test, in order of importance:
   3. nothing is silently repaired. username is the primary key; trimming
      ' alice' to 'alice' can collide, or merge two people's records.
 """
-import os
-import subprocess
-import sys
-import uuid
-from pathlib import Path
-from urllib.parse import urlparse
-
-import psycopg2
 import pytest
-from psycopg2 import errors, sql
+from psycopg2 import errors
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent
+from tests.migrations import alembic_output, connect, run_alembic, scratch_db  # noqa: F401  (fixture)
 
 _REV_0016 = "0016_doctor_esignature"
 _REV_0017 = "0017_username_no_whitespace"
@@ -46,39 +38,8 @@ _CONSTRAINT = "accounts_username_no_whitespace"
 _NOT_A_HASH = "x-not-a-real-hash"
 
 
-def _plain(url: str) -> str:
-    """Strip the SQLAlchemy driver suffix so psycopg2 can parse the URL."""
-    return url.replace("postgresql+psycopg2", "postgresql")
-
-
-def _connect(url: str):
-    conn = psycopg2.connect(_plain(url))
-    conn.autocommit = True
-    return conn
-
-
-def _alembic(url: str, *args: str) -> subprocess.CompletedProcess:
-    """Run alembic against `url` in a subprocess.
-
-    Deliberately no `check=True` — the exit code is one of the things under
-    test, and the whole point of test 1 is that it is zero.
-    """
-    return subprocess.run(
-        [sys.executable, "-m", "alembic", *args],
-        cwd=BACKEND_DIR,
-        env={**os.environ, "DATABASE_URL": url},
-        capture_output=True,
-        text=True,
-    )
-
-
-def _output(proc: subprocess.CompletedProcess) -> str:
-    """Alembic logs to stderr; alembic's own output goes to stdout."""
-    return f"{proc.stdout}\n{proc.stderr}"
-
-
 def _seed(url: str, *usernames: str, role: str = "admin") -> None:
-    conn = _connect(url)
+    conn = connect(url)
     try:
         with conn.cursor() as cur:
             for username in usernames:
@@ -91,7 +52,7 @@ def _seed(url: str, *usernames: str, role: str = "admin") -> None:
 
 
 def _usernames(url: str) -> list[str]:
-    conn = _connect(url)
+    conn = connect(url)
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT username FROM accounts ORDER BY username")
@@ -102,7 +63,7 @@ def _usernames(url: str) -> list[str]:
 
 def _convalidated(url: str):
     """None when the constraint is absent, else its `convalidated` flag."""
-    conn = _connect(url)
+    conn = connect(url)
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -118,47 +79,10 @@ def _convalidated(url: str):
 
 
 @pytest.fixture
-def scratch_db():
-    """A throwaway database, dropped however the test ends.
-
-    No Postgres-reachability guard: `_bootstrap_test_db` in conftest.py is
-    session-scoped autouse and already skips the whole session when the
-    server is down.
-    """
-    base = os.environ["DATABASE_URL"]
-    name = f"haputele_mig_{uuid.uuid4().hex[:8]}"
-    admin_url = base.rsplit("/", 1)[0] + "/postgres"
-    scratch_url = base.rsplit("/", 1)[0] + "/" + name
-
-    conn = _connect(admin_url)
-    try:
-        with conn.cursor() as cur:
-            cur.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-    finally:
-        conn.close()
-
-    try:
-        yield scratch_url
-    finally:
-        conn = _connect(admin_url)
-        try:
-            with conn.cursor() as cur:
-                # FORCE (PG13+) so a leaked connection can't leave the
-                # database behind for the next run to collide with.
-                cur.execute(
-                    sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
-                        sql.Identifier(name)
-                    )
-                )
-        finally:
-            conn.close()
-
-
-@pytest.fixture
 def at_0016(scratch_db):
     """Scratch database walked to the revision just before 0017."""
-    proc = _alembic(scratch_db, "upgrade", _REV_0016)
-    assert proc.returncode == 0, _output(proc)
+    proc = run_alembic(scratch_db, "upgrade", _REV_0016)
+    assert proc.returncode == 0, alembic_output(proc)
     return scratch_db
 
 
@@ -168,8 +92,8 @@ def at_0016(scratch_db):
 def test_upgrade_reports_offenders_without_touching_them(at_0016):
     _seed(at_0016, " alice", "bo b")
 
-    proc = _alembic(at_0016, "upgrade", "head")
-    out = _output(proc)
+    proc = run_alembic(at_0016, "upgrade", "head")
+    out = alembic_output(proc)
 
     # The headline property. A nonzero exit here is an API crash loop.
     assert proc.returncode == 0, out
@@ -193,8 +117,8 @@ def test_upgrade_reports_offenders_without_touching_them(at_0016):
     # being head: that only held while 0017 *was* the latest migration, and it
     # broke the moment 0018 landed. What 0017 itself did is asserted above, via
     # the constraint state and the untouched offenders.
-    current = _alembic(at_0016, "current")
-    assert _REV_0016 not in _output(current)
+    current = run_alembic(at_0016, "current")
+    assert _REV_0016 not in alembic_output(current)
 
 
 def test_not_valid_constraint_still_rejects_new_whitespace_writes(at_0016):
@@ -205,9 +129,9 @@ def test_not_valid_constraint_still_rejects_new_whitespace_writes(at_0016):
     scan waits for a human.
     """
     _seed(at_0016, " alice")
-    assert _alembic(at_0016, "upgrade", "head").returncode == 0
+    assert run_alembic(at_0016, "upgrade", "head").returncode == 0
 
-    conn = _connect(at_0016)
+    conn = connect(at_0016)
     try:
         with conn.cursor() as cur, pytest.raises(errors.CheckViolation):
             cur.execute(
@@ -229,18 +153,18 @@ def test_upgrade_validates_when_no_offenders_exist(at_0016):
     """
     _seed(at_0016, "alice")
 
-    proc = _alembic(at_0016, "upgrade", "head")
-    assert proc.returncode == 0, _output(proc)
-    assert "MANUAL REMEDIATION REQUIRED" not in _output(proc)
+    proc = run_alembic(at_0016, "upgrade", "head")
+    assert proc.returncode == 0, alembic_output(proc)
+    assert "MANUAL REMEDIATION REQUIRED" not in alembic_output(proc)
 
     assert _convalidated(at_0016) is True
     assert _usernames(at_0016) == ["alice"]
 
 
 def test_constraint_rejects_whitespace_after_a_clean_upgrade(at_0016):
-    assert _alembic(at_0016, "upgrade", "head").returncode == 0
+    assert run_alembic(at_0016, "upgrade", "head").returncode == 0
 
-    conn = _connect(at_0016)
+    conn = connect(at_0016)
     try:
         with conn.cursor() as cur, pytest.raises(errors.CheckViolation):
             cur.execute(
@@ -260,7 +184,7 @@ def test_upgrade_is_idempotent_when_the_constraint_already_exists(at_0016):
     constraint as a hotfix. Either way the migration must not die with
     DuplicateObject on the next container start.
     """
-    conn = _connect(at_0016)
+    conn = connect(at_0016)
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -270,15 +194,15 @@ def test_upgrade_is_idempotent_when_the_constraint_already_exists(at_0016):
     finally:
         conn.close()
 
-    proc = _alembic(at_0016, "upgrade", "head")
-    assert proc.returncode == 0, _output(proc)
+    proc = run_alembic(at_0016, "upgrade", "head")
+    assert proc.returncode == 0, alembic_output(proc)
     assert _convalidated(at_0016) is True
 
 
 def test_downgrade_drops_the_constraint(at_0016):
-    assert _alembic(at_0016, "upgrade", "head").returncode == 0
+    assert run_alembic(at_0016, "upgrade", "head").returncode == 0
     assert _convalidated(at_0016) is True
 
-    proc = _alembic(at_0016, "downgrade", _REV_0016)
-    assert proc.returncode == 0, _output(proc)
+    proc = run_alembic(at_0016, "downgrade", _REV_0016)
+    assert proc.returncode == 0, alembic_output(proc)
     assert _convalidated(at_0016) is None

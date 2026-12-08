@@ -3,19 +3,22 @@
 * Do not edit manually.
 */
 
-import type { Options, RequestResult } from '../.kubb/client'
+import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
 import type { ResetPasswordAccountsUsernameResetPasswordPostOptions, ResetPasswordAccountsUsernameResetPasswordPostResponses } from '../types/ResetPasswordAccountsUsernameResetPasswordPost'
-import { client } from '../.kubb/client'
+import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
 
 /**
+ * `POST /accounts/{username}/reset-password`
  * @description Set a new password for an operating account (handed to the user
  * out-of-band — operating accounts carry no email for a reset link), or
  * change the sys-admin's own password.
+ * Either way every existing session of the account ends. When the
+ * sys-admin changes their own password, this browser gets a fresh
+ * session, so only the others are signed out.
  * @summary Reset Password
- * {@link /accounts/:username/reset-password}
  */
-export function resetPasswordAccountsUsernameResetPasswordPost<ThrowOnError extends boolean = true>(options: Options<ResetPasswordAccountsUsernameResetPasswordPostOptions, ThrowOnError>): Promise<RequestResult<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>> {
-  const { client: request = client, ...config } = options
+export function resetPasswordAccountsUsernameResetPasswordPost<ThrowOnError extends boolean = true>(options: Options<ResetPasswordAccountsUsernameResetPasswordPostOptions, ThrowOnError>): Unwrappable<RequestResult<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>> {
+  const { client: apiClient = client, ...config } = options
 
-  return request({ method: 'POST', url: '/accounts/{username}/reset-password', security: [{ type: 'apiKey', name: 'session', in: 'cookie' }], ...config }) as Promise<RequestResult<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>>
+  return withUnwrap(apiClient<ResetPasswordAccountsUsernameResetPasswordPostResponses, ThrowOnError>({ method: 'POST', url: '/accounts/{username}/reset-password', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }
