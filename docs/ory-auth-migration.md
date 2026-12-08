@@ -1,6 +1,6 @@
 # Moving HapuTele auth to Ory Kratos and Hydra
 
-**Status:** proposed design, revised after an independent code review and a security review (2026-11-25). The dev Ory stack (`ory/`, `docker-compose.yml`) runs and passes `ory/smoke.py`. No app code uses Ory yet.
+**Status:** proposed design, revised after an independent code review and a security review (2026-11-25), and again after a review of this plan (2026-12-08). Phase 1 (revocable sessions, no Ory) shipped in #213. The dev Ory stack (`ory/`, the `ory` profile of `docker-compose.yml`) runs and passes `ory/smoke.py`. No app code uses Ory yet.
 
 **Evidence labels**
 - **[code]**: checked in this repo.
@@ -61,7 +61,7 @@
 | 4 | Hydra 302s to `urls.consent`. It does this **even with `skip_consent: true`**: the request arrives with `skip=false` and `client.skip_consent=true`. | [verified-live] |
 | 5 | The consent handler reads `GET /admin/oauth2/auth/requests/consent`. For the first-party client it calls `PUT …/consent/accept` with `grant_scope=["openid"]` and `session.id_token.preferred_username`, then 302s to `redirect_to`. | [verified-live] |
 | 6 | Hydra 303s to `/api/auth/callback?code&state`. FastAPI exchanges the code (`client_secret_basic` plus PKCE) over the compose network, then validates the ID token: JWKS signature, `iss`, `aud`, `exp` and `nonce`. | [verified-live]; claims `amr, at_hash, aud, auth_time, exp, iat, iss, jti, nonce, preferred_username, rat, sid, sub` |
-| 7 | FastAPI loads the account whose `kratos_identity_id` equals `sub` and runs the post-login checks (disabled; doctor pending, rejected or inactive). It then calls `create_token` and `set_session_cookies` and redirects to `next`. | [code] `security.py:57-110` |
+| 7 | FastAPI loads the account whose `kratos_identity_id` equals `sub` and runs the post-login checks (disabled; doctor pending, rejected or inactive). It then calls `create_token` and `set_session_cookies` and redirects to `next`. | [code] `security.py:64-77,107-138` |
 
 ### 2.3 The app session
 
@@ -69,7 +69,7 @@
   - There's no JWKS fetch per request, the role comes from the database, and the `sv` claim works.
   - The ID token's default lifetime is 1h, so carrying it would force refreshes.
   - The raw ID token is kept only in an HttpOnly `oidc_idt` cookie scoped to `Path=/api/auth/`, used as `id_token_hint` at logout.
-  - Every app-signed token carries a `typ` claim (`session`, `oidc_tx`, `setup`), and each decoder checks it. They share `JWT_SECRET`, and today `decode_token` checks neither `typ` nor `aud`.
+  - Every app-signed token carries a `typ` claim (`session`, `oidc_tx`, `setup`), and each decoder checks it (since Phase 1 for `session` and `setup`). They share `JWT_SECRET`.
 - **Lifetime:** `exp = min(now + JWT_EXPIRE_MIN, auth_time + Kratos session lifespan)`, which is 8h.
   - **No refresh tokens.** With the client's scope limited to `openid`, Hydra issues none [verified-live].
   - **No `prompt=none` iframe.** When the app JWT expires, the existing 401 → `/login` → `/api/auth/login` path signs the user in again. This is silent while the Kratos session is alive.
@@ -114,10 +114,10 @@
   - dev: `http://localhost:3000/api/auth/callback`, plus `http://localhost:8000/auth/callback` for backend-only contract tests;
   - prod: `https://<domain>/api/auth/callback` only (never the `localhost` URIs);
   - post-logout: `…/login`.
-- **Bootstrap:** `hydra import oauth2-client` isn't idempotent, so add `app/scripts/ensure_oidc_client.py` and run it from `backend/entrypoint.sh` after Alembic.
+- **Bootstrap:** `hydra import oauth2-client` isn't idempotent, so add `app/scripts/ensure_oidc_client.py`, run by a one-shot `hydra-client` compose job once `hydra` is healthy, like the migrate jobs.
   - It GETs `/admin/clients/haputele-web`, POSTs if the client is missing, and PUTs if it differs.
   - The client secret comes from env.
-  - The entrypoint runs under `set -e`, so the script retries until Hydra answers instead of failing on the first error. `api` also depends on Hydra being healthy.
+  - **Not from `api`'s entrypoint, and `api` doesn't depend on Hydra.** The entrypoint runs under `set -e`, so a step there that waits for Hydra would keep the whole app down whenever Hydra is, even for users with a valid session. `api` starts on its own. Only `/auth/login`, the callback and the consent and logout handlers need Hydra, and they answer 503 `identity_unavailable` while it's down.
 - **For SSO:** every login, password or SSO, reaches the app as the same kind of ID token. Its `amr` claim (`password` or `oidc`) lets the callback enforce "SSO required for institution X" (§9.3).
 
 ### 2.7 Routing and cookies
@@ -133,7 +133,9 @@
   - In prod these become path allowlists rather than whole-prefix proxies (§8.5).
 - **Dev, later:** add Next.js rewrites for `/.ory/kratos/public/:path*` and `/.ory/hydra/:path*`, so dev matches prod. Whether `Set-Cookie` and `Location` pass through cleanly is [inferred]; spike it.
 - **Never expose the admin ports** (4434 and 4445). They are unauthenticated: the Kratos admin API can create identities and issue recovery codes, and the Hydra admin API can accept a login for any subject.
-  - In prod, publish no admin ports at all, and put Kratos's and Hydra's admin listeners on an internal-only compose network that only `api` joins ([production checklist](https://www.ory.com/docs/kratos/guides/production)).
+  - In prod, publish no admin ports at all ([production checklist](https://www.ory.com/docs/kratos/guides/production)).
+  - **A separate network isn't enough by itself.** Compose networks attach to containers, not to listeners: Kratos and Hydra must share a network with Caddy for their public ports, and an admin listener on `0.0.0.0` answers there too. Kratos and Hydra also call each other's admin APIs (`oauth2_provider.url`, `urls.identity_provider.url`), so both need the internal network, not only `api`.
+  - **So:** put `api`, `kratos` and `hydra` on an internal `ory_admin` network with fixed addresses, and bind each admin listener to its container's `ory_admin` address (`serve.admin.host`). `api` and the cross-calls use aliases that exist only on that network (`kratos-admin:4434`, `hydra-admin:4445`). Caddy, the frontend and LiveKit never join `ory_admin` [inferred; to verify in the Phase 0 spikes].
   - Dev publishes them on loopback, for the smoke test.
 - **The Kratos webhook never goes through Caddy.** `api` serves `/internal/kratos/events` on a second, internal-only listener (port 8001), which Caddy doesn't proxy. A denylist rule in front of `/api/*` would be fragile.
 - **Cookies are host-only** (`COOKIE_DOMAIN` empty, `variables.tf:69`), `SameSite=Lax`, `path=/`.
@@ -183,6 +185,7 @@ This is `ory/kratos/identity.schema.json` [verified-live]:
 
 - **Every account must have an email, but not a working mailbox.** Today only doctors have one: `doctor.email` is NOT NULL, while `accounts` has no email column and admin and health worker accounts carry only a free-text `contact` [code].
   - **`accounts.email`** is a lowercased `String(320)` with a partial unique index `WHERE email IS NOT NULL`. It is the login email and mirrors the Kratos trait for listing, search and Resend.
+  - **`doctor.email` is `String(255)`** (`models.py:64`). `0020` widens it to 320, so one `NewEmail` rule fits both columns.
   - **It stays nullable.** A rejected doctor's account row is a tombstone: reject sets its `email` and `kratos_identity_id` to NULL, and `doctor.email` keeps the audit copy. Rejected doctors keep their email on purpose: the partial index `doctor_one_live_email_idx` (`0014_doctor_status_audit.py:27-31`) lets a reapply reuse the address [code]. The identity service makes the email required for every live account.
   - **`doctor.email` stays** as the doctor's profile and audit copy (D22). The identity service writes it together with `accounts.email` while the doctor is live, so its current readers (`doctors.py`, `doctor_invites.py`, the onboarding peek) keep working.
   - **Every write goes through the identity service:** `create_doctor`, `consume_new_doctor`, `update_doctor`, account create and update, and setup. It writes Kratos first, then the app.
@@ -195,7 +198,7 @@ This is `ory/kratos/identity.schema.json` [verified-live]:
     - `send_email` treats the domain as suppressed.
   - **Validation:**
     - Kratos accepts it [verified-live].
-    - The app's `EmailStr` (`pydantic` 2.13.4 with `email-validator` 2.3.0) rejects any `.local` address as a special-use name, as it does `.invalid` [verified-live].
+    - The app's `EmailStr` (`pydantic` 2.14.4 with `email-validator` 2.4.0) rejects any `.local` address as a special-use name, as it does `.invalid` [verified-live].
     - `NewEmail` therefore accepts exactly `@<PLACEHOLDER_EMAIL_DOMAIN>` through a targeted rule, and sends every other address through `EmailStr` unchanged.
     - Don't remove `local` from email-validator's global special-use list: that would also admit addresses like `x@printer.local` [verified-live].
     - The frontend's zod `.email()` and `type="email"` should accept it [inferred].
@@ -318,34 +321,34 @@ There's no distributed transaction between Kratos and the app.
 
 | # | Responsibility | Where today [code] | After | Notes |
 |---|---|---|---|---|
-| 1 | Password hashing and storage (bcrypt `$2b$12$`) | `security.py:23-55`, `models.py:25` | K | Nothing is imported. Kratos uses bcrypt, cost 12, which is light on memory (§8.5). |
+| 1 | Password hashing and storage (bcrypt `$2b$12$`) | `security.py:23-61`, `models.py:31` | K | Nothing is imported. Kratos uses bcrypt, cost 12, which is light on memory (§8.5). |
 | 2 | Password policy (min 10, weak list, no edge whitespace) | `services/credentials.py:43-116`, `frontend/src/lib/credentials.ts` | K (self-service) + A (admin-set) | Kratos has `min_password_length: 10`, its HIBP check and the similarity check. The app keeps `NewPassword` for every password it sends to the admin API (admin-set, setup, onboarding), which accepts anything [verified-live]. The username rules go. |
-| 3 | Login | `routers/auth.py:28-68`, `frontend/src/app/login/page.tsx:77-88` | K + H (flow), A (UI) | By email, case-insensitive. The local login is deleted. |
-| 4 | Post-login checks: disabled, doctor rejected or pending | `routers/auth.py:44-59` | A | In the callback (`post_login_gate`), then on every request through `sv` and `disabled_at`. `Doctor.active` isn't checked today (D4). |
-| 5 | Session issuance (HS256 JWT, 8h, HttpOnly cookie) | `security.py:34-42,55-86`, `config.py:49-59` | A | Unchanged cookie, minted in the callback, with `sv` added and `exp` capped by `auth_time`. |
-| 6 | Session validation per request | `deps.py:53-71` | A | Unchanged, plus one primary-key read for `sv` and `disabled_at`. |
-| 7 | Logout and server-side revocation | `routers/auth.py:71-82`: clears cookies only, so a copied JWT stays valid | A + H + K | `sv` makes revocation immediate; Hydra logout ends the Hydra and Kratos sessions. |
-| 8 | CSRF for the API | `security.py:68-76`, `deps.py:37-50`, `generated-api-client.ts:36-44` | A | Unchanged; the cookie is minted in the callback. |
-| 9 | Role checks and management rights | `deps.py:74-80`, `routers/accounts.py:59-76` | A | Unchanged. |
+| 3 | Login | `routers/auth.py:55-80`, `frontend/src/app/login/page.tsx:77-88` | K + H (flow), A (UI) | By email, case-insensitive. The local login is deleted. |
+| 4 | Post-login checks: disabled, doctor rejected, inactive or pending (`post_login_gate`, Phase 1) | `routers/auth.py:28-52` | A | In the callback, then on every request through `sv` and `disabled_at`. |
+| 5 | Session issuance (HS256 JWT, 8h, HttpOnly cookie) | `security.py:64-77,107-138`, `config.py:49-59` | A | Unchanged cookie (`sv` and `typ` since Phase 1), minted in the callback, with `exp` capped by `auth_time`. |
+| 6 | Session validation per request | `deps.py:70-103` | A | Unchanged. Since Phase 1 it reads the account once per request, for `sv`, role and `disabled_at`. |
+| 7 | Logout and server-side revocation | `routers/auth.py:82-92`; `services/sessions.py` (`sv++`, Phase 1) | A + H + K | Hydra logout also ends the Hydra and Kratos sessions. |
+| 8 | CSRF for the API | `security.py:97-104`, `deps.py:40-53`, `generated-api-client.ts:36-44` | A | Unchanged; the cookie is minted in the callback. |
+| 9 | Role checks and management rights | `deps.py:106-112`, `routers/accounts.py:67-84` | A | Unchanged. |
 | 10 | Record-ownership checks | `routers/appointments.py:57`, `availability.py:29`, `consultations.py:29`, `attachments.py:52`, `preconsult.py:201`, `services/capture.py:95-103` | A | Unchanged; `username` stays the key. |
 | 11 | Sys-admin singleton | `alembic/versions/0006_system_init.py:63-64` | A | Unchanged. |
-| 12 | First-run setup token and bearer JWT | `scripts/bootstrap_setup_token.py`, `routers/setup.py:60-97,152-168`, `middleware/setup_gate.py` | A | Unchanged; still needs `JWT_SECRET`. |
-| 13 | Sys-admin creation at `/setup/initialize` | `routers/setup.py:171-262` | K+A | Creates the identity; still mints the app cookie (D14). |
-| 14 | Operating-account roster, create, profile edit | `routers/accounts.py:126-305` | A + K+A | Adds `email`; drops the typed username. |
-| 15 | Admin password reset | `routers/accounts.py:312-326`, `routers/doctors.py:803-808` | K+A | Set a password or send a reset invite; `sv++`; revoke sessions. Who may reset whom is unchanged. |
-| 16 | Sys-admin changes own password (no current-password check today) | `routers/accounts.py:247-265`, `frontend/src/components/sysadmin/self-account-form.tsx:35` | K | Settings flow with a privileged session. The app's self-reset path is removed at cutover. |
-| 17 | Disable / enable | `routers/accounts.py:329-358`, `models.py:27-31` | A + K+A | `disabled_at` and `sv++`, plus identity `inactive`. |
-| 18 | Hard delete of an operating account | `routers/accounts.py:361-392` | A then K | The reference check gains `CaptureSession.created_by` (Appendix B). |
-| 19 | Legacy doctor create, with or without password | `routers/doctors.py:113-207` | K+A | Without a password, it's an admin recovery code emailed by the app. |
-| 20 | Rotation invite and reissue | `routers/doctors.py:210-225,493-523`, `services/doctor_invites.py:57-84,253-281`, `routers/doctor_onboarding.py:140-150` | K + A | `POST /admin/recovery/code`; the app emails it through Resend. |
-| 21 | New-doctor invite by email | `routers/doctors.py:228-340`, `services/doctor_invites.py:87-233` | A | Unchanged. |
-| 22 | New-doctor onboarding submit | `routers/doctor_onboarding.py:152-197`, `services/doctor_invites.py:284-376` | K+A | No username field. |
-| 23 | Approve, reject, reapply | `routers/doctors.py:343-490` | A (+K on reject) | Reject deletes the identity. |
-| 24 | Deactivate a doctor | `routers/doctors.py:841-850` | A (+K, D4) | |
-| 25 | Purge a rejected doctor | `routers/doctors.py:853-892` | A + K | Must also delete any identity, or PII stays in Kratos. |
-| 26 | Doctor email change by admin | `routers/doctors.py:777-828` | K+A | It changes the doctor's login. |
+| 12 | First-run setup token and bearer JWT | `scripts/bootstrap_setup_token.py`, `routers/setup.py:61-98,153-169`, `middleware/setup_gate.py` | A | Unchanged; still needs `JWT_SECRET`. |
+| 13 | Sys-admin creation at `/setup/initialize` | `routers/setup.py:172-266` | K+A | Creates the identity; still mints the app cookie (D14). |
+| 14 | Operating-account roster, create, profile edit | `routers/accounts.py:134-313` | A + K+A | Adds `email`; drops the typed username. |
+| 15 | Admin password reset | `routers/accounts.py:320-355`, `routers/doctors.py:805-811` | K+A | Set a password or send a reset invite; `sv++`; revoke sessions. Who may reset whom is unchanged. |
+| 16 | Sys-admin changes own password (no current-password check today) | `routers/accounts.py:255-273`, `frontend/src/components/sysadmin/self-account-form.tsx:35` | K | Settings flow with a privileged session. The app's self-reset path is removed at cutover. |
+| 17 | Disable / enable | `routers/accounts.py:357-387`, `models.py:33-37` | A + K+A | `disabled_at` and `sv++`, plus identity `inactive`. |
+| 18 | Hard delete of an operating account | `routers/accounts.py:390-423` | A then K | The reference check covers `CaptureSession.created_by` since Phase 1. |
+| 19 | Legacy doctor create, with or without password | `routers/doctors.py:114-208` | K+A | Without a password, it's an admin recovery code emailed by the app. |
+| 20 | Rotation invite and reissue | `routers/doctors.py:211-226,495-525`, `services/doctor_invites.py:58-85,254-284`, `routers/doctor_onboarding.py:140-150` | K + A | `POST /admin/recovery/code`; the app emails it through Resend. |
+| 21 | New-doctor invite by email | `routers/doctors.py:229-341`, `services/doctor_invites.py:88-234` | A | Unchanged. |
+| 22 | New-doctor onboarding submit | `routers/doctor_onboarding.py:152-197`, `services/doctor_invites.py:287-379` | K+A | No username field. |
+| 23 | Approve, reject, reapply | `routers/doctors.py:344-492` | A (+K on reject) | Reject deletes the identity. |
+| 24 | Deactivate a doctor | `routers/doctors.py:847-857` | A (+K, D4) | |
+| 25 | Purge a rejected doctor | `routers/doctors.py:860-899` | A + K | Must also delete any identity, or PII stays in Kratos. |
+| 26 | Doctor email change by admin | `routers/doctors.py:779-834` | K+A | It changes the doctor's login. |
 | 27 | Transactional mail and suppression list | `services/email.py:79-186` | A | Unchanged. |
-| 28 | `/auth/me`, `/sysadmin/me` | `routers/auth.py:85-87`, `routers/sysadmin.py:41-55` | A | Unchanged. |
+| 28 | `/auth/me`, `/sysadmin/me` | `routers/auth.py:95-97`, `routers/sysadmin.py:41-55` | A | Unchanged. |
 | 29 | Frontend bootstrap, logout, 401 redirect | `frontend/src/lib/auth.tsx:58-107`, `generated-api-client.ts:46-55` | A | Logout navigates to `{redirectTo}`. |
 | 30 | LiveKit identity `hw-{username}` | `routers/preconsult.py:186-206` | A | Unchanged. |
 | 31 | Rate limiting on login, setup and recovery | none (`routers/setup.py:9-11` TODO) | A + proxy | Required before cutover (§3.7). |
@@ -415,31 +418,16 @@ There's no distributed transaction between Kratos and the app.
   - No Ory Python SDK: the PyPI clients lag at 25.4.0, and about 15 endpoints are needed, so write thin httpx clients.
 - **(b) `config.py`:** add the env settings above. `JWT_SECRET` and `JWT_EXPIRE_MIN` stay: they sign the app cookie, the setup JWT and `oidc_tx`.
 - **(c) `security.py`**
-  - `create_token(subject, role, session_version, expires_at=None)` adds `sv` and `typ: "session"`. `decode_token` requires the expected `typ`.
+  - Phase 1 (done) added `sv`, `typ` and the required claims. Phase 2 adds `expires_at=None` to `create_token`, for the `auth_time` cap.
   - Add helpers for the per-`state` `oidc_tx_<prefix>` cookie (10 min, HttpOnly, Lax, `typ: "oidc_tx"`, deleted once used) and the `oidc_idt` cookie (`Path=/api/auth/`).
   - `clear_session_cookies` also clears `oidc_idt`.
   - `hash_password`, `verify_password` and the `bcrypt` dependency are deleted, along with their callers in `auth.py`, `accounts.py`, `doctors.py`, `setup.py`, `doctor_invites.py` and `demo_invite.py`.
-- **(d) `deps.py`**
-  - Restore `import jwt` (Appendix B).
-  - `current_user` gains a `db: Session = Depends(db_dep)` parameter (it has none today, `deps.py:53-57`) and one primary-key read:
-  ```python
-  payload = decode_token(token, typ="session")   # existing error mapping
-  sub, role, sv = payload.get("sub"), payload.get("role"), payload.get("sv")
-  if not sub or not role or sv is None:          # keep today's guard; no sv = invalid
-      raise unauthorized("invalid_token")
-  acct = db.get(Account, sub)
-  if acct is None or acct.role != role or acct.disabled_at is not None \
-     or acct.session_version != sv:
-      raise unauthorized("session_revoked")
-  _verify_csrf_for_unsafe(request, csrf_token)
-  return CurrentUser(username=sub, role=role)
-  ```
-  - `require_role` is unchanged.
+- **(d) `deps.py`:** done in Phase 1. `current_user` reads the account once and checks `sv`, role and `disabled_at` (`deps.py:70-103`). `require_role` is unchanged.
 - **(e) `models.py`**
-  - **Phase 1:** `Account` adds `session_version` (int, not null, default 0).
+  - **Phase 1 (done):** `Account.session_version`, random at creation, so a recreated username can't match an old token.
   - **Phase 2:** `Account` adds `email` (nullable, lowercased, partial unique index `WHERE email IS NOT NULL`), `kratos_identity_id` (UUID, nullable, unique), `invite_issued_at` and `invite_expires_at`, and drops `password`.
-- **(f) Alembic** (head is `0018` today). Schema only; no data is migrated:
-  - `0019_account_session_version` (Phase 1);
+- **(f) Alembic** (head is `0019`). Schema only; no data is migrated:
+  - `0019_account_session_version` (Phase 1, done);
   - `0020_account_identity` (Phase 2);
   - `0021_institutions` (SSO-1).
 - **(g) New `services/identity.py`**
@@ -462,7 +450,7 @@ There's no distributed transaction between Kratos and the app.
   - `end_session_url(idt, state)`;
   - a `HydraAdmin` client for consent, logout and login-session revocation.
 - **(i) `routers/auth.py`**
-  - Extract `post_login_gate(db, acct)` from the existing login checks, and add the `Doctor.active` check (D4). Phase 1.
+  - `post_login_gate(db, acct)` exists since Phase 1 (with D4); the callback calls it.
   - `POST /auth/login`, the local password login, is deleted.
   - **New endpoints:**
 
@@ -494,7 +482,6 @@ There's no distributed transaction between Kratos and the app.
   - `reset`: `sv++`, commit, then `set_password` + revoke, or issue a code and email it.
   - `disable` / `enable`: `sv++` on disable, commit, then `set_active`.
   - `delete`: commit, then identity delete.
-  - `_account_is_referenced` adds `CaptureSession.created_by` (Appendix B).
   - The `_self_editable_account` password path is removed (§4, row 16).
 - **(o) Unchanged:** `middleware/setup_gate.py`.
 - **(p) `services/credentials.py`:** keep the 72-byte cap (`password_too_long`), already on `main` since `ce6580e`, because Kratos's bcrypt rejects longer passwords. Drop the username rules and add `NewEmail` (lowercased, ≤ 320): `EmailStr`, except that addresses at exactly `PLACEHOLDER_EMAIL_DOMAIN` pass through a targeted rule (§3.2). Use it everywhere an email is accepted, including `DoctorBase.email` (`schemas.py:76`) and `DoctorUpdate.email` (`schemas.py:191`).
@@ -590,7 +577,7 @@ There's no distributed transaction between Kratos and the app.
 3. **Kratos and the app DB drifting apart.** Mitigated by the order of operations (§3.4), reconciliation, and `sv` failing closed.
 4. **Account takeover through recovery or invites:** brute-forced recovery codes until §3.7 is in place, and wrong email addresses because nothing is verified (§3.2).
 5. **Everyone starts over at cutover:** admins recreate accounts, doctors are re-invited, and staff learn to sign in with an email. Plan the comms and the admins' time.
-6. **Ory availability becomes login availability.** Existing app sessions keep working while Kratos or Hydra is down; only new logins need them.
+6. **Ory availability becomes login availability.** Existing app sessions keep working while Kratos or Hydra is down, and `api` starts without them (§2.6). New logins, and admin actions that write to Kratos, wait.
 7. **No per-account login lockout** in Kratos OSS; per-IP limits only (§3.7).
 8. **Memory on a 2 GB VM** that already runs LiveKit, now with two more Go services [inferred].
 9. **i18n** of Kratos UI messages and recovery mail for Sinhala and Tamil.
@@ -603,14 +590,18 @@ There's no distributed transaction between Kratos and the app.
 
 ### 7.1 Starting up
 
-- **Assumption:** production starts from an empty database at cutover.
+- **Production must be empty at cutover, and the runbook checks it.** It is pre-launch today (#121), but cutover is weeks away. If real rows exist by then:
+  - the first-run wizard won't run on an initialized system, and `accounts_one_sysadmin_idx` allows only one sys-admin;
+  - the `NO ACTION` foreign keys in §7.3 stop old accounts that created clinical rows from being deleted.
+  - So decide before the window: either the data is disposable and the runbook resets the database to a fresh schema, or the hard cutover, decided for an empty system, needs revisiting.
+- **Old app cookies can't come back.** Recreated accounts start at a random `session_version` (Phase 1), so a token minted before cutover can't match a new account with the same derived username. Rotating `JWT_SECRET` at cutover would also end them, once §8.3 makes rotating a secret safe.
 - The first-run wizard creates the sys-admin, with a Kratos identity.
 - Accounts are recreated through the normal flows: the sys-admin creates admins, admins create health workers, and doctors are invited again.
 
 ### 7.2 Building and releasing it
 
 - **Phase 1 ships to production on its own.** It doesn't touch Ory.
-- **Phase 2 lands on an integration branch** (`feature/ory-auth`), with one PR per issue targeting it, and merges to `main` once complete.
+- **Phase 2 lands on an integration branch** (`feature/ory-auth`), with one PR per issue targeting it. It merges to `main` only once Phase 3 is live and the Phase 4 runbook is ready: the merge itself ships nothing, but every deploy after it is the cutover.
   - `main` then stays deployable for hotfixes in the meantime.
   - Deploys are manual (`deploy.yml` is `workflow_dispatch`), so nothing ships by accident either way.
 - **Cutover day:**
@@ -625,12 +616,12 @@ These foreign keys reference `accounts.username` [code]:
 
 | Column | Defined at | On delete |
 |---|---|---|
-| `doctor.username` (UNIQUE) | `models.py:43-45`, `0001_initial_schema.py:47-48` | CASCADE |
-| `doctor.approved_by`, `doctor.rejected_by` | `models.py:83-88`, `0014` | SET NULL |
-| `doctor_availability.created_by` | `models.py:194-196`, `0002` | NO ACTION (blocks the delete) |
-| `appointment_attachments.uploaded_by` | `models.py:258-260`, `0005` | NO ACTION (blocks the delete) |
-| `queue_entries.created_by` | `models.py:315-317`, `0003` | NO ACTION (blocks the delete) |
-| `capture_sessions.created_by` | `models.py:423-425`, `0015` | NO ACTION (blocks the delete) |
+| `doctor.username` (UNIQUE) | `models.py:58-60`, `0001_initial_schema.py:47-48` | CASCADE |
+| `doctor.approved_by`, `doctor.rejected_by` | `models.py:98-103`, `0014` | SET NULL |
+| `doctor_availability.created_by` | `models.py:209-211`, `0002` | NO ACTION (blocks the delete) |
+| `appointment_attachments.uploaded_by` | `models.py:273-275`, `0005` | NO ACTION (blocks the delete) |
+| `queue_entries.created_by` | `models.py:330-332`, `0003` | NO ACTION (blocks the delete) |
+| `capture_sessions.created_by` | `models.py:438-440`, `0015` | NO ACTION (blocks the delete) |
 
 `username` is also used without a foreign key in `preconsult.py:193` (the LiveKit identity), `services/capture.py:103`, and the ownership checks in §4, row 10.
 
@@ -638,7 +629,8 @@ Switching to UUIDs or emails would rewrite 7 columns on clinical tables and abou
 
 ### 7.4 Rollback
 
-- Redeploy the previous image (the `image_tag` input of `.github/workflows/deploy.yml`), and restore the pre-cutover database backup.
+- **Restore all three databases** from the pre-cutover backups: the app DB, and `kratos` and `hydra` (empty then, so dropping and recreating them also works). Restoring only the app DB leaves identities in Kratos, and a second cutover attempt fails with `email_taken`.
+- **Then redeploy the previous image** (the `image_tag` input of `.github/workflows/deploy.yml`). Its entrypoint runs `alembic upgrade head`, so it only starts on a database at a revision it knows: restore first, or run `alembic downgrade` from the new image. This holds for every release with a migration, Phase 1's `0019` included.
 - Anything created after cutover is lost, so decide within the maintenance window.
 
 ---
@@ -649,20 +641,20 @@ Switching to UUIDs or emails would rewrite 7 columns on clinical tables and abou
 
 As in `docker-compose.yml`, with exact tags pinned:
 - **`ory-db-init`:** creates the `kratos` and `hydra` databases if missing.
-- **`kratos-migrate` and `hydra-migrate`:** `migrate sql --read-from-env --yes`, run once. Back up before every migration.
+- **`kratos-migrate` and `hydra-migrate`:** `migrate sql --read-from-env --yes`. Dev runs them on every `up`. Prod runs them only from the upgrade runbook, after a backup (a `migrate` profile or an Ansible step), never on a plain `up`.
 - **`kratos`:** `serve --watch-courier`. **`hydra`:** `serve all`. Both have health checks on `/health/ready`.
 - **Mailpit** in dev and CI only.
 - **Prod differs from dev:**
   - no `--dev` flag; Ory's production guide says not to run it;
-  - no published admin ports; admin listeners on an internal-only network that only `api` joins (§2.7);
+  - no published admin ports; admin listeners bound to the `ory_admin` network, which Caddy, the frontend and LiveKit don't join (§2.7);
   - no Mailpit; it shows every recovery code;
-  - `api` depends on both services being healthy.
+  - `api` doesn't depend on them (§2.6); a one-shot `hydra-client` job registers the OIDC client.
 
 ### 8.2 Database
 
 - **Separate `kratos` and `hydra` databases** in the app's Postgres 16.
   - Dev uses the app's role.
-  - **Prod gives each its own role.** With one shared role, an SQL injection in the app would reach the Kratos password hashes.
+  - **Prod gives each its own role, and the app's role stops being a superuser.** With one shared role, an SQL injection in the app would reach the Kratos password hashes. Today prod's `DATABASE_URL` uses `POSTGRES_USER` (`deployment/locals.tf:12`), which the postgres image makes a superuser, and a superuser reads every database. So Phase 3 also gives the app a non-superuser role that owns only the app database, and leaves the superuser to maintenance and backups.
   - `sslmode=disable` is acceptable only because Postgres and the Ory services share one host and compose network.
 - **Prod database creation:** the data directory already exists, so `docker-entrypoint-initdb.d` won't run. Use an idempotent Ansible task, or the same `ory-db-init` job.
 
@@ -686,7 +678,9 @@ As in `docker-compose.yml`, with exact tags pinned:
 
 ### 8.4 Backups
 
-Dump the app DB, then `kratos`, then `hydra`, and restore them together.
+- Dump the app DB, then `kratos`, then `hydra`, and restore them together.
+- **A dump is only useful with the secrets it was made under.** Hydra encrypts its signing keys and client secrets with `secrets.system`, and Kratos encrypts with `secrets.cipher`. Keep the secrets in the vault for as long as the dumps, and rotate them only the documented way, keeping the old secret as a fallback.
+- Restore-test on a scratch VM before cutover and after every Ory upgrade.
 
 ### 8.5 Upgrades, footprint and rate limiting
 
@@ -701,12 +695,21 @@ Dump the app DB, then `kratos`, then `hydra`, and restore them together.
 - **VM size:** `small_3_1` is probably 2 GB RAM [inferred]. Expect tens to low hundreds of MB per Ory service. Don't switch to argon2, which uses 128 MB per hash by default.
 - **Rate limiting:** none in self-hosted Kratos; see §3.7 for the required design.
 
-### 8.6 Ory Network instead
+### 8.6 Ory Network (rejected, D1)
+
+Recorded for when D1 is revisited (§8.5); not planned.
 
 - **Price:** Production plan $770/year with a $21/month credit, then $0.14 per daily active user per month ([pricing](https://www.ory.com/pricing)).
 - **What you get:** managed patching, a custom domain, PII region choice and managed rate limiting [inferred].
 - **Fit:** the BFF design works unchanged against hosted OAuth2 endpoints [inferred]. It saves about 3–5 person-days of infrastructure work.
 - **Also needed:** custom SMTP for custom templates, and a review of cross-border transfer under Sri Lanka's PDPA. Only staff emails would leave; no patient data goes to Ory.
+
+### 8.7 Audit trail
+
+After cutover, failed logins never reach the app: Kratos handles them. So the record is split, and each half needs a retention.
+- **The app** writes an `auth_events` row (Phase 2, Alembic `0020`) for: sign-in through the callback (with `amr`), refusals at the gate, sign-out, every `sv++` with its reason and actor, admin password sets, disable and enable, deletes, and invites and recovery requests (issued, used, refused). Proposed retention: a year. No policy exists yet.
+- **Kratos** logs login failures in its JSON logs [inferred: check which fields identify the account], and **Caddy** logs every 429. Ship both to the host's journal through the compose logging driver, size-capped, for about 90 days.
+- **Not covered:** a per-account history of failed logins inside the app. Add it only if an incident calls for it.
 
 ---
 
@@ -800,9 +803,9 @@ SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
 
 ## Appendix A. Verified on the dev stack
 
-Run `docker compose up -d kratos hydra`, then `python ory/smoke.py`. It is safe to rerun. All of the following pass on v26.2.0:
+Run `docker compose --profile ory up -d kratos hydra`, then `python3 ory/smoke.py`. It is safe to rerun. All of the following pass on v26.2.0:
 
-- **Imports and identifiers**
+- **Identifiers**
   - Email identifiers are stored lowercased, login with a different case works, and a second identity with the same email in another case gets a 409.
   - With verification disabled, identities have no verifiable addresses, and the verification flow answers "Verification is not allowed because it was disabled".
 - **Login**
@@ -831,13 +834,13 @@ Run `docker compose up -d kratos hydra`, then `python ory/smoke.py`. It is safe 
 - **Disabling works:** once an identity is `inactive`, `whoami` returns 401, and its revoked sessions don't continue a login.
 - **JSON clients** that start a login while a Kratos session exists get 400 "valid session detected".
 
-**App-side check:** the app's `EmailStr` (`pydantic` 2.13.4, `email-validator` 2.3.0) rejects `…@haputele.invalid` and `…@haputele.local` as special-use names, and accepts an ordinary domain. Removing `local` from `email_validator.SPECIAL_USE_DOMAIN_NAMES` admits every `.local` address, not just ours.
+**App-side check:** the app's `EmailStr` (`pydantic` 2.14.4, `email-validator` 2.4.0) rejects `…@haputele.invalid` and `…@haputele.local` as special-use names, and accepts an ordinary domain. Removing `local` from `email_validator.SPECIAL_USE_DOMAIN_NAMES` admits every `.local` address, not just ours.
 - **Earlier finding, before verification was disabled:** admin codes left an address `pending`, while self-service recovery verified it.
 
-## Appendix B. Bugs on `main` fixed in Phase 1
+## Appendix B. Bugs fixed in Phase 1 (#213)
 
-- **`backend/app/deps.py:62-64` uses `jwt.ExpiredSignatureError` and `jwt.PyJWTError` without importing `jwt`.** The import was dropped in `bbe7cda`.
-  - Any expired, tampered or wrong-secret cookie raises a `NameError`, so the client gets a 500 instead of a 401.
-  - The frontend then shows its retry screen instead of sending the user to `/login`.
-- **`backend/app/routers/accounts.py` `_account_is_referenced` misses `capture_sessions.created_by`.** That foreign key has no `ON DELETE`, so it blocks the delete (`0015_capture_sessions.py:44`), and deleting an account that created a capture session returns 500 instead of 409 `account_in_use`.
-- **Login never checks `Doctor.active`** (`routers/auth.py:53-59`), and sessions can't be revoked (`deps.py:53-71`). `sv` fixes the second; D4 decides the first.
+- **`deps.py` used `jwt.ExpiredSignatureError` and `jwt.PyJWTError` without importing `jwt`.** The import was dropped in `bbe7cda`.
+  - Any expired, tampered or wrong-secret cookie raised a `NameError`, so the client got a 500 instead of a 401.
+  - The frontend then showed its retry screen instead of sending the user to `/login`.
+- **`routers/accounts.py` `_account_is_referenced` missed `capture_sessions.created_by`.** That foreign key has no `ON DELETE`, so it blocks the delete (`0015_capture_sessions.py:44`), and deleting an account that created a capture session returned 500 instead of 409 `account_in_use`.
+- **Login didn't check `Doctor.active`, and sessions couldn't be revoked.** `post_login_gate` (D4) fixed the first, and `sv` the second.
