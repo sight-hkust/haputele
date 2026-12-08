@@ -1,3 +1,4 @@
+import secrets
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -18,6 +19,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
 
+def _initial_session_version() -> int:
+    # Below 2**30, leaving room for any number of bumps in an INTEGER.
+    return secrets.randbelow(2**30)
+
+
 class Account(Base):
     __tablename__ = "accounts"
 
@@ -34,6 +40,15 @@ class Account(Base):
     # Doctors carry their richer profile on the `doctor` table instead.
     full_name: Mapped[str | None] = mapped_column(Text)
     contact: Mapped[str | None] = mapped_column(Text)
+    # Carried in the session JWT as `sv` and checked on every request:
+    # bumping it (services/sessions.py) ends every session minted before.
+    # New accounts start at a random value, so a username that is deleted
+    # and created again can't match a token minted for the old account.
+    session_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=_initial_session_version,
+        # Matches migration 0019, for rows inserted without the ORM.
+        server_default=text("(floor(random() * 1073741824)::int)"),
+    )
 
 
 class Doctor(Base):

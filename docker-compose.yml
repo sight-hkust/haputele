@@ -56,11 +56,20 @@ services:
   # Identity (Ory). Kratos owns accounts, passwords and the login/recovery
   # flows; Hydra is the OIDC provider the app signs in through. Both keep
   # their state in their own database in the `db` Postgres. Config lives in
-  # ./ory (dev values only). The public APIs are on localhost:4433 (Kratos)
-  # and localhost:4444 (Hydra); the admin APIs are on 4434 and 4445 and are
-  # bound to loopback for local debugging only. The host ports are fixed
-  # because the ory/*.yml URLs (and the frontend's localhost:3000) name them.
+  # ./ory (dev values only).
+  #
+  # Opt-in while the app doesn't use them yet: `docker compose --profile ory
+  # up` (or COMPOSE_PROFILES=ory in .env). A plain `docker compose up` starts
+  # none of these services, so their ports can't get in the way.
+  #
+  # The public APIs are on localhost:4433 (Kratos) and localhost:4444
+  # (Hydra). Those two host ports are fixed because the ory/*.yml URLs name
+  # them. The admin APIs (4434, 4445) and Mailpit (8025) are published for
+  # local debugging only, on loopback, and can be moved with
+  # KRATOS_ADMIN_PORT, HYDRA_ADMIN_PORT and MAILPIT_PORT (ory/smoke.py reads
+  # the same variables).
   ory-db-init:
+    profiles: [ory]
     image: postgres:16-alpine
     environment:
       PGHOST: db
@@ -75,6 +84,7 @@ services:
         condition: service_healthy
 
   kratos-migrate:
+    profiles: [ory]
     image: oryd/kratos:v26.2.0
     environment:
       DSN: postgres://${POSTGRES_USER:-hapu}:${POSTGRES_PASSWORD:-hapu}@db:5432/kratos?sslmode=disable
@@ -84,6 +94,7 @@ services:
         condition: service_completed_successfully
 
   kratos:
+    profiles: [ory]
     image: oryd/kratos:v26.2.0
     restart: unless-stopped
     environment:
@@ -105,9 +116,10 @@ services:
       retries: 20
     ports:
       - "127.0.0.1:4433:4433"
-      - "127.0.0.1:4434:4434"
+      - "127.0.0.1:${KRATOS_ADMIN_PORT:-4434}:4434"
 
   hydra-migrate:
+    profiles: [ory]
     image: oryd/hydra:v26.2.0
     environment:
       DSN: postgres://${POSTGRES_USER:-hapu}:${POSTGRES_PASSWORD:-hapu}@db:5432/hydra?sslmode=disable
@@ -117,6 +129,7 @@ services:
         condition: service_completed_successfully
 
   hydra:
+    profiles: [ory]
     image: oryd/hydra:v26.2.0
     restart: unless-stopped
     environment:
@@ -135,15 +148,16 @@ services:
       retries: 20
     ports:
       - "127.0.0.1:4444:4444"
-      - "127.0.0.1:4445:4445"
+      - "127.0.0.1:${HYDRA_ADMIN_PORT:-4445}:4445"
 
   # Catches Kratos courier mail (recovery and verification codes) in dev.
   # Inbox at http://localhost:8025.
   mailpit:
+    profiles: [ory]
     image: axllent/mailpit:v1.33.1
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
 
   # For local Docker video calls, run scripts/local-livekit (see README).
 

@@ -39,6 +39,7 @@ from ..config import settings
 from ..errors import conflict, not_found, unprocessable
 from ..models import Account, Doctor, DoctorInvite
 from ..security import hash_password
+from .sessions import revoke_sessions
 from .storage import object_key, put_bytes
 
 
@@ -275,6 +276,8 @@ def consume_rotation(db: Session, *, raw_token: str, new_password: str) -> Docto
         raise not_found("account_not_found")
 
     account.password = hash_password(new_password)
+    # Whoever was signed in as this doctor before the reset is signed out.
+    revoke_sessions(account)
     invite.consumed_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(doctor)
