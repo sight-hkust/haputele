@@ -8,7 +8,7 @@ The live API contract is browsable at `/docs` (Swagger) once the stack is up; th
 
 ```bash
 cp .env.example .env             # first time only — adjust JWT_SECRET, passwords, LiveKit + S3 creds
-docker compose up --build        # builds and starts db + rustfs + Ory (Kratos, Hydra, Mailpit) + api + frontend
+docker compose up --build        # builds and starts db + rustfs + api + frontend
 ```
 
 Once the containers are up:
@@ -21,15 +21,27 @@ Once the containers are up:
 | Health   | http://localhost:8000/health         |
 | Setup status | http://localhost:8000/setup/status |
 | Object store (rustfs console) | http://localhost:9001 (login with `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`) |
-| Kratos (identity) | http://localhost:4433 public, http://localhost:4434 admin |
-| Hydra (OIDC provider) | http://localhost:4444 public, http://localhost:4445 admin |
-| Mailpit (dev inbox for Kratos mail) | http://localhost:8025 |
-
-Kratos and Hydra are being introduced to replace the in-house login. The app doesn't use them yet. They run with dev-only config and secrets from `ory/`, keep their data in the `kratos` and `hydra` databases of the same Postgres, and bind every port to loopback. The migration plan is in [`docs/ory-auth-migration.md`](docs/ory-auth-migration.md); `python ory/smoke.py` checks the stack end to end.
 
 `GET /health` is a pure liveness probe (no DB/S3 dependency) returning `{"status": "ok", "uptime": <seconds>, "version": <git ref>, "build_date": <UTC ISO-8601 build timestamp>, "hostname": <container hostname>, "commit": <git sha>}`. `version` / `build_date` / `commit` are baked into the image at build time (CI passes the git ref, sha, and build timestamp; local builds fall back to `dev` / `unknown` markers).
 
 `?full=true` switches `/health` to a readiness probe: Postgres (`SELECT 1`), the object store (`head_bucket`), and LiveKit (TCP reachability of `LIVEKIT_URL`; empty URL → `not_configured`, which is not a failure) are checked concurrently. Every check is hard-bounded at ~2s and the whole probe is capped at 3s — a hung check is abandoned and reported as `timed out`, so the response can never stall. The response gains a `dependencies` block where each probed entry carries its measured `latency_ms`; error entries carry the exception class name only (internal endpoints stay out of the unauthenticated body; full detail goes to the api logs). Any failing configured dependency → `status: "degraded"` + `503`. Results are single-flight and cached for ~2s, so hammering the probe does not multiply connections to the backing services.
+
+### Ory (Kratos and Hydra), opt-in
+
+Kratos and Hydra are being introduced to replace the in-house login. The app doesn't use them yet, so they only start with the `ory` profile:
+
+```bash
+docker compose --profile ory up -d    # or set COMPOSE_PROFILES=ory in .env
+python3 ory/smoke.py                  # checks the stack end to end (standard library only)
+```
+
+| Service  | URL |
+|----------|-----|
+| Kratos (identity) | http://localhost:4433 public, http://localhost:4434 admin |
+| Hydra (OIDC provider) | http://localhost:4444 public, http://localhost:4445 admin |
+| Mailpit (dev inbox for Kratos mail) | http://localhost:8025 |
+
+They run with dev-only config and secrets from `ory/`, keep their data in the `kratos` and `hydra` databases of the same Postgres, and bind every port to loopback. 4433 and 4444 are fixed, because `ory/*.yml` names them; move the others with `KRATOS_ADMIN_PORT`, `HYDRA_ADMIN_PORT` and `MAILPIT_PORT`. The `kratos` and `hydra` databases are created on first start, also on an existing `db` volume. The migration plan is in [`docs/ory-auth-migration.md`](docs/ory-auth-migration.md).
 
 ### Test video calls locally with Docker LiveKit
 
@@ -146,7 +158,7 @@ Env/YAML config covers secrets and pre-boot infrastructure (DB URL, JWT secret, 
 
 ## Hosting
 
-The compose stack is portable — copy this directory to any Docker host and run `docker compose up --build`. For production override at minimum:
+The compose stack is portable — copy this directory to any Docker host and run `docker compose up --build`. Leave the `ory` profile off: its config and secrets in `ory/` are for development only. For production override at minimum:
 
 - `JWT_SECRET` (long random string)
 - `POSTGRES_PASSWORD`

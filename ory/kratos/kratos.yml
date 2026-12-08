@@ -6,7 +6,8 @@
 # through; Kratos accepts Hydra's login challenges via oauth2_provider.
 # DSN comes from the environment (docker-compose.yml).
 
-version: v26.2.0
+# No `version:` key: Dependabot bumps the image tag in docker-compose.yml,
+# and a copy here would go stale.
 
 serve:
   public:

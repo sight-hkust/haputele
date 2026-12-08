@@ -119,6 +119,13 @@ updates:
       # The 16-alpine tag already floats to the newest 16.x release.
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]
+    groups:
+      # Kratos and Hydra ship together under one version number and are
+      # upgraded together (docs/ory-auth-migration.md §8.5). Each release
+      # can carry SQL migrations and config changes: read its changelog and
+      # rerun ory/smoke.py before merging.
+      ory:
+        patterns: ["oryd/*"]
 
   # deployment/ — Terraform providers, respecting required_providers
   # constraints in terraform.tf. carlpett/sops is exact-pinned (= 1.4.1) and

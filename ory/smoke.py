@@ -11,14 +11,15 @@ admin-set passwords for staff with a placeholder address.
 
 Run against the dev stack (safe to rerun; every run uses fresh addresses and
 its own OAuth2 client, `haputele-smoke`):
-    docker compose up -d kratos hydra
-    python ory/smoke.py        # standard library only
+    docker compose --profile ory up -d kratos hydra
+    python3 ory/smoke.py       # standard library only
 """
 
 import base64
 import hashlib
 import http.cookiejar
 import json
+import os
 import re
 import secrets
 import time
@@ -27,10 +28,11 @@ import urllib.parse
 import urllib.request
 
 KRATOS_PUBLIC = "http://localhost:4433"
-KRATOS_ADMIN = "http://localhost:4434"
+# Debug ports that docker-compose.yml lets you move.
+KRATOS_ADMIN = f"http://localhost:{os.environ.get('KRATOS_ADMIN_PORT', '4434')}"
 HYDRA_PUBLIC = "http://localhost:4444"
-HYDRA_ADMIN = "http://localhost:4445"
-MAILPIT = "http://localhost:8025"
+HYDRA_ADMIN = f"http://localhost:{os.environ.get('HYDRA_ADMIN_PORT', '4445')}"
+MAILPIT = f"http://localhost:{os.environ.get('MAILPIT_PORT', '8025')}"
 REDIRECT_URI = "http://localhost:3000/api/auth/callback"
 RUN = secrets.token_hex(3)
 CLIENT_ID = "haputele-smoke"
