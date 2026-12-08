@@ -154,7 +154,7 @@ services:
   # Inbox at http://localhost:8025.
   mailpit:
     profiles: [ory]
-    image: axllent/mailpit:v1.33.1
+    image: axllent/mailpit:v1.34.1
     restart: unless-stopped
     ports:
       - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
