@@ -13,7 +13,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Actual authenticated topbar using the real AuthProvider and synthetic session API. The brand links to each role's home; Sign out calls the real logout flow against MSW. Username is hidden below md and the role badge/Sign out text below sm, as in production. A signed-out session renders nothing.",
+          "Actual authenticated topbar using the real AuthProvider and synthetic session API. The brand links to each role's home; Account security links to the Kratos settings page (/settings); Sign out calls the real logout flow against MSW. Username is hidden below md, and the role badge and the Account security label below sm, as in production. A signed-out session renders nothing.",
       },
     },
   },

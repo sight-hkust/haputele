@@ -25,7 +25,7 @@ npm run storybook -- --host 0.0.0.0 --port 6016 --ci
 
 Open `http://<server-ip>:6016/` from another device. Verify a clinical story, not only the manager's HTTP response. Plain network HTTP does not expose `crypto.randomUUID`, so scenario resets use a render counter rather than a security token. All eight interactive journeys were verified over non-local HTTP.
 
-No API, Postgres, object store, LiveKit, Resend credentials or `.env` file is required. Storybook forcibly uses the same-origin `/api` prefix and MSW intercepts it; a configured production `NEXT_PUBLIC_API_URL` is not used. The generated worker in `frontend/public/mockServiceWorker.js` is registered only by the Storybook preview, not the application.
+No API, Postgres, object store, LiveKit, Resend credentials or `.env` file is required. Storybook forcibly uses the same-origin `/api` prefix and MSW intercepts it; a configured production `NEXT_PUBLIC_API_URL` is not used. Likewise the Kratos screens use `/.ory/kratos/public`, which their stories answer with static flow fixtures; no Ory service is needed. The generated worker in `frontend/public/mockServiceWorker.js` is registered only by the Storybook preview, not the application.
 
 ## Build
 
