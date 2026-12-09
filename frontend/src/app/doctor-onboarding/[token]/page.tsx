@@ -1,49 +1,40 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import Link from "next/link";
 import { motion } from "framer-motion";
-import { ArrowRight, Lock, AlertCircle, CheckCircle2 } from "lucide-react";
+import { ArrowRight, AlertCircle, CheckCircle2 } from "lucide-react";
 
 import { BrandLogo } from "@/components/brand/brand-logo";
 import { DoctorForm, type DoctorFormPayload } from "@/components/admin/doctor-form";
-import { Button } from "@/components/primitives/button";
 import { Card } from "@/components/primitives/card";
-import { CapsLockHint } from "@/components/primitives/caps-lock-hint";
-import { Input, Label } from "@/components/primitives/input";
 import { SectionLabel } from "@/components/primitives/section-label";
 import { ApiError, api } from "@/lib/api";
-import {
-  MIN_PASSWORD_LEN,
-  PASSWORD_LENGTH_HINT,
-  newPasswordError,
-  passwordError,
-} from "@/lib/credentials";
 import { explainError } from "@/lib/error-codes";
 import { fadeIn, fadeInUp, staggerTight } from "@/lib/motion";
-import { useCapsLock } from "@/lib/use-caps-lock";
+import { flowIdOf, stashSetupCode } from "@/lib/setup-code-handoff";
+import type { SetupCode } from "@/types/api";
 
-// Peek response:
-//   mode "new"      → email + optional familyName hint. Doctor fills full profile.
-//   mode "rotation" → email + givenName + familyName. Doctor just rotates pw.
+// Only new-doctor invites have this page (#220). An existing doctor's setup
+// code is redeemed on /recovery, so their links never come here.
 type PeekResponse = {
-  mode: "new" | "rotation";
+  mode: "new";
   email: string;
   familyName?: string | null;
-  givenName?: string | null;
 };
 
 type PageState =
   | { mode: "loading" }
   | { mode: "invalid"; reason: string }
   | { mode: "ready"; peek: PeekResponse }
-  | { mode: "submitted_rotation" }
-  | { mode: "submitted_new" };
+  // `setup` is the doctor's setup code, to choose a password with; null if
+  // it couldn't be issued.
+  | { mode: "submitted"; setup: SetupCode | null };
 
 export default function DoctorOnboardingPage() {
   const params = useParams<{ token: string }>();
   const token = Array.isArray(params.token) ? params.token[0] : params.token;
-  const _router = useRouter();
 
   const [state, setState] = useState<PageState>({ mode: "loading" });
 
@@ -91,41 +82,17 @@ export default function DoctorOnboardingPage() {
 
       <div
         className={`mx-auto flex min-h-screen ${
-          state.mode === "ready" && state.peek.mode === "new"
-            ? "max-w-4xl items-start"
-            : "max-w-2xl items-center"
+          state.mode === "ready" ? "max-w-4xl items-start" : "max-w-2xl items-center"
         } justify-center px-6 py-24 sm:px-8`}
       >
         {state.mode === "loading" && <LoadingPanel />}
         {state.mode === "invalid" && <InvalidPanel reason={state.reason} />}
-        {state.mode === "submitted_rotation" && (
-          <SuccessPanel
-            title="Password set."
-            message="Taking you to the sign-in page…"
-            redirectTo="/login"
-          />
-        )}
-        {state.mode === "submitted_new" && (
-          <SuccessPanel
-            title="Submitted for review."
-            message="An administrator will review your profile shortly. Once it's approved, we'll email you the username to sign in with."
-            redirectTo="/login"
-            redirectDelayMs={3500}
-          />
-        )}
-        {state.mode === "ready" && state.peek.mode === "rotation" && (
-          <RotationPanel
-            token={token}
-            peek={state.peek}
-            onDone={() => setState({ mode: "submitted_rotation" })}
-            onInvalid={(reason) => setState({ mode: "invalid", reason })}
-          />
-        )}
-        {state.mode === "ready" && state.peek.mode === "new" && (
+        {state.mode === "submitted" && <SubmittedPanel setup={state.setup} />}
+        {state.mode === "ready" && (
           <NewDoctorPanel
             token={token}
             peek={state.peek}
-            onDone={() => setState({ mode: "submitted_new" })}
+            onDone={(setup) => setState({ mode: "submitted", setup })}
             onInvalid={(reason) => setState({ mode: "invalid", reason })}
           />
         )}
@@ -169,22 +136,15 @@ function InvalidPanel({ reason }: { reason: string }) {
   );
 }
 
-function SuccessPanel({
-  title,
-  message,
-  redirectTo,
-  redirectDelayMs = 1800,
-}: {
-  title: string;
-  message: string;
-  redirectTo: string;
-  redirectDelayMs?: number;
-}) {
-  const router = useRouter();
+/** Submitted: the profile waits for approval, and the doctor chooses a
+ *  password now, with the setup code the submit returned. */
+function SubmittedPanel({ setup }: { setup: SetupCode | null }) {
+  // Hand the code to /recovery in this tab, so the doctor doesn't retype it.
+  const flowId = setup?.link ? flowIdOf(setup.link) : null;
   useEffect(() => {
-    const t = setTimeout(() => router.replace(redirectTo), redirectDelayMs);
-    return () => clearTimeout(t);
-  }, [router, redirectTo, redirectDelayMs]);
+    if (flowId && setup?.code) stashSetupCode(flowId, setup.code);
+  }, [flowId, setup?.code]);
+
   return (
     <motion.div
       initial="hidden"
@@ -197,154 +157,43 @@ function SuccessPanel({
       </motion.div>
       <motion.div variants={fadeInUp} className="flex items-start gap-3">
         <CheckCircle2 className="mt-1 h-6 w-6 flex-shrink-0 text-emerald-600" />
-        <h1 className="text-page-heading">{title}</h1>
+        <h1 className="text-page-heading">Submitted for review.</h1>
       </motion.div>
-      <motion.p
-        variants={fadeIn}
-        className="text-base leading-relaxed text-[var(--muted-foreground)]"
-      >
-        {message}
-      </motion.p>
-    </motion.div>
-  );
-}
-
-/* ──────────────────────────────────────────────────────────────────
- * Rotation: just a password
- * ────────────────────────────────────────────────────────────────── */
-
-function RotationPanel({
-  token,
-  peek,
-  onDone,
-  onInvalid,
-}: {
-  token: string;
-  peek: PeekResponse;
-  onDone: () => void;
-  onInvalid: (reason: string) => void;
-}) {
-  const [password, setPassword] = useState("");
-  const passwordCaps = useCapsLock();
-  const confirmCaps = useCapsLock();
-  const [confirm, setConfirm] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const onSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    // Rejected, never repaired — see lib/credentials.ts.
-    const pwErr = newPasswordError(password);
-    if (pwErr) {
-      setError(pwErr);
-      return;
-    }
-    if (password !== confirm) {
-      setError("Passwords don't match. Re-enter to confirm.");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await api(`/doctor-onboarding/${token}`, {
-        method: "POST",
-        body: { password },
-        skipAuthRedirect: true,
-      });
-      onDone();
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
-        onInvalid(explainError(err.error));
-      } else if (err instanceof ApiError) {
-        setError(explainError(err.error));
-      } else {
-        setError("Couldn't reach the server. Try again in a moment.");
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <motion.div
-      initial="hidden"
-      animate="visible"
-      variants={staggerTight}
-      className="flex w-full max-w-md flex-col gap-7"
-    >
-      <motion.div variants={fadeInUp}>
-        <SectionLabel pulse>Invite verified</SectionLabel>
-      </motion.div>
-
-      <motion.h1 variants={fadeInUp} className="text-page-heading">
-        Welcome, Dr. {peek.familyName ?? ""}.
-      </motion.h1>
-
-      <motion.p
-        variants={fadeInUp}
-        className="text-base leading-relaxed text-[var(--muted-foreground)]"
-      >
-        Set a password to finish setting up your account.
-      </motion.p>
-
-      <motion.form variants={fadeInUp} onSubmit={onSubmit} className="flex w-full flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="password">New password</Label>
-          <Input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-            placeholder={PASSWORD_LENGTH_HINT}
-            minLength={MIN_PASSWORD_LEN}
-            autoFocus
-            required
-            {...passwordCaps.capsLockProps}
-          />
-          <CapsLockHint id={passwordCaps.hintId} show={passwordCaps.capsLockOn} />
-          {/* Live: a stray space is invisible in a masked field. */}
-          {passwordError(password) && (
-            <p className="text-xs text-rose-600">{passwordError(password)}</p>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="confirm">Confirm password</Label>
-          <Input
-            id="confirm"
-            type="password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            autoComplete="new-password"
-            required
-            {...confirmCaps.capsLockProps}
-          />
-          <CapsLockHint id={confirmCaps.hintId} show={confirmCaps.capsLockOn} />
-        </div>
-
-        {error && (
-          <motion.div
-            role="alert"
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+      {setup?.link ? (
+        <>
+          <motion.p
+            variants={fadeIn}
+            className="text-base leading-relaxed text-[var(--muted-foreground)]"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
-            <span>{error}</span>
+            Now choose the password you&rsquo;ll sign in with. You can sign in once an administrator
+            approves your profile; we&rsquo;ll email you when they do.
+          </motion.p>
+          <motion.div variants={fadeIn} className="flex flex-col gap-3">
+            <p className="text-sm text-[var(--muted-foreground)]">
+              Your setup code is{" "}
+              <span className="font-mono font-semibold tracking-widest text-[var(--foreground)]">
+                {setup.code}
+              </span>
+              . It&rsquo;s filled in for you on the next page.
+            </p>
+            <Link
+              href={setup.link}
+              className="inline-flex h-11 w-fit items-center gap-2 rounded-xl bg-gradient-to-r from-[var(--accent)] to-[var(--accent-secondary)] px-5 text-sm font-medium text-[var(--accent-foreground)] shadow-sm"
+            >
+              Choose your password <ArrowRight className="h-4 w-4" />
+            </Link>
           </motion.div>
-        )}
-
-        <Button type="submit" size="lg" disabled={submitting} className="w-full sm:w-auto">
-          <Lock className="h-4 w-4" />
-          {submitting ? "Setting password…" : "Set password & continue"}
-          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-        </Button>
-      </motion.form>
-
-      <motion.p variants={fadeIn} className="text-sm text-[var(--muted-foreground)]">
-        Trouble signing in? Contact your administrator.
-      </motion.p>
+        </>
+      ) : (
+        <motion.p
+          variants={fadeIn}
+          className="text-base leading-relaxed text-[var(--muted-foreground)]"
+        >
+          An administrator will review your profile shortly. We couldn&rsquo;t start setting your
+          password just now; once your profile is approved, an administrator can send you a setup
+          code.
+        </motion.p>
+      )}
     </motion.div>
   );
 }
@@ -361,7 +210,7 @@ function NewDoctorPanel({
 }: {
   token: string;
   peek: PeekResponse;
-  onDone: () => void;
+  onDone: (setup: SetupCode | null) => void;
   onInvalid: (reason: string) => void;
 }) {
   const [submitting, setSubmitting] = useState(false);
@@ -371,27 +220,20 @@ function NewDoctorPanel({
   const onSubmit = async (payload: DoctorFormPayload) => {
     setErrorMessage(null);
     setErrorMissing(undefined);
-    // Panel-level backstop. DoctorForm already applies the same rules per
-    // field; this catches a payload that reached us some other way.
-    const pwErr = !payload.password ? "Choose a password." : newPasswordError(payload.password);
-    if (pwErr) {
-      setErrorMessage(pwErr);
-      return;
-    }
     if (!payload.rubberStampImage) {
       setErrorMessage("Upload your rubber-stamp image.");
       return;
     }
     setSubmitting(true);
     try {
-      await api(`/doctor-onboarding/${token}`, {
+      const done = await api<{ setup: SetupCode | null }>(`/doctor-onboarding/${token}`, {
         method: "POST",
         body: {
           // Intentionally no `email` — the invite owns that value and
           // the server uses invite.email when creating the Doctor row.
           // Sending one here would just get dropped by the schema. No
-          // `username` either: the server derives it from that email (D23).
-          password: payload.password,
+          // `username` either (the server derives it from that email,
+          // D23), and no password: the response carries a setup code.
           givenName: payload.givenName,
           familyName: payload.familyName,
           contact: payload.contact,
@@ -405,7 +247,7 @@ function NewDoctorPanel({
         },
         skipAuthRedirect: true,
       });
-      onDone();
+      onDone(done.setup);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
         onInvalid(explainError(err.error));
@@ -447,9 +289,9 @@ function NewDoctorPanel({
         variants={fadeInUp}
         className="max-w-2xl text-base leading-relaxed text-[var(--muted-foreground)]"
       >
-        Fill in your full profile below. Once you submit, an administrator will review your
-        information before activating your account. You won&rsquo;t be able to sign in until that
-        approval comes through.
+        Fill in your full profile below. Once you submit, you&rsquo;ll choose your password, and an
+        administrator will review your information before activating your account. You won&rsquo;t
+        be able to sign in until that approval comes through.
       </motion.p>
 
       {/* Email is fixed by the invite — show read-only for clarity. */}

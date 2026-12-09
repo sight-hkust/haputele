@@ -22,7 +22,9 @@ import {
   signOutOfKratos,
   startBrowserFlow,
   submitFlowId,
+  withValue,
 } from "@/lib/ory";
+import { stashedSetupCode } from "@/lib/setup-code-handoff";
 
 // Kratos's recovery page (kratos.yml `flows.recovery.ui_url`). Two ways in:
 //   - /recovery?flow=… : a setup-code link an admin handed over (§3.3), or a
@@ -163,12 +165,15 @@ function Recovery() {
   // Only a self-service flow offers "Send a new code": a setup-code flow was
   // issued by an admin for one identity, with no address to resend to.
   const setupCode = awaitingCode && !hasNode(flow.ui, "email");
+  // A code handed over in this tab, e.g. by doctor onboarding.
+  const stashed = setupCode ? stashedSetupCode(flow.id) : null;
   const copy = setupCode
     ? {
         eyebrow: "Account setup",
         title: "Set up your password",
-        description:
-          "Enter the 6-digit setup code your administrator gave you. Next, you'll choose your password.",
+        description: stashed
+          ? "Your setup code is filled in. Continue, and you'll choose your password."
+          : "Enter the 6-digit setup code your administrator gave you. Next, you'll choose your password.",
       }
     : awaitingCode
       ? {
@@ -193,7 +198,11 @@ function Recovery() {
       }
     >
       {submitError && <ErrorBanner>{submitError}</ErrorBanner>}
-      <FlowForm key={`${flow.id}-${state.version}`} ui={flow.ui} onSubmit={submit} />
+      <FlowForm
+        key={`${flow.id}-${state.version}`}
+        ui={stashed ? withValue(flow.ui, "code", stashed) : flow.ui}
+        onSubmit={submit}
+      />
     </IdentityScreen>
   );
 }

@@ -134,6 +134,18 @@ export function hasNode(ui: UiContainer, name: string): boolean {
   );
 }
 
+/** `ui` with the empty input `name` filled in with `value`. */
+export function withValue(ui: UiContainer, name: string, value: string): UiContainer {
+  return {
+    ...ui,
+    nodes: ui.nodes.map((node) => {
+      const attrs = node.attributes as { name?: unknown; value?: unknown };
+      if (node.type !== "input" || attrs.name !== name || attrs.value) return node;
+      return { ...node, attributes: { ...node.attributes, value } } as typeof node;
+    }),
+  };
+}
+
 /**
  * App copy for a Kratos UI text (a message or a label). Copy lives in
  * error-codes.ts under `kratos_<id>`; Kratos's own English is the fallback for

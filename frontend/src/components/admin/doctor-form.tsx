@@ -4,30 +4,22 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useState } from "react";
 import { z } from "zod";
-import { BadgeCheck, ContactRound, IdCard, Mail, PenLine, Stamp } from "lucide-react";
+import { BadgeCheck, ContactRound, IdCard, KeyRound, Mail, PenLine, Stamp } from "lucide-react";
 
+import { canEmailSetupCode } from "@/components/accounts/setup-code";
 import { Button } from "@/components/primitives/button";
-import { CapsLockHint } from "@/components/primitives/caps-lock-hint";
 import { EmailHint } from "@/components/primitives/email-hint";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { Input, Label } from "@/components/primitives/input";
 import { Textarea } from "@/components/primitives/select";
 import { RubberStampUploader } from "@/components/admin/rubber-stamp-uploader";
 import { SignatureInput } from "@/components/doctor/signature-input";
-import {
-  MIN_PASSWORD_LEN,
-  newPasswordError as newPasswordRuleError,
-  passwordError as passwordRuleError,
-} from "@/lib/credentials";
-import { explainError } from "@/lib/error-codes";
-import { isPlaceholderEmail } from "@/lib/login-email";
-import { useCapsLock } from "@/lib/use-caps-lock";
 import type { Doctor } from "@/types/api";
 
-// Mode-aware schema — a password is required at create time (unless an invite
-// is sent), optional on edit. Nobody types a username: the server derives it
-// from the email (D23).
-// Rubber stamp is required on create; on edit it's optional (existing image stays unless replaced).
+// Nobody types a username (the server derives it from the email, D23) or a
+// password (#220): the doctor chooses one with a setup code. Rubber stamp
+// is required on create; on edit it's optional (existing image stays
+// unless replaced).
 const baseFields = {
   givenName: z.string().min(1, "Given name is required"),
   familyName: z.string().min(1, "Family name is required"),
@@ -41,23 +33,10 @@ const baseFields = {
   instituteContact: z.string().optional(),
 };
 
-// Password validity now depends on `onboardingMode`. Zod can't peek at
-// React state, so the schema treats password as optional and the submit
-// handler enforces "manual mode → password required". Keeps zod working
-// for everything else while the mode toggle drives the password rule.
-const createSchema = z.object({
-  ...baseFields,
-  password: z.string().optional(),
-  passwordConfirm: z.string().optional(),
-});
+const schema = z.object(baseFields);
 
-type OnboardingMode = "invite" | "manual";
-
-const updateSchema = z.object({
-  ...baseFields,
-  password: z.string().optional(),
-  passwordConfirm: z.string().optional(),
-});
+// How the admin-created doctor gets their setup code.
+type SetupDelivery = "email" | "show";
 
 export type DoctorFormPayload = {
   givenName: string;
@@ -73,7 +52,8 @@ export type DoctorFormPayload = {
   // base64 PNG saved e-signature — set to replace, clearDefaultSignature to remove.
   defaultSignatureImage?: string;
   clearDefaultSignature?: boolean;
-  password?: string;
+  // Create only: email the setup code rather than show it.
+  emailSetupCode?: boolean;
 };
 
 export function DoctorForm({
@@ -89,9 +69,9 @@ export function DoctorForm({
 }: {
   initial?: Partial<Doctor> | null;
   mode: "create" | "update";
-  // "self-onboarding" hides the admin-only onboarding-mode toggle and
-  // requires a password (the doctor is creating their own login). Default (undefined) gives the regular admin
-  // experience with the toggle.
+  // "self-onboarding" hides the admin-only setup-code choice and the email
+  // field: the invite owns the email, and the doctor gets their setup code
+  // straight back from the submit. Default (undefined) is the admin form.
   embedded?: "self-onboarding";
   submitting: boolean;
   errorMessage?: string | null;
@@ -102,7 +82,7 @@ export function DoctorForm({
 }) {
   const isCreate = mode === "create";
   const isSelfOnboarding = embedded === "self-onboarding";
-  type Values = z.infer<typeof createSchema>;
+  type Values = z.infer<typeof schema>;
   // In update mode we seed the uploader from the existing stamp so admins see
   // what's on file (Stamp captured / Replace / Clear). `stampDirty` flips on any
   // user interaction so we only resend the stamp when it actually changes —
@@ -117,13 +97,9 @@ export function DoctorForm({
   const [signature, setSignature] = useState<string | null>(null);
   const [clearSignature, setClearSignature] = useState(false);
   const [replacingSignature, setReplacingSignature] = useState(false);
-  // Onboarding-mode picker. "invite" (default) tells the backend to email
-  // the doctor a link to set their own password. "manual" preserves the
-  // legacy flow — admin types the password and shares it offline. Only
-  // shown in create mode; in edit mode the password input keeps its
-  // existing "rotate password" semantics.
-  const [onboardingMode, setOnboardingMode] = useState<OnboardingMode>("invite");
-  const [passwordError, setPasswordError] = useState<string | null>(null);
+  // Admin create only: email the doctor their setup code (default), or
+  // show it to hand over in person. A placeholder address can only be shown.
+  const [setupDelivery, setSetupDelivery] = useState<SetupDelivery>("email");
 
   const handleStampChange = (next: string | null) => {
     setStamp(next);
@@ -133,13 +109,11 @@ export function DoctorForm({
   const {
     register,
     handleSubmit,
-    // `watch` drives the live credential warnings below — a stray space is
-    // invisible in a masked field, so we flag it as it's typed.
+    // `watch` drives the email hint and whether the setup code can be emailed.
     watch,
-    setError,
     formState: { errors },
   } = useForm<Values>({
-    resolver: zodResolver(isCreate ? createSchema : updateSchema) as never,
+    resolver: zodResolver(schema) as never,
     defaultValues: {
       givenName: initial?.givenName ?? "",
       familyName: initial?.familyName ?? "",
@@ -150,19 +124,9 @@ export function DoctorForm({
       practitionerAddress: initial?.practitionerAddress ?? "",
       instituteName: initial?.instituteName ?? "",
       instituteContact: initial?.instituteContact ?? "",
-      password: "",
-      passwordConfirm: "",
     } as Values,
   });
-
-  // Hoisted out of the JSX so useCapsLock can COMPOSE with RHF's own onBlur
-  // instead of replacing it. Calling register() unconditionally is safe here:
-  // it only returns props, `shouldUnregister` is false (the default), and both
-  // fields are already seeded by defaultValues whether or not they render.
-  const passwordField = register("password");
-  const passwordConfirmField = register("passwordConfirm");
-  const passwordCaps = useCapsLock(passwordField);
-  const confirmCaps = useCapsLock(passwordConfirmField);
+  const canEmail = canEmailSetupCode("doctor", watch("email"));
 
   const submit = handleSubmit((v) => {
     if (isCreate && !stamp) {
@@ -170,51 +134,6 @@ export function DoctorForm({
       return;
     }
     setStampError(null);
-    // Mode-dependent password validation. Manual mode → must be present.
-    // Invite mode → must NOT be sent (backend reads its absence as the
-    // "issue an invite" signal). Edit mode keeps the legacy "leave blank
-    // to keep" semantics regardless of the toggle (toggle isn't shown).
-    // In self-onboarding mode the doctor MUST provide a password; in
-    // admin-create mode the toggle decides.
-    if (isCreate && !isSelfOnboarding && onboardingMode === "manual" && !v.password) {
-      setPasswordError("Password is required when sharing credentials manually.");
-      return;
-    }
-    if (isCreate && isSelfOnboarding && !v.password) {
-      setPasswordError("Pick a password.");
-      return;
-    }
-    // A placeholder address can't receive the invite (D24).
-    if (
-      isCreate &&
-      !isSelfOnboarding &&
-      onboardingMode === "invite" &&
-      isPlaceholderEmail(v.email)
-    ) {
-      setError("email", { message: explainError("placeholder_email_needs_password") });
-      return;
-    }
-    // Credential rules — rejected, never repaired. What is typed is what gets
-    // stored and what will be typed at login. See lib/credentials.ts.
-    if (v.password) {
-      // Full policy, not just whitespace: this form is the create path, the
-      // rotation path AND the embedded new-doctor onboarding path, and it
-      // used to apply no length rule at all — so every password it accepted
-      // that was under the minimum came back as a server-side 422.
-      const pwErr = newPasswordRuleError(v.password);
-      if (pwErr) {
-        setPasswordError(pwErr);
-        return;
-      }
-    }
-    // Whenever a password is being set (create, manual, self-onboarding, or an
-    // edit-mode rotation), the confirmation must match it — compared raw, since
-    // edge whitespace has already been rejected above.
-    if (v.password && v.password !== (v.passwordConfirm ?? "")) {
-      setPasswordError("Passwords do not match.");
-      return;
-    }
-    setPasswordError(null);
     const stampToSend = isCreate ? stamp : stampDirty && stamp ? stamp : null;
     const payload: DoctorFormPayload = {
       givenName: v.givenName.trim(),
@@ -229,16 +148,8 @@ export function DoctorForm({
       rubberStampImage: stampToSend ?? undefined,
     };
     if (isCreate) {
-      // The password goes verbatim; every other field above keeps its trim —
-      // they aren't credentials and nobody types them at a login prompt.
       if (signature) payload.defaultSignatureImage = signature;
-      if (isSelfOnboarding) {
-        // Self-onboarding: password is always sent (validated above).
-        payload.password = v.password;
-      } else if (onboardingMode === "manual" && v.password) {
-        payload.password = v.password;
-      }
-      // admin invite mode → payload.password stays undefined; backend fires invite
+      if (!isSelfOnboarding) payload.emailSetupCode = setupDelivery === "email" && canEmail;
     } else {
       // Update mode — include signature changes if any.
       if (clearSignature) {
@@ -246,8 +157,6 @@ export function DoctorForm({
       } else if (signature) {
         payload.defaultSignatureImage = signature;
       }
-      // Edit-mode rotation. Verbatim — validated above, never repaired.
-      if (v.password) payload.password = v.password;
     }
     onSubmit(payload);
   });
@@ -300,82 +209,46 @@ export function DoctorForm({
         </div>
       </Section>
 
-      <Section Icon={IdCard} title="Login credentials">
-        {isCreate && !isSelfOnboarding && (
+      {isSelfOnboarding ? null : isCreate ? (
+        <Section
+          Icon={KeyRound}
+          title="Password"
+          hint="The doctor chooses their own password with a one-time setup code, valid for 24 hours."
+        >
           <div className="grid gap-3 sm:grid-cols-2">
             <ModeCard
               Icon={Mail}
-              title="Send invite email"
-              description="Doctor receives a link to set their own password. Recommended."
-              selected={onboardingMode === "invite"}
-              onClick={() => setOnboardingMode("invite")}
+              title="Email the setup code"
+              description={
+                canEmail
+                  ? "Sent to the address above once you save. Recommended."
+                  : "Not available for a placeholder address, which receives no mail."
+              }
+              selected={setupDelivery === "email" && canEmail}
+              disabled={!canEmail}
+              onClick={() => setSetupDelivery("email")}
             />
             <ModeCard
-              Icon={IdCard}
-              title="Set password manually"
-              description="Type a password and share it with the doctor offline."
-              selected={onboardingMode === "manual"}
-              onClick={() => setOnboardingMode("manual")}
+              Icon={KeyRound}
+              title="Show me the setup code"
+              description="You hand it over in person. It's shown once, after you save."
+              selected={setupDelivery === "show" || !canEmail}
+              onClick={() => setSetupDelivery("show")}
             />
           </div>
-        )}
-        <div className="grid gap-4 sm:grid-cols-2">
-          {isCreate ? null : (
+        </Section>
+      ) : (
+        <Section Icon={IdCard} title="Sign-in">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
               <Label>Username</Label>
               <div className="rounded-xl border border-[var(--border)] bg-[var(--muted)]/40 px-4 py-3 text-clinical-value">
                 {initial?.username}
               </div>
             </div>
-          )}
-          {/* Show password in: update mode, manual create mode, and always
-              in self-onboarding mode (the doctor picks their own). Hidden
-              in admin "invite" create mode since the doctor will set it
-              via the onboarding link. */}
-          {(!isCreate || isSelfOnboarding || onboardingMode === "manual") && (
-            <>
-              <Field
-                label={isCreate ? "Password *" : "New password (leave blank to keep)"}
-                htmlFor="password"
-                error={
-                  passwordError ??
-                  passwordRuleError(watch("password") ?? "") ??
-                  errors.password?.message
-                }
-              >
-                <Input
-                  id="password"
-                  type="password"
-                  {...passwordField}
-                  autoComplete="new-password"
-                  minLength={MIN_PASSWORD_LEN}
-                  {...passwordCaps.capsLockProps}
-                />
-                <CapsLockHint id={passwordCaps.hintId} show={passwordCaps.capsLockOn} />
-              </Field>
-              <Field
-                label={isCreate ? "Confirm password *" : "Confirm new password"}
-                htmlFor="passwordConfirm"
-              >
-                <Input
-                  id="passwordConfirm"
-                  type="password"
-                  {...passwordConfirmField}
-                  autoComplete="new-password"
-                  {...confirmCaps.capsLockProps}
-                />
-                <CapsLockHint id={confirmCaps.hintId} show={confirmCaps.capsLockOn} />
-              </Field>
-            </>
-          )}
-        </div>
-        {isCreate && !isSelfOnboarding && onboardingMode === "invite" && (
-          <p className="mt-2 text-xs text-[var(--muted-foreground)]">
-            On save, the doctor receives an invite at the email above. The link expires in 72 hours;
-            you can re-send from the doctor&rsquo;s detail page.
-          </p>
-        )}
-      </Section>
+          </div>
+        </Section>
+      )}
 
       <Section
         Icon={BadgeCheck}
@@ -590,12 +463,14 @@ function ModeCard({
   title,
   description,
   selected,
+  disabled,
   onClick,
 }: {
   Icon: typeof BadgeCheck;
   title: string;
   description: string;
   selected: boolean;
+  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -603,7 +478,8 @@ function ModeCard({
       type="button"
       onClick={onClick}
       aria-pressed={selected}
-      className={`flex items-start gap-3 rounded-xl border p-4 text-left transition-all ${
+      disabled={disabled}
+      className={`flex items-start gap-3 rounded-xl border p-4 text-left transition-all disabled:cursor-not-allowed disabled:opacity-60 ${
         selected
           ? "border-[var(--accent)] bg-[var(--accent)]/5 shadow-sm"
           : "border-[var(--border)] bg-transparent hover:border-[var(--accent)]/40"

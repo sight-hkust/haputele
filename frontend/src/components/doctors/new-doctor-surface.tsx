@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, IdCard, Mail } from "lucide-react";
 
+import { SetupCodeCard } from "@/components/accounts/setup-code";
 import { DoctorForm } from "@/components/admin/doctor-form";
 import { BackLink } from "@/components/primitives/back-link";
 import { Button } from "@/components/primitives/button";
@@ -11,7 +12,7 @@ import { Card } from "@/components/primitives/card";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { Input, Label } from "@/components/primitives/input";
 import { PageHeader } from "@/components/primitives/page-header";
-import { useCreateDoctor, useInviteDoctor } from "@/lib/use-api";
+import { type DoctorCreated, useCreateDoctor, useInviteDoctor } from "@/lib/use-api";
 import { explainError } from "@/lib/error-codes";
 
 // Two ways to add a doctor:
@@ -197,6 +198,9 @@ function ManualPanel({
   onCreated: (id: number) => void;
 }) {
   const create = useCreateDoctor();
+  // The doctor just created, whose setup code is on screen: it's shown
+  // once, so the page waits for the admin before moving on.
+  const [created, setCreated] = useState<DoctorCreated | null>(null);
   const errCode = create.error?.error ?? null;
   const missing = (create.error?.detail?.missing as string[] | undefined) ?? undefined;
   const errorMessage = errCode
@@ -204,6 +208,30 @@ function ManualPanel({
       ? "Some §1.7 mandatory fields couldn't be validated server-side."
       : explainError(errCode)
     : null;
+
+  if (created) {
+    return (
+      <div className="flex flex-col gap-5">
+        <p className="text-sm">
+          <span className="font-medium">{created.email}</span> can sign in once they&rsquo;ve chosen
+          a password. Their username is <span className="font-mono">{created.username}</span>.
+        </p>
+        {created.setup ? (
+          <SetupCodeCard setup={created.setup} who={`Dr. ${created.familyName}`} />
+        ) : (
+          <ErrorBanner>
+            The doctor was created, but their setup code couldn&rsquo;t be issued. Reset their
+            password from their page to issue one.
+          </ErrorBanner>
+        )}
+        <div className="flex justify-end">
+          <Button onClick={() => onCreated(created.id)}>
+            Done <ArrowRight className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <DoctorForm
@@ -221,7 +249,7 @@ function ManualPanel({
         if (!payload.rubberStampImage) return;
         create.mutate(
           {
-            password: payload.password,
+            emailSetupCode: payload.emailSetupCode,
             givenName: payload.givenName,
             familyName: payload.familyName,
             contact: payload.contact,
@@ -234,7 +262,7 @@ function ManualPanel({
             rubberStampImage: payload.rubberStampImage,
             defaultSignatureImage: payload.defaultSignatureImage,
           },
-          { onSuccess: (doc) => onCreated(doc.id) },
+          { onSuccess: setCreated },
         );
       }}
     />

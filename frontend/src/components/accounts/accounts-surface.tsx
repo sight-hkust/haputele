@@ -27,14 +27,17 @@ import { Modal } from "@/components/primitives/modal";
 import { PageHeader } from "@/components/primitives/page-header";
 import { Select } from "@/components/primitives/select";
 import { cn } from "@/lib/cn";
-import { CapsLockHint } from "@/components/primitives/caps-lock-hint";
+import { EmailSetupCodeOption, SetupCodeCard } from "@/components/accounts/setup-code";
 import { EmailHint } from "@/components/primitives/email-hint";
-import { newPasswordError, passwordError } from "@/lib/credentials";
 import { emailError } from "@/lib/login-email";
-import { useCapsLock } from "@/lib/use-caps-lock";
 import { explainError } from "@/lib/error-codes";
 import { useAccountRoster, useCreateOperatingAccount } from "@/lib/use-api";
-import type { AccountRole, AccountRosterEntry, OperatingAccountRole } from "@/types/api";
+import type {
+  AccountRole,
+  AccountRosterEntry,
+  CreateOperatingAccountResponse,
+  OperatingAccountRole,
+} from "@/types/api";
 
 const ROLE_LABEL: Record<AccountRole, string> = {
   "sys-admin": "Sys-admin",
@@ -82,14 +85,22 @@ type SortDir = "asc" | "desc";
 
 // Normalised status, unifying the account-level `disabled_at` flag (admins,
 // healthworkers) with the doctor.active mirror. `active` drives the pill
-// colour and the status filter; `label` is the display string.
-function deriveStatus(a: AccountRosterEntry): { active: boolean; label: string } {
+// colour and the status filter; `label` is the display string. An
+// operating account given a setup code is "awaiting setup" until it has
+// chosen a password, and "setup expired" once the code has lapsed.
+type Tone = "active" | "pending" | "inactive";
+
+function deriveStatus(a: AccountRosterEntry): { active: boolean; label: string; tone: Tone } {
   if (a.role === "doctor") {
     const active = a.doctorActive !== false;
-    return { active, label: active ? "Active" : "Inactive" };
+    return { active, label: active ? "Active" : "Inactive", tone: active ? "active" : "inactive" };
   }
-  const disabled = a.disabledAt !== null;
-  return { active: !disabled, label: disabled ? "Disabled" : "Active" };
+  if (a.disabledAt !== null) return { active: false, label: "Disabled", tone: "inactive" };
+  if (a.setupCodeExpiresAt) {
+    const expired = new Date(a.setupCodeExpiresAt).getTime() <= Date.now();
+    return { active: true, label: expired ? "Setup expired" : "Awaiting setup", tone: "pending" };
+  }
+  return { active: true, label: "Active", tone: "active" };
 }
 
 export function AccountsSurface({
@@ -408,20 +419,21 @@ function RoleBadge({ role }: { role: AccountRole }) {
   );
 }
 
-function StatePill({ active, label }: { active: boolean; label: string }) {
+const TONE_CLASSES: Record<Tone, { pill: string; dot: string }> = {
+  active: { pill: "border-emerald-200 bg-emerald-50 text-emerald-700", dot: "bg-emerald-500" },
+  pending: { pill: "border-amber-200 bg-amber-50 text-amber-800", dot: "bg-amber-500" },
+  inactive: { pill: "border-rose-200 bg-rose-50 text-rose-700", dot: "bg-rose-500" },
+};
+
+function StatePill({ tone, label }: { tone: Tone; label: string }) {
   return (
     <span
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
-        active
-          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-          : "border-rose-200 bg-rose-50 text-rose-700",
+        TONE_CLASSES[tone].pill,
       )}
     >
-      <span
-        className={cn("h-1.5 w-1.5 rounded-full", active ? "bg-emerald-500" : "bg-rose-500")}
-        aria-hidden
-      />
+      <span className={cn("h-1.5 w-1.5 rounded-full", TONE_CLASSES[tone].dot)} aria-hidden />
       {label}
     </span>
   );
@@ -467,7 +479,7 @@ function AccountRow({
           </div>
           <div className="min-w-0">
             <p className="truncate font-medium text-[var(--foreground)]">{loginOf(account)}</p>
-            {/* The username is how they sign in until #224 moves sign-in
+            {/* The username is how they sign in until #221 moves sign-in
                 to the email, so it stays visible. */}
             <p className="truncate text-xs text-[var(--muted-foreground)]">
               {[account.fullName, account.email ? account.username : null]
@@ -483,7 +495,7 @@ function AccountRow({
         </td>
       ) : null}
       <td className="px-5 py-3.5">
-        <StatePill active={status.active} label={status.label} />
+        <StatePill tone={status.tone} label={status.label} />
       </td>
       <td className="px-5 py-3.5 text-right">
         <ChevronRight className="ml-auto h-4 w-4 text-[var(--muted-foreground)]" />
@@ -513,21 +525,21 @@ function CreateAccountModal({
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [contact, setContact] = useState("");
-  const [password, setPassword] = useState("");
-  const passwordCaps = useCapsLock();
-  const confirmCaps = useCapsLock();
-  const [confirm, setConfirm] = useState("");
+  const [emailSetupCode, setEmailSetupCode] = useState(false);
   const [role, setRole] = useState<CreatableRole>(roles[0]);
   const [localError, setLocalError] = useState<string | null>(null);
+  // The account just created, whose setup code is on screen. The code is
+  // shown once, so the modal stays open on it until the admin closes it.
+  const [created, setCreated] = useState<CreateOperatingAccountResponse | null>(null);
 
   const reset = () => {
     setEmail("");
     setFullName("");
     setContact("");
-    setPassword("");
-    setConfirm("");
+    setEmailSetupCode(false);
     setRole(roles[0]);
     setLocalError(null);
+    setCreated(null);
     create.reset();
   };
 
@@ -544,21 +556,18 @@ function CreateAccountModal({
     if (role === "doctor") return;
     const emailErr = emailError(email);
     if (emailErr) return setLocalError(emailErr);
-    // Credentials are rejected, never repaired — see lib/credentials.ts.
-    const pwErr = newPasswordError(password);
-    if (pwErr) return setLocalError(pwErr);
-    if (password !== confirm) return setLocalError("Passwords do not match.");
     create.mutate(
       {
-        // The password goes verbatim. The email isn't a credential: the
-        // server trims and lowercases it, and derives the username (D23).
+        // The server trims and lowercases the email, and derives the
+        // username from it (D23). No password: the person chooses one
+        // with the setup code (D28).
         email: email.trim(),
-        password,
         role,
         fullName: fullName.trim() || undefined,
         contact: contact.trim() || undefined,
+        emailSetupCode,
       },
-      { onSuccess: close },
+      { onSuccess: setCreated },
     );
   };
 
@@ -570,7 +579,9 @@ function CreateAccountModal({
       <div className="flex flex-col gap-4">
         {/* With one creatable role there is nothing to choose — the role is
             fixed and stated in the modal description instead. */}
-        {roles.length > 1 ? (
+        {created ? (
+          <CreatedAccount account={created} onDone={close} />
+        ) : roles.length > 1 ? (
           <Field label="Role">
             <Select value={role} onChange={(e) => setRole(e.target.value as CreatableRole)}>
               {roles.map((r) => (
@@ -582,7 +593,7 @@ function CreateAccountModal({
           </Field>
         ) : null}
 
-        {role === "doctor" ? (
+        {created ? null : role === "doctor" ? (
           <InvitePanel
             showHeading={false}
             onDone={close}
@@ -632,26 +643,16 @@ function CreateAccountModal({
                 placeholder="e.g. +94 77 123 4567"
               />
             </Field>
-            <Field label="Password" error={passwordError(password) ?? undefined}>
-              <Input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-                {...passwordCaps.capsLockProps}
-              />
-              <CapsLockHint id={passwordCaps.hintId} show={passwordCaps.capsLockOn} />
-            </Field>
-            <Field label="Confirm password">
-              <Input
-                type="password"
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                autoComplete="new-password"
-                {...confirmCaps.capsLockProps}
-              />
-              <CapsLockHint id={confirmCaps.hintId} show={confirmCaps.capsLockOn} />
-            </Field>
+            <p className="text-xs text-[var(--muted-foreground)]">
+              They choose their own password with a one-time setup code, which you get once the
+              account exists.
+            </p>
+            <EmailSetupCodeOption
+              accountRole={role}
+              email={email}
+              checked={emailSetupCode}
+              onChange={setEmailSetupCode}
+            />
 
             {localError ? <ErrorBanner>{localError}</ErrorBanner> : null}
             {create.error ? <ErrorBanner>{explainError(create.error.error)}</ErrorBanner> : null}
@@ -668,6 +669,34 @@ function CreateAccountModal({
         )}
       </div>
     </Modal>
+  );
+}
+
+function CreatedAccount({
+  account,
+  onDone,
+}: {
+  account: CreateOperatingAccountResponse;
+  onDone: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm">
+        <span className="font-medium">{account.email}</span> can sign in once they&rsquo;ve chosen a
+        password. Their username is <span className="font-mono">{account.username}</span>.
+      </p>
+      {account.setup ? (
+        <SetupCodeCard setup={account.setup} />
+      ) : (
+        <ErrorBanner>
+          The account was created, but its setup code couldn&rsquo;t be issued. Open the account and
+          reset its password to issue one.
+        </ErrorBanner>
+      )}
+      <div className="flex justify-end">
+        <Button onClick={onDone}>Done</Button>
+      </div>
+    </div>
   );
 }
 

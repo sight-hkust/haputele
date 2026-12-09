@@ -5,14 +5,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/primitives/card";
 import { ApiErrorBanner } from "@/components/primitives/error-banner";
 import {
-  PasswordSection,
   ProfileSection,
+  SelfPasswordSection,
   StatusHeader,
 } from "@/components/sysadmin/account-sections";
 import { useSysadminMe } from "@/lib/use-api";
 
 // The signed-in ops account managing itself: edit its login email and
-// profile, and change its password.
+// profile; its password changes on the Account security page (Kratos).
 // Deliberately no disable/delete — the singleton ops account can't lock
 // itself out. Lives on the System page; everyone else is on /accounts.
 export function SelfAccountSettings() {
@@ -34,7 +34,7 @@ export function SelfAccountSettings() {
         self
         onSaved={() => qc.invalidateQueries({ queryKey: ["sysadmin", "me"] })}
       />
-      <PasswordSection username={me.data.username} self />
+      <SelfPasswordSection />
     </Card>
   );
 }

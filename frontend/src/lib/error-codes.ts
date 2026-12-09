@@ -83,26 +83,19 @@ const MESSAGES: Record<string, string> = {
   // Doctor invite / onboarding flow.
   invite_not_found:
     "This invite link isn't valid. It may have expired or already been used. Ask your administrator to resend a new one.",
-  // No `password_too_short` entry: doctor onboarding used to raise its own
-  // code with its own 8-character minimum. It shares the single credential
-  // policy now, so the code the backend actually emits is
-  // `setup_password_too_short` above.
-  missing_password: "Choose a password.",
   email_not_configured:
-    "Email isn't set up on the server, so an invite can't be sent. Ask an administrator to either configure the email service or create the account with a manual password.",
+    "Email isn't set up on the server, so an invite can't be sent. Configure the email service, or create the doctor yourself and hand them their setup code.",
   email_already_used:
     "Another account, an active doctor or a pending invite already uses that email address.",
-  placeholder_email_needs_password:
-    "An invite can't go to a placeholder address. Use their real email, or set a password for them instead.",
-  email_mismatch: "The email in the form has to match the one your invite was sent to.",
-  wrong_invite_mode:
-    "This invite link is for a different onboarding flow. Ask your admin to resend it.",
   account_pending_approval:
     "Your account hasn't been approved by an administrator yet. Please wait — you'll get an email once it's reviewed.",
   account_rejected:
     "Your onboarding submission was rejected. Contact your administrator for details.",
   doctor_rejected:
     "This doctor's submission was rejected. Use “Invite to reapply” to let them submit again.",
+  // The identity service (Kratos, #220) didn't answer. Nothing was changed.
+  identity_unavailable:
+    "The sign-in service isn't responding, so nothing was changed. Try again in a moment.",
   doctor_already_approved:
     "This doctor is already approved. Use deactivate instead if you want to disable them.",
   doctor_not_rejected: "This action only applies to rejected doctors.",

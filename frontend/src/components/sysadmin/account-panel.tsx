@@ -3,17 +3,9 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import {
-  CheckCircle2,
-  Mail,
-  RefreshCw,
-  ShieldCheck,
-  ShieldOff,
-  ShieldX,
-  Trash2,
-  X,
-} from "lucide-react";
+import { CheckCircle2, Mail, ShieldCheck, ShieldOff, ShieldX, Trash2, X } from "lucide-react";
 
+import { DoctorSetupReissue } from "@/components/accounts/setup-code";
 import { DoctorForm } from "@/components/admin/doctor-form";
 import { Button } from "@/components/primitives/button";
 import { Card } from "@/components/primitives/card";
@@ -21,6 +13,7 @@ import { ApiErrorBanner, ErrorBanner } from "@/components/primitives/error-banne
 import { Input, Label } from "@/components/primitives/input";
 import { Modal } from "@/components/primitives/modal";
 import {
+  DoctorPasswordSection,
   PasswordSection,
   ProfileSection,
   Section,
@@ -35,7 +28,6 @@ import {
   useDisableAccount,
   useDoctor,
   useEnableAccount,
-  useReissueDoctorInvite,
   useRejectDoctor,
   useUpdateDoctor,
 } from "@/lib/use-api";
@@ -125,9 +117,17 @@ function ManageableBody({
     <div className="flex flex-col gap-8">
       <StatusHeader
         active={!isDisabled}
-        label={isDisabled ? "Disabled" : "Active"}
+        label={isDisabled ? "Disabled" : account.setupCodeExpiresAt ? "Awaiting setup" : "Active"}
         sub={
-          isDisabled && account.disabledAt ? `since ${fmtDateTime(account.disabledAt)}` : undefined
+          isDisabled && account.disabledAt
+            ? `since ${fmtDateTime(account.disabledAt)}`
+            : account.setupCodeExpiresAt
+              ? `setup code ${
+                  new Date(account.setupCodeExpiresAt).getTime() <= Date.now()
+                    ? "expired"
+                    : "expires"
+                } ${fmtDateTime(account.setupCodeExpiresAt)}`
+              : undefined
         }
       />
 
@@ -161,7 +161,7 @@ function ManageableBody({
         {statusError ? <ErrorBanner>{explainError(statusError.error)}</ErrorBanner> : null}
       </Section>
 
-      <PasswordSection username={account.username} />
+      <PasswordSection username={account.username} role={account.role} email={account.email} />
 
       <Section title="Danger zone" tone="danger">
         <p className="text-sm text-[var(--muted-foreground)]">
@@ -216,12 +216,10 @@ function DoctorBody({ doctorId }: { doctorId: number }) {
   const deactivate = useDeactivateDoctor();
   const approve = useApproveDoctor();
   const reject = useRejectDoctor();
-  const reissue = useReissueDoctorInvite();
 
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [inviteJustSent, setInviteJustSent] = useState(false);
 
   // Doctor hooks invalidate ["doctors"]; the sysadmin roster keys off
   // ["sysadmin","accounts"], so refresh it too after any doctor change.
@@ -314,38 +312,14 @@ function DoctorBody({ doctorId }: { doctorId: number }) {
               <Mail className="h-4 w-4 text-amber-700" />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-amber-900">Awaiting onboarding</p>
+              <p className="text-sm font-semibold text-amber-900">Awaiting setup</p>
               <p className="mt-1 text-sm text-amber-800">
-                This doctor hasn&apos;t set their password yet. The most recent invite link is still
-                active.
+                This doctor hasn&apos;t chosen a password yet. Their latest setup code still works
+                until it expires.
               </p>
-              <div className="mt-3 flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() =>
-                    reissue.mutate(d.id, {
-                      onSuccess: () => {
-                        setInviteJustSent(true);
-                        setTimeout(() => setInviteJustSent(false), 4000);
-                      },
-                    })
-                  }
-                  disabled={reissue.isPending}
-                >
-                  <RefreshCw className={`h-4 w-4 ${reissue.isPending ? "animate-spin" : ""}`} />
-                  {reissue.isPending ? "Sending…" : "Re-send invite"}
-                </Button>
-                {inviteJustSent && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
-                    <CheckCircle2 className="h-3 w-3" />
-                    Sent
-                  </span>
-                )}
+              <div className="mt-3">
+                <DoctorSetupReissue doctorId={d.id} email={d.email} onIssued={refreshRoster} />
               </div>
-              {reissue.error && (
-                <ErrorBanner className="mt-3">{explainError(reissue.error.error)}</ErrorBanner>
-              )}
             </div>
           </div>
         </Card>
@@ -392,11 +366,14 @@ function DoctorBody({ doctorId }: { doctorId: number }) {
             instituteName: payload.instituteName,
             instituteContact: payload.instituteContact,
           };
-          if (payload.password) body.password = payload.password;
           if (payload.rubberStampImage) body.rubberStampImage = payload.rubberStampImage;
           update.mutate(body, { onSuccess: refreshRoster });
         }}
       />
+
+      {d.onboardingStatus !== "rejected" ? (
+        <DoctorPasswordSection doctorId={d.id} email={d.email} />
+      ) : null}
 
       <Modal
         open={rejectOpen}
