@@ -12,7 +12,6 @@ import pytest
 
 from tests.cookies import use_cookies
 
-STRONG = "correct-horse-battery-staple"
 
 
 def _code(resp) -> str:
@@ -23,28 +22,24 @@ def _csrf(client) -> dict[str, str]:
     return {"X-CSRF-Token": client.cookies.get("csrf_token")}
 
 
-def _seed_account(username: str, role: str, password: str = STRONG,
-                  email: str | None = None) -> None:
-    """An account with a local password, as the fixtures seed them. A reset
-    needs the login `email`: it gives the account its Kratos identity."""
+def _seed_account(username: str, role: str, email: str | None = None) -> None:
+    """An account, as the fixtures seed them. A reset needs the login
+    `email`: it gives the account its Kratos identity."""
     from app.database import SessionLocal
     from app.models import Account
-    from app.security import hash_password
 
     db = SessionLocal()
     try:
-        db.add(Account(username=username, password=hash_password(password), role=role,
-                       email=email))
+        db.add(Account(username=username, role=role, email=email))
         db.commit()
     finally:
         db.close()
 
 
 def _seed_doctor(username: str, *, approved: bool = True, active: bool = True,
-                 rejected: bool = False, password: str = STRONG) -> int:
+                 rejected: bool = False) -> int:
     from app.database import SessionLocal
     from app.models import Account, Doctor
-    from app.security import hash_password
 
     now = datetime.now(timezone.utc)
     email = f"{username}@example.com"
@@ -52,7 +47,7 @@ def _seed_doctor(username: str, *, approved: bool = True, active: bool = True,
     try:
         # A live doctor's login email (a reset needs it for the identity); a
         # rejected doctor's account is a tombstone without one (plan §3.2).
-        db.add(Account(username=username, password=hash_password(password), role="doctor",
+        db.add(Account(username=username, role="doctor",
                        email=None if rejected else email))
         doctor = Doctor(
             username=username,
@@ -127,15 +122,41 @@ def _me(client, cookies: dict[str, str]):
     return client.get("/auth/me")
 
 
+def _gate(username: str) -> str | None:
+    """What the sign-in gate the callback runs (`post_login_gate`) says
+    about `username`: None if they may sign in, else the error code."""
+    from fastapi import HTTPException
+
+    from app.database import SessionLocal
+    from app.models import Account
+    from app.routers.auth import post_login_gate
+
+    db = SessionLocal()
+    try:
+        post_login_gate(db, db.get(Account, username))
+        return None
+    except HTTPException as exc:
+        return exc.detail["error"]
+    finally:
+        db.close()
+
+
 # ── the token itself ────────────────────────────────────────────────
 
 
-def test_password_login_mints_sv_and_typ(client, healthworker_account):
+def test_there_is_no_local_login(client, healthworker_account):
+    """Sign-in goes through Hydra and Kratos only (D28): the local
+    `POST /auth/login` is gone, and GET /auth/login starts the OIDC flow."""
+    r = client.post("/auth/login", json={"username": healthworker_account, "password": "x" * 12})
+    assert r.status_code == 405
+    assert client.cookies.get("session") is None
+
+
+def test_a_session_carries_sv_and_typ(client, healthworker_account, login_as):
     from app.config import settings
 
-    username, password = healthworker_account
-    r = client.post("/auth/login", json={"username": username, "password": password})
-    assert r.status_code == 200, r.text
+    username = healthworker_account
+    login_as(username)
 
     claims = jwt.decode(client.cookies.get("session"), settings.JWT_SECRET,
                         algorithms=[settings.JWT_ALG])
@@ -145,7 +166,7 @@ def test_password_login_mints_sv_and_typ(client, healthworker_account):
 
 
 def test_login_as_signs_in_without_a_password(client, healthworker_account, login_as):
-    username, _ = healthworker_account
+    username = healthworker_account
     login_as(username)
     r = client.get("/auth/me")
     assert r.status_code == 200
@@ -157,7 +178,7 @@ def test_a_session_token_needs_an_integer_sv(client, healthworker_account, sv):
     # A well-formed session token in every other respect, so the `sv` check
     # is what rejects it. True and 1.0 compare equal to 1 in Python, so
     # each could pass `session_version != sv` against a real value.
-    username, _ = healthworker_account
+    username = healthworker_account
     _set_account(username, session_version=1)
     payload = {"sub": username, "role": "healthworker", "typ": "session", "exp": _in(30)}
     if sv is not None:
@@ -168,7 +189,7 @@ def test_a_session_token_needs_an_integer_sv(client, healthworker_account, sv):
 
 
 def test_a_token_without_exp_is_invalid(client, healthworker_account):
-    username, _ = healthworker_account
+    username = healthworker_account
     token = _jwt({"sub": username, "role": "healthworker", "typ": "session",
                   "sv": _session_version(username)})
     r = _me(client, {"session": token})
@@ -177,7 +198,7 @@ def test_a_token_without_exp_is_invalid(client, healthworker_account):
 
 
 def test_expired_cookie_is_401_not_500(client, healthworker_account):
-    username, _ = healthworker_account
+    username = healthworker_account
     token = _jwt({"sub": username, "role": "healthworker", "typ": "session",
                   "sv": _session_version(username), "exp": _in(-1)})
     r = _me(client, {"session": token})
@@ -186,7 +207,7 @@ def test_expired_cookie_is_401_not_500(client, healthworker_account):
 
 
 def test_tampered_cookie_is_401_not_500(client, healthworker_account):
-    username, _ = healthworker_account
+    username = healthworker_account
     token = _jwt({"sub": username, "role": "healthworker", "typ": "session",
                   "sv": _session_version(username), "exp": _in(30)},
                  secret="not-the-server-secret-at-all-0123456789")
@@ -196,7 +217,7 @@ def test_tampered_cookie_is_401_not_500(client, healthworker_account):
 
 
 def test_a_token_of_another_type_is_not_a_session(client, healthworker_account):
-    username, _ = healthworker_account
+    username = healthworker_account
     token = _jwt({"sub": username, "role": "healthworker", "typ": "setup",
                   "sv": _session_version(username), "exp": _in(30)})
     r = _me(client, {"session": token})
@@ -208,7 +229,7 @@ def test_a_token_of_another_type_is_not_a_session(client, healthworker_account):
 
 
 def test_a_role_change_ends_the_session(client, healthworker_account, login_as):
-    username, _ = healthworker_account
+    username = healthworker_account
     hw = login_as(username)
     _set_account(username, role="admin")
     r = _me(client, hw)
@@ -217,7 +238,7 @@ def test_a_role_change_ends_the_session(client, healthworker_account, login_as):
 
 
 def test_a_deleted_account_has_no_session(client, healthworker_account, login_as):
-    username, _ = healthworker_account
+    username = healthworker_account
     hw = login_as(username)
     _delete_account(username)
     r = _me(client, hw)
@@ -228,7 +249,7 @@ def test_a_deleted_account_has_no_session(client, healthworker_account, login_as
 def test_a_recreated_username_does_not_inherit_old_sessions(
     client, healthworker_account, login_as,
 ):
-    username, _ = healthworker_account
+    username = healthworker_account
     hw = login_as(username)
     _delete_account(username)
     _seed_account(username, "healthworker")
@@ -253,10 +274,7 @@ def test_disable_ends_sessions_and_enable_does_not_restore_them(
     use_cookies(client, ops)
     assert client.post("/accounts/nimal/enable", headers=_csrf(client)).status_code == 200
     assert _me(client, hw).status_code == 401
-
-    client.cookies.clear()
-    r = client.post("/auth/login", json={"username": "nimal", "password": STRONG})
-    assert r.status_code == 200, r.text
+    assert _gate("nimal") is None  # and they may sign in again
 
 
 def test_disabling_an_already_disabled_account_changes_nothing(
@@ -347,9 +365,8 @@ def test_a_reactivated_doctor_can_sign_in_again(client, initialized_system, logi
                          headers=_csrf(client))
         assert r.status_code == 200, r.text
 
-    client.cookies.clear()
-    r = client.post("/auth/login", json={"username": "dr_perera", "password": STRONG})
-    assert r.status_code == 200, r.text
+    assert _gate("dr_perera") is None
+    login_as("dr_perera")
     assert client.get("/auth/me").status_code == 200
 
 
@@ -398,12 +415,11 @@ def test_a_revoked_session_cannot_make_changes(client, initialized_system, login
     r = client.post("/accounts/nimal/disable", headers=_csrf(client))
     assert r.status_code == 401
     assert _code(r) == "session_revoked"
-    r = client.post("/auth/login", json={"username": "nimal", "password": STRONG})
-    assert r.status_code == 200, r.text
+    assert _gate("nimal") is None  # the disable had no effect
 
 
 def test_logout_works_for_a_revoked_session(client, healthworker_account, login_as):
-    username, _ = healthworker_account
+    username = healthworker_account
     login_as(username)
     _set_account(username, disabled_at=datetime.now(timezone.utc))
 
@@ -413,7 +429,7 @@ def test_logout_works_for_a_revoked_session(client, healthworker_account, login_
 
 
 def test_logout_still_needs_the_csrf_header(client, healthworker_account, login_as):
-    username, _ = healthworker_account
+    username = healthworker_account
     login_as(username)
     r = client.post("/auth/logout")
     assert r.status_code == 403
@@ -423,26 +439,20 @@ def test_logout_still_needs_the_csrf_header(client, healthworker_account, login_
 # ── login gate ──────────────────────────────────────────────────────
 
 
-def test_a_deactivated_doctor_cannot_sign_in(client, initialized_system):
+def test_a_deactivated_doctor_cannot_sign_in(initialized_system):
     _seed_doctor("dr_perera", active=False)
-    r = client.post("/auth/login", json={"username": "dr_perera", "password": STRONG})
-    assert r.status_code == 403
-    assert _code(r) == "account_disabled"
+    assert _gate("dr_perera") == "account_disabled"
 
 
-def test_a_doctor_deactivated_before_approval_sees_disabled(client, initialized_system):
+def test_a_doctor_deactivated_before_approval_sees_disabled(initialized_system):
     # Not "pending approval": no approval email is coming any more.
     _seed_doctor("dr_perera", approved=False, active=False)
-    r = client.post("/auth/login", json={"username": "dr_perera", "password": STRONG})
-    assert r.status_code == 403
-    assert _code(r) == "account_disabled"
+    assert _gate("dr_perera") == "account_disabled"
 
 
-def test_a_rejected_doctor_still_sees_the_rejection(client, initialized_system):
+def test_a_rejected_doctor_still_sees_the_rejection(initialized_system):
     _seed_doctor("dr_perera", approved=False, active=False, rejected=True)
-    r = client.post("/auth/login", json={"username": "dr_perera", "password": STRONG})
-    assert r.status_code == 403
-    assert _code(r) == "account_rejected"
+    assert _gate("dr_perera") == "account_rejected"
 
 
 # ── account delete ──────────────────────────────────────────────────

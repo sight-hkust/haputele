@@ -92,21 +92,21 @@ async def _http_exception_handler(request: Request, exc: HTTPException) -> JSONR
     return JSONResponse(status_code=exc.status_code, content={"detail": body}, headers=headers)
 
 
-_SECRET_FIELD_NAMES = frozenset({"password", "passwordConfirm", "newPassword"})
+# Request fields that carry a secret: the first-run setup token in each
+# /setup request body, and the capture and onboarding links' tokens in
+# their paths. The app takes no passwords (D28).
+_SECRET_FIELD_NAMES = frozenset({"token"})
 
 
 def _redact_secret_inputs(errors: list) -> list:
-    """Blank the echoed `input` value for credential fields.
+    """Blank the echoed `input` value for secret fields.
 
     Pydantic reports the offending value under `input` so a client can
-    highlight it. For a password that means the 422 body contains the secret
-    the caller just tried to set, which then lands in browser devtools, proxy
-    logs and any error-reporting sink. Every credential-setting endpoint can
-    emit one of these, so the redaction belongs here rather than at each
-    call site.
+    highlight it. For a secret that means the 422 body repeats it, and it
+    lands in browser devtools, proxy logs and any error-reporting sink, so
+    the redaction belongs here rather than at each call site.
 
-    `loc` is checked at every depth: nested models produce locs like
-    ("body", "sysAdmin", "password").
+    `loc` is checked at every depth, for nested models.
 
     Only RequestValidationError needs this. Our own `unprocessable(...)`
     422s never carry the submitted value at all.

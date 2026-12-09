@@ -51,7 +51,6 @@ export { listOpenInvitesDoctorsInvitesGet } from './listOpenInvitesDoctorsInvite
 export { listPatientsPatientsGet } from './listPatientsPatientsGet'
 export { listQueueQueueGet } from './listQueueQueueGet'
 export { livekitWebhookLivekitWebhookPost } from './livekitWebhookLivekitWebhookPost'
-export { loginAuthLoginPost } from './loginAuthLoginPost'
 export { logoutAuthLogoutPost } from './logoutAuthLogoutPost'
 export { meAuthMeGet } from './meAuthMeGet'
 export { meSysadminMeGet } from './meSysadminMeGet'

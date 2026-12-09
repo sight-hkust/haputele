@@ -1,6 +1,6 @@
 // Login emails (docs/ory-auth-migration.md §3.2). Every account has one, and
-// it is what the person signs in with once #224 lands; the username is
-// derived from it on the server (D23) and never typed.
+// it is what the person signs in with; the username is derived from it on
+// the server (D23) and never typed.
 //
 // The server is authoritative: backend/app/services/credentials.py
 // (validate_new_email) lowercases, trims and validates. This module only

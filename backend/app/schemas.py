@@ -38,27 +38,6 @@ class HealthOut(BaseModel):
 
 # ── Auth ──────────────────────────────────────────────────────────────
 
-class LoginIn(BaseModel):
-    # Deliberately plain `str`, NOT NewUsername/NewPassword. Login verifies
-    # a credential; it never sets policy. Validating here would reject
-    # accounts whose credentials predate the current rules — locking out
-    # exactly the users the rules exist to protect. Whatever the client
-    # sends is checked verbatim against the stored value.
-    username: str
-    password: str
-    role: Optional[Literal["admin", "doctor", "healthworker"]] = None
-
-
-# Successful login response. The JWT itself is delivered out-of-band as
-# an HttpOnly cookie — never echo it in the body, that would defeat the
-# point of HttpOnly. `expiresAt` is exposed so the client can show a
-# "your session ends at …" hint and trigger a re-auth nudge.
-class LoginOut(BaseModel):
-    username: str
-    role: Literal["admin", "doctor", "healthworker", "sys-admin"]
-    expiresAt: datetime
-
-
 # POST /auth/logout response (plan §2.4). `redirectTo` is Hydra's logout
 # URL, which also ends the Kratos session; the browser navigates there.
 # Null when this browser holds no ID token to name the session with: the

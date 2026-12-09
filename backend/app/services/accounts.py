@@ -125,15 +125,12 @@ def add_account(
     email: str,
     role: str,
     kratos_identity_id: uuid.UUID | None = None,
-    password_hash: str | None = None,
     full_name: str | None = None,
     contact: str | None = None,
 ) -> Account:
     """Insert an account with a username derived from `email`, and flush it.
 
-    New accounts pass the identity from `new_identity` and no password
-    hash; only the first-run setup still sets a local password (until
-    #223).
+    New accounts pass the identity from `new_identity`.
 
     Each attempt runs in a savepoint, so losing a race for the username
     retries with the next suffix instead of failing the request, and the
@@ -145,7 +142,6 @@ def add_account(
             username=derive_username(db, email),
             email=email,
             role=role,
-            password=password_hash,
             kratos_identity_id=kratos_identity_id,
             full_name=full_name,
             contact=contact,

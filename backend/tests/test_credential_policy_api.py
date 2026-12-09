@@ -14,11 +14,6 @@ email is the only credential any path still sets:
     email    — trimmed and lowercased, then validated; the username is
                derived from it (D23), never typed
 
-The local login, until #224 deletes it, still checks a stored password
-verbatim, so accounts with one are seeded directly below. Login is
-deliberately exempt from the policy: it *verifies* a credential, it never
-*sets* policy. See services/credentials.py.
-
 Coverage map:
 
     POST /setup/claim — email only
@@ -28,11 +23,6 @@ Coverage map:
       test_create_account_rejects_malformed_email
       test_create_account_email_policy_is_role_independent (both roles)
       test_create_account_derives_the_username_from_the_email
-
-    POST /auth/login (until #224)
-      test_login_does_not_trim_the_submitted_password
-      test_login_does_not_validate_password_policy
-      test_login_with_past_limit_password_is_invalid_credentials
 """
 import pytest
 
@@ -53,21 +43,6 @@ def _csrf(client) -> dict[str, str]:
 
 def _init_and_login(client, seeded_setup_token):
     sysadmin_signed_in(client, seeded_setup_token)
-
-
-def _seed_local_password(username: str, password: str) -> None:
-    """An account with a local password, as one from before #220 has."""
-    from app.security import hash_password
-
-    db = SessionLocal()
-    try:
-        db.add(Account(
-            username=username, email=f"{username}@clinic.example", role="admin",
-            password=hash_password(password),
-        ))
-        db.commit()
-    finally:
-        db.close()
 
 
 def _create_account(client, **overrides):
@@ -130,56 +105,6 @@ def test_create_account_derives_the_username_from_the_email(client, seeded_setup
         assert db.get(Account, "bob.smith_1").email == "bob.smith_1@clinic.example"
     finally:
         db.close()
-
-
-# ── login performs NO transformation ──────────────────────────────────
-
-
-def test_login_does_not_trim_the_submitted_password(client, initialized_system):
-    """Login must send what was typed, verbatim.
-
-    If login trimmed, the second request below would succeed — and that
-    asymmetry (write untrimmed, login trimmed) is exactly what made a
-    first-run account unable to authenticate at all.
-    """
-    _seed_local_password("ops", "pass word here")
-
-    exact = client.post(
-        "/auth/login", json={"username": "ops", "password": "pass word here"}
-    )
-    assert exact.status_code == 200
-
-    padded = client.post(
-        "/auth/login", json={"username": "ops", "password": " pass word here"}
-    )
-    assert padded.status_code == 401
-    assert _error_code(padded) == "invalid_credentials"
-
-
-def test_login_does_not_validate_password_policy(client, initialized_system):
-    """A password that would be *rejected* at creation must still be
-    *accepted for checking* at login — otherwise a rule change locks out
-    every account that predates it. The response is a plain credential
-    mismatch, never a policy complaint.
-    """
-    _seed_local_password("ops", "correct-horse-battery-staple")
-
-    r = client.post("/auth/login", json={"username": "ops", "password": " short "})
-    assert r.status_code == 401
-    assert _error_code(r) == "invalid_credentials"
-
-
-def test_login_with_past_limit_password_is_invalid_credentials(client, initialized_system):
-    """bcrypt 5.0 raises on >72-byte input, so an unguarded login would 500
-    for anyone who pastes an oversized password. verify_password's 4.x
-    truncation fallback reduces it to the ordinary mismatch — same code and
-    status as any wrong password, with no signal that it was unusual.
-    """
-    _seed_local_password("ops", "correct-horse-battery-staple")
-
-    r = client.post("/auth/login", json={"username": "ops", "password": "p" * 100})
-    assert r.status_code == 401
-    assert _error_code(r) == "invalid_credentials"
 
 
 # ── scope guard: non-credential fields keep their old behaviour ───────

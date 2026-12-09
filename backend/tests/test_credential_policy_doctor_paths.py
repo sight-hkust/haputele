@@ -137,7 +137,6 @@ def test_create_doctor_derives_the_username_from_the_email(admin_client):
     try:
         account = db.get(Account, "dr_alice")
         assert account.email == "dr_alice@example.com"
-        assert account.password is None
     finally:
         db.close()
 

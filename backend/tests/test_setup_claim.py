@@ -47,6 +47,17 @@ def _live_tokens() -> int:
 # ── the gate ─────────────────────────────────────────────────────────
 
 
+def test_a_malformed_request_does_not_echo_the_token(client, seeded_setup_token):
+    """A 422 repeats the offending input so a client can highlight it, but
+    not a secret's: it would land in devtools and proxy logs."""
+    body = claim_body(seeded_setup_token)
+    body["token"] = [seeded_setup_token]
+    r = client.post("/setup/claim", json=body)
+    assert r.status_code == 422
+    assert seeded_setup_token not in r.text
+    assert "<redacted>" in r.text
+
+
 def test_unclaimed_opens_only_setup(client):
     assert client.get("/setup/status").status_code == 200
     for path in ("/auth/login", "/auth/me", "/sysadmin/me", "/patients"):

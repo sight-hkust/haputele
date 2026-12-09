@@ -135,8 +135,7 @@ def test_not_valid_constraint_still_rejects_new_whitespace_writes(at_0016):
     try:
         with conn.cursor() as cur, pytest.raises(errors.CheckViolation):
             cur.execute(
-                "INSERT INTO accounts (username, password, role) VALUES (%s, %s, %s)",
-                (" bob", _NOT_A_HASH, "admin"),
+                "INSERT INTO accounts (username, role) VALUES (%s, %s)", (" bob", "admin"),
             )
     finally:
         conn.close()
@@ -168,8 +167,7 @@ def test_constraint_rejects_whitespace_after_a_clean_upgrade(at_0016):
     try:
         with conn.cursor() as cur, pytest.raises(errors.CheckViolation):
             cur.execute(
-                "INSERT INTO accounts (username, password, role) VALUES (%s, %s, %s)",
-                ("a b", _NOT_A_HASH, "admin"),
+                "INSERT INTO accounts (username, role) VALUES (%s, %s)", ("a b", "admin"),
             )
     finally:
         conn.close()

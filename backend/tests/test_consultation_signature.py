@@ -16,8 +16,8 @@ from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.models import Account, Appointment, Consultation, Doctor, Patient
-from app.security import hash_password
 from app.services.storage import get_bytes, object_key, put_bytes
+from tests.cookies import sign_in
 
 
 _PNG_A = (
@@ -34,7 +34,7 @@ _PNG_B = (
 _PNG_A_URL = "data:image/png;base64," + base64.b64encode(_PNG_A).decode("ascii")
 _PNG_B_URL = "data:image/png;base64," + base64.b64encode(_PNG_B).decode("ascii")
 
-_CREDS = ("dr_sig", "DrSig-Password-123")
+_DOCTOR = "dr_sig"
 
 
 def _csrf(client) -> dict[str, str]:
@@ -49,9 +49,9 @@ def scenario(initialized_system):
     a draft consultation. Returns (doctor_id, consultation_id)."""
     db = SessionLocal()
     try:
-        db.add(Account(username=_CREDS[0], password=hash_password(_CREDS[1]), role="doctor"))
+        db.add(Account(username=_DOCTOR, role="doctor"))
         doctor = Doctor(
-            username=_CREDS[0],
+            username=_DOCTOR,
             given_name="Sig", family_name="Doc",
             contact="+94 11 555 0000",
             email="dr_sig@example.com",
@@ -90,8 +90,7 @@ def scenario(initialized_system):
 
 @pytest.fixture
 def doctor_client(client, scenario):
-    r = client.post("/auth/login", json={"username": _CREDS[0], "password": _CREDS[1]})
-    assert r.status_code == 200, r.text
+    sign_in(client, _DOCTOR)
     return client
 
 

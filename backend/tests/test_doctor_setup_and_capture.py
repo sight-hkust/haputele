@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.database import SessionLocal
 from app.models import Account, Doctor, DoctorInvite
-from app.security import hash_password
+from tests.cookies import sign_in
 
 
 def _csrf(client) -> dict[str, str]:
@@ -24,13 +24,13 @@ def _csrf(client) -> dict[str, str]:
     return {"X-CSRF-Token": token}
 
 
-def _seed_doctor(*, username, email, password, approved=True, live_invite=False):
+def _seed_doctor(*, username, email, approved=True, live_invite=False):
     """Seed an Account + Doctor; optionally attach a live rotation invite
     (which makes the doctor `awaiting_setup`)."""
     db = SessionLocal()
     try:
         db.add(Account(
-            username=username, password=hash_password(password), role="doctor",
+            username=username, role="doctor",
         ))
         doctor = Doctor(
             username=username, given_name="Test", family_name="Doctor",
@@ -56,16 +56,11 @@ def _seed_doctor(*, username, email, password, approved=True, live_invite=False)
         db.close()
 
 
-def _login(client, username, password):
-    r = client.post("/auth/login", json={"username": username, "password": password})
-    assert r.status_code == 200, r.text
-
-
 # ── 1. Capture session authz for the rubber stamp ──────────────────────
 
 def test_doctor_can_mint_rubber_stamp_capture_session(client, initialized_system):
-    _seed_doctor(username="dr_cap", email="dr_cap@example.com", password="DrCap-Pass-123")
-    _login(client, "dr_cap", "DrCap-Pass-123")
+    _seed_doctor(username="dr_cap", email="dr_cap@example.com")
+    sign_in(client, "dr_cap")
 
     r = client.post(
         "/capture/sessions", json={"purpose": "rubber_stamp"}, headers=_csrf(client),
@@ -87,8 +82,7 @@ def test_admin_can_still_mint_rubber_stamp_capture_session(admin_client):
 def test_healthworker_cannot_mint_rubber_stamp_capture_session(
     client, healthworker_account,
 ):
-    hw_user, hw_pw = healthworker_account
-    _login(client, hw_user, hw_pw)
+    sign_in(client, healthworker_account)
     r = client.post(
         "/capture/sessions", json={"purpose": "rubber_stamp"}, headers=_csrf(client),
     )
@@ -102,7 +96,7 @@ def test_awaiting_setup_doctor_hidden_from_healthworker_but_visible_to_admin(
 ):
     _seed_doctor(
         username="dr_pending", email="dr_pending@example.com",
-        password="x" * 24, approved=True, live_invite=True,
+        approved=True, live_invite=True,
     )
 
     # Admin sees the doctor, computed as awaiting_setup (approved + live invite).
@@ -112,8 +106,7 @@ def test_awaiting_setup_doctor_hidden_from_healthworker_but_visible_to_admin(
     # Switch to healthworker on the shared client — the doctor is NOT bookable
     # yet (can't log in), so it must not appear in their list.
     admin_client.post("/auth/logout", headers=_csrf(admin_client))
-    hw_user, hw_pw = healthworker_account
-    _login(admin_client, hw_user, hw_pw)
+    sign_in(admin_client, healthworker_account)
     hw_view = {d["username"] for d in admin_client.get("/doctors").json()}
     assert "dr_pending" not in hw_view
 
@@ -125,10 +118,9 @@ def test_active_doctor_still_visible_to_healthworker(
     stays bookable."""
     _seed_doctor(
         username="dr_active", email="dr_active@example.com",
-        password="x" * 24, approved=True, live_invite=False,
+        approved=True, live_invite=False,
     )
     admin_client.post("/auth/logout", headers=_csrf(admin_client))
-    hw_user, hw_pw = healthworker_account
-    _login(admin_client, hw_user, hw_pw)
+    sign_in(admin_client, healthworker_account)
     hw_view = {d["username"] for d in admin_client.get("/doctors").json()}
     assert "dr_active" in hw_view

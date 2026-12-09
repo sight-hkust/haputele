@@ -11,8 +11,8 @@ The cases that matter most are the refusals. An admin able to create an
 sys-admin — the role boundary stops meaning anything if anyone below it
 can reach across.
 
-Accounts created here have no local password since #220 (Kratos holds
-it), so the tests switch between them with `tests.cookies.sign_in`.
+Kratos holds the passwords (D28), so the tests switch between accounts
+with `tests.cookies.sign_in`.
 
 Companions: test_sysadmin_accounts.py (creation detail, sys-admin caller)
 and test_sysadmin_account_management.py (lifecycle detail).
@@ -21,9 +21,6 @@ import pytest
 
 from tests.cookies import sign_in
 from tests.setup_support import sysadmin_signed_in
-
-
-PASSWORD = "correct-horse-battery-staple"
 
 
 def _error_code(resp) -> str:
@@ -236,12 +233,11 @@ def doctor_world(client, seeded_doctor):
     """
     from app.database import SessionLocal
     from app.models import Account
-    from app.security import hash_password
 
     db = SessionLocal()
     try:
-        db.add(Account(username="ops", password=hash_password(PASSWORD), role="sys-admin"))
-        db.add(Account(username="some_admin", password=hash_password(PASSWORD), role="admin"))
+        db.add(Account(username="ops", role="sys-admin"))
+        db.add(Account(username="some_admin", role="admin"))
         db.commit()
     finally:
         db.close()

@@ -21,7 +21,7 @@ import pytest
 from app.database import SessionLocal
 from app.models import Account, Appointment, Consultation, Doctor, Patient
 from app.pdf import age_on_date, format_age, patient_block, render_prescription_pdf
-from app.security import hash_password
+from tests.cookies import sign_in
 
 
 # ── age_on_date ───────────────────────────────────────────────────────
@@ -138,7 +138,7 @@ _PNG = (
 )
 _PNG_URL = "data:image/png;base64," + base64.b64encode(_PNG).decode("ascii")
 
-_CREDS = ("dr_rx", "DrRx-Password-123")
+_DOCTOR = "dr_rx"
 
 
 class _FakeDoctor:
@@ -194,9 +194,9 @@ def _scenario(dob):
     Returns the consultation id."""
     db = SessionLocal()
     try:
-        db.add(Account(username=_CREDS[0], password=hash_password(_CREDS[1]), role="doctor"))
+        db.add(Account(username=_DOCTOR, role="doctor"))
         doctor = Doctor(
-            username=_CREDS[0],
+            username=_DOCTOR,
             given_name="Anula", family_name="Silva",
             contact="+94 11 555 0001",
             email="dr_rx@example.com",
@@ -229,8 +229,7 @@ def _scenario(dob):
 
 
 def _login(client):
-    r = client.post("/auth/login", json={"username": _CREDS[0], "password": _CREDS[1]})
-    assert r.status_code == 200, r.text
+    sign_in(client, _DOCTOR)
     return client
 
 

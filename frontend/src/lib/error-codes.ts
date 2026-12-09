@@ -1,10 +1,10 @@
 // Maps backend error codes (apiSequenceFlows.md "Error Codes") to UX-grade
 // English. Per §12, the API responds in English codes and the client translates.
 // Tamil/Sinhala come in Phase 5.
-import { PASSWORD_TOO_LONG_MESSAGE } from "@/lib/credentials";
+// There are no password codes: the app never takes a password (D28), and
+// Kratos's own messages are the kratos_* entries below.
 
 const MESSAGES: Record<string, string> = {
-  invalid_credentials: "Incorrect username or password. Try again.",
   master_consent_required:
     "This patient has no active master consent — capture a fresh consent before continuing.",
   master_consent_not_agreed: "Master consent must be agreed before continuing.",
@@ -80,8 +80,6 @@ const MESSAGES: Record<string, string> = {
   email_invalid: "That doesn't look like an email address.",
   email_too_long: "That email address is too long.",
   email_taken: "Another account already uses that email address.",
-  password_whitespace: "Password cannot start or end with a space.",
-  password_too_long: PASSWORD_TOO_LONG_MESSAGE,
   setup_address_required: "Provide at least one institute address line.",
   setup_institute_name_required: "Institute name is required.",
   setup_institute_phone_required: "Institute contact phone is required.",

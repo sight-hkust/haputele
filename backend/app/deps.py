@@ -29,7 +29,7 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _session_cookie = APIKeyCookie(
     name=SESSION_COOKIE_NAME,
     scheme_name="SessionCookie",
-    description="HttpOnly session cookie set by POST /auth/login.",
+    description="HttpOnly session cookie, set when sign-in through Hydra completes (GET /auth/callback).",
     auto_error=False,
 )
 

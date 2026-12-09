@@ -25,7 +25,6 @@ from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.models import Account, Doctor, DoctorInvite
-from app.security import hash_password
 from tests.cookies import sign_in, use_cookies
 
 
@@ -36,13 +35,10 @@ def _csrf(client) -> dict[str, str]:
     return {"X-CSRF-Token": client.cookies.get("csrf_token")}
 
 
-def _seed(username: str, role: str, *, email: str | None = None, password: str | None = None) -> None:
+def _seed(username: str, role: str, *, email: str | None = None) -> None:
     db = SessionLocal()
     try:
-        db.add(Account(
-            username=username, role=role, email=email,
-            password=hash_password(password) if password else None,
-        ))
+        db.add(Account(username=username, role=role, email=email))
         db.commit()
     finally:
         db.close()
@@ -87,7 +83,6 @@ def test_creating_an_account_creates_its_identity_and_shows_a_code(sysadmin, ide
 
     account = _account(body["username"])
     # Kratos holds the password; the app has none (D28).
-    assert account.password is None
     assert account.kratos_identity_id == identity.by_email("nurse.joy@clinic.example")
     fake = identity.identities[account.kratos_identity_id]
     assert fake.codes[-1].code == setup["code"]
@@ -107,19 +102,14 @@ def test_the_code_expires_in_24_hours(sysadmin):
     assert 23.9 < hours <= 24
 
 
-def test_a_password_in_the_request_is_ignored(sysadmin):
+def test_a_password_in_the_request_is_ignored(sysadmin, identity):
+    """The app never takes a password (D28): the account gets an identity
+    with none, and a setup code to choose one in Kratos."""
     r = _create(sysadmin, "b@clinic.example", password="correct-horse-battery-staple")
     assert r.status_code == 201
-    assert _account(r.json()["username"]).password is None
-
-
-def test_an_account_without_a_local_password_cannot_use_the_local_login(sysadmin):
-    username = _create(sysadmin, "c@clinic.example").json()["username"]
-    r = sysadmin.post("/auth/login", json={"username": username, "password": ""})
-    assert r.status_code in (401, 422)
-    r = sysadmin.post("/auth/login", json={"username": username, "password": "anything-at-all"})
-    assert r.status_code == 401
-    assert r.json()["detail"]["error"] == "invalid_credentials"
+    assert r.json()["setup"]["code"]
+    assert _account(r.json()["username"]).kratos_identity_id == identity.by_email("b@clinic.example")
+    assert not hasattr(Account, "password")
 
 
 def test_a_code_is_emailed_when_asked(sysadmin, email_env, captured_emails):
@@ -224,20 +214,16 @@ def test_a_reset_can_email_a_healthworker(sysadmin, email_env, captured_emails):
 
 
 def test_resetting_an_account_from_before_kratos_gives_it_an_identity(client, sysadmin, identity):
-    """Accounts created before #220 have a local password and no identity.
-    A reset creates the identity and ends the local password too."""
-    _seed("old_hw", "healthworker", email="old@clinic.example", password="Old-Password-1234")
+    """Accounts created before #220 have no identity. A reset creates it."""
+    _seed("old_hw", "healthworker", email="old@clinic.example")
     r = client.post("/accounts/old_hw/reset-password", headers=_csrf(client))
     assert r.status_code == 200, r.text
     account = _account("old_hw")
     assert account.kratos_identity_id == identity.by_email("old@clinic.example")
-    assert account.password is None
-    r = client.post("/auth/login", json={"username": "old_hw", "password": "Old-Password-1234"})
-    assert r.status_code == 401
 
 
 def test_an_account_without_an_email_cannot_be_reset(client, sysadmin, identity):
-    _seed("no_email", "healthworker", password="Old-Password-1234")
+    _seed("no_email", "healthworker")
     before = _account("no_email")
     ops = dict(client.cookies)
     their_session = sign_in(client, "no_email")
@@ -246,9 +232,8 @@ def test_an_account_without_an_email_cannot_be_reset(client, sysadmin, identity)
     r = client.post("/accounts/no_email/reset-password", headers=_csrf(client))
     assert r.status_code == 422
     assert r.json()["detail"]["error"] == "email_required"
-    # Refused before anything changed: not signed out, password intact.
+    # Refused before anything changed: not signed out.
     after = _account("no_email")
-    assert after.password == before.password
     assert after.session_version == before.session_version
     assert identity.calls == []
     use_cookies(client, their_session)
@@ -300,7 +285,6 @@ def test_a_legacy_doctor_create_shows_a_code_and_awaits_setup(sysadmin, identity
     assert setup["delivery"] == "shown" and setup["code"]
 
     account = _account(body["username"])
-    assert account.password is None
     assert account.kratos_identity_id == identity.by_email("ada@clinic.example")
     # Doctors track setup with their rotation invite, not the account columns.
     assert account.setup_code_issued_at is None
@@ -443,7 +427,6 @@ def test_onboarding_returns_a_code_to_the_browser(client, sysadmin, identity):
         doctor = db.scalar(select(Doctor).where(Doctor.email == "eve@clinic.example"))
         account = db.get(Account, doctor.username)
         assert account.kratos_identity_id == identity.by_email("eve@clinic.example")
-        assert account.password is None
         doctor_id = doctor.doctor_id
     finally:
         db.close()

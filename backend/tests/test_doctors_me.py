@@ -13,7 +13,7 @@ import pytest
 
 from app.database import SessionLocal
 from app.models import Account, Doctor
-from app.security import hash_password
+from tests.cookies import sign_in
 
 
 _PNG_1x1_BYTES = (
@@ -30,23 +30,22 @@ def _csrf(client) -> dict[str, str]:
     return {"X-CSRF-Token": token}
 
 
-_DR_CREDS = ("dr_me", "DrMe-Password-123")
+_DOCTOR = "dr_me"
 
 
 @pytest.fixture
 def doctor_account(initialized_system):
-    """Seed an approved doctor with a KNOWN password so we can log in."""
+    """Seed an approved doctor. Returns its username."""
     db = SessionLocal()
     try:
         from datetime import datetime, timezone
 
         db.add(Account(
-            username=_DR_CREDS[0],
-            password=hash_password(_DR_CREDS[1]),
+            username=_DOCTOR,
             role="doctor",
         ))
         db.add(Doctor(
-            username=_DR_CREDS[0],
+            username=_DOCTOR,
             given_name="Mara", family_name="Perera",
             contact="+94 11 222 0000",
             email="dr_me@example.com",
@@ -62,14 +61,12 @@ def doctor_account(initialized_system):
         db.commit()
     finally:
         db.close()
-    return _DR_CREDS
+    return _DOCTOR
 
 
 @pytest.fixture
 def doctor_client(client, doctor_account):
-    username, password = doctor_account
-    r = client.post("/auth/login", json={"username": username, "password": password})
-    assert r.status_code == 200, r.text
+    sign_in(client, doctor_account)
     return client
 
 

@@ -52,9 +52,9 @@ All paths below are real App Router routes. Dynamic numeric IDs reject malformed
 | Route | Implemented surface |
 | --- | --- |
 | `/` | Setup/session detection; redirects to setup, login or role home |
-| `/login` | One username/password form; reveal/caps-lock hints, credential/disabled/pending/rejected errors, safe same-role `?next=` |
+| `/login` | Kratos's email/password form behind Hydra (the app never sees the password); reveal/caps-lock hints, credential/disabled/pending/rejected errors, safe same-role `?next=` |
 | `/setup` | One-time token → sys-admin/institute/timezones/consent version → optional repeated operating-account creation |
-| `/doctor-onboarding/[token]` | Full new profile or password-only rotation; expired/consumed link and submission result |
+| `/doctor-onboarding/[token]` | Full new profile, then a setup code to choose a password in Kratos; expired/consumed link and submission result |
 | `/capture/[token]` | Public token-authenticated phone camera, JPEG capture, upload/retake and permission/expiry errors |
 | `/healthworker` | Server redirect to appointments |
 | `/healthworker/appointments` | Today/unfinished worklists, pending queue, planning calendar and on-demand booking with patient/queue deep links |
@@ -104,7 +104,7 @@ Sources: `app/setup/page.tsx`, `routers/setup.py`, `services/first_run.py`, `mid
 
 **Story:** As a staff member, one login takes me to my own workspace and preserves only a safe same-role return path.
 
-Credentials are submitted verbatim, not trimmed. Password reveal and caps-lock hints are available. Invalid credentials do not reveal account existence. Correct-password owners see disabled/pending/rejected status; a deactivated doctor counts as disabled. Each session carries the account's `session_version`, checked on every request, so disabling an account, a password reset by someone else or by invite link, or rejecting or deactivating a doctor ends its existing sessions at once; a sys-admin changing their own password stays signed in on that browser only. Unreachable bootstrap displays a retry screen rather than pretending the session expired. Sign-out posts logout (CSRF-checked, but valid even for an ended session) then replaces the document to discard caches. Unsafe authenticated requests echo CSRF; backend ACLs remain authoritative.
+Sign-in goes through Hydra to Kratos's form; the app never sees a password, and there is no local login. Password reveal and caps-lock hints are available. Invalid credentials do not reveal account existence. Correct-password owners see disabled/pending/rejected status; a deactivated doctor counts as disabled. Each session carries the account's `session_version`, checked on every request, so disabling an account, a password reset by someone else or by invite link, or rejecting or deactivating a doctor ends its existing sessions at once; a sys-admin changing their own password stays signed in on that browser only. Unreachable bootstrap displays a retry screen rather than pretending the session expired. Sign-out posts logout (CSRF-checked, but valid even for an ended session) then replaces the document to discard caches. Unsafe authenticated requests echo CSRF; backend ACLs remain authoritative.
 
 Sources: `lib/auth.tsx`, `lib/api.ts`, `(app)/layout.tsx`, `routers/auth.py`, `deps.py`, `services/sessions.py`. Storybook: public login variants, four Topbar/RoleBadge roles, **Sign In And Search Patients**.
 
@@ -114,7 +114,7 @@ Sources: `lib/auth.tsx`, `lib/api.ts`, `(app)/layout.tsx`, `routers/auth.py`, `d
 
 - Email invite takes email plus optional family-name hint; no doctor row exists until submission. Open invites can be resent or revoked. The invited email is owned by the invite, not editable by the applicant.
 - New onboarding requires credentials, name/contact, SLMC registration, qualifications, practitioner address, institute and stamp. Saved default signature is optional. Public onboarding permits local upload/camera, not authenticated QR session minting.
-- Existing-doctor rotation is password-only. Invalid/expired/consumed links show unavailable state.
+- Passwords are chosen in Kratos with a setup code, never in the app. Invalid/expired/consumed links show unavailable state.
 - Submitted profiles await approval; approve activates, reject records reason/actor/time and blocks sign-in. Rejected applications can reapply with a linked previous record or be permanently purged.
 - Manual creation supplies a complete profile directly. Active doctors can be deactivated and reactivated without deleting historical care records.
 - Stamp editor supports crop, 90-degree/fine rotation, background removal/threshold and image output. Signature input supports draw/upload, replace/clear, and size/type rejection.
@@ -230,7 +230,7 @@ The font stack retains local Sinhala/Tamil and system fallbacks; multilingual in
 ## Server-only capabilities and constraints
 
 - `/health` is a dependency-free liveness probe with build metadata; `?full=true` concurrently checks Postgres/S3/configured LiveKit with bounded timeout, short cache and single-flight behavior. Swagger/ReDoc/OpenAPI expose the live contract.
-- Cookie JWT plus double-submit CSRF; role ownership and disabled/onboarding gates are server-enforced. Password policy rejects whitespace/weak/short values at credential-setting seams. Setup, invite and capture raw tokens are short-lived/hashed/single-use or purpose-scoped.
+- Cookie JWT plus double-submit CSRF; role ownership and disabled/onboarding gates are server-enforced. Kratos holds passwords and applies its own policy; the app takes none (D28). Setup, invite and capture raw tokens are short-lived/hashed/single-use or purpose-scoped.
 - Database constraints own sys-admin singleton, username whitespace, National ID/live email/doctor-slot uniqueness, consent scope/signature and queue state shape. Availability is advisory. Domain transitions and atomic completion/follow-up/book-from-queue are backend behavior, not validated by fixture handlers.
 - Signed LiveKit webhook finalizes rooms idempotently; signed Resend callbacks process delivery suppression. Invite rotation revokes old links; hard bounce/complaint suppression is backend-only.
 - Blob limits: signature PNG 200 KiB; stamp PNG/JPEG 1 MiB; appointment/capture JPEG/PNG/WebP 10 MiB. Blob/DB commits can leave orphan objects on partial failure; missing blobs surface errors.
