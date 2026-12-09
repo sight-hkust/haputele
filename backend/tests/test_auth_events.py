@@ -14,7 +14,7 @@ from app.models import AuthEvent
 from app.observability import client_ip_var, request_id_var
 from app.services import auth_events
 from tests.cookies import sign_in
-from tests.kratos_support import add_account, add_doctor, auth_trail  # noqa: F401  (fixture)
+from tests.kratos_support import add_account, add_doctor, auth_trail, get_account  # noqa: F401  (fixture)
 
 
 def _csrf(client) -> dict[str, str]:
@@ -101,6 +101,41 @@ def test_deactivating_and_reactivating_a_doctor_is_recorded(admin, identity, aut
         ("sessions_revoked", "ops", "doctor_deactivated"),
         ("doctor_deactivated", "ops", None),
         ("doctor_reactivated", "ops", None),
+    ]
+
+
+@pytest.mark.parametrize("again", ["patch", "delete"])
+def test_deactivating_an_inactive_doctor_again_changes_and_records_nothing(
+    admin, identity, auth_trail, again,
+):
+    _, doctor_id = add_doctor(identity, "dr_perera")
+    r = admin.patch(f"/doctors/{doctor_id}", json={"active": False}, headers=_csrf(admin))
+    assert r.status_code == 200, r.text
+    version = get_account("dr_perera").session_version
+
+    if again == "patch":
+        r = admin.patch(f"/doctors/{doctor_id}", json={"active": False}, headers=_csrf(admin))
+        assert r.status_code == 200, r.text
+    else:
+        r = admin.delete(f"/doctors/{doctor_id}", headers=_csrf(admin))
+        assert r.status_code == 204, r.text
+
+    assert get_account("dr_perera").session_version == version
+    assert _events(auth_trail, "dr_perera") == [
+        ("sessions_revoked", "ops", "doctor_deactivated"),
+        ("doctor_deactivated", "ops", None),
+    ]
+
+
+def test_deleting_an_active_doctor_is_recorded(admin, identity, auth_trail):
+    _, doctor_id = add_doctor(identity, "dr_perera")
+    version = get_account("dr_perera").session_version
+    r = admin.delete(f"/doctors/{doctor_id}", headers=_csrf(admin))
+    assert r.status_code == 204, r.text
+    assert get_account("dr_perera").session_version == version + 1
+    assert _events(auth_trail, "dr_perera") == [
+        ("sessions_revoked", "ops", "doctor_deactivated"),
+        ("doctor_deactivated", "ops", None),
     ]
 
 

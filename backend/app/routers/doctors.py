@@ -876,9 +876,10 @@ def update_doctor(
             email_change = login_email_change(db, idp, account, email)
 
     # Deactivating ends the doctor's sessions with the commit; the identity
-    # goes inactive after it (D4).
+    # goes inactive after it (D4). Only a change is recorded: saving an
+    # inactive doctor as inactive again ends nothing new.
     active_change = data.get("active")
-    if active_change is False:
+    if active_change is False and doctor.active:
         revoke_sessions_of(
             db, doctor.username, reason=auth_events.DOCTOR_DEACTIVATED, actor=user.username,
         )
@@ -940,15 +941,18 @@ def delete_doctor(
     doctor = db.get(Doctor, doctor_id)
     if not doctor:
         raise not_found("doctor_not_found")
-    doctor.active = False
-    revoke_sessions_of(
-        db, doctor.username, reason=auth_events.DOCTOR_DEACTIVATED, actor=user.username,
-    )
-    auth_events.record(
-        db, auth_events.DOCTOR_DEACTIVATED, username=doctor.username,
-        actor=user.username, detail={"doctor_id": doctor_id},
-    )
-    db.commit()
+    if doctor.active:
+        # Deleting an inactive doctor again ends nothing new. Kratos's state
+        # is still set below, in case an earlier write of it failed.
+        doctor.active = False
+        revoke_sessions_of(
+            db, doctor.username, reason=auth_events.DOCTOR_DEACTIVATED, actor=user.username,
+        )
+        auth_events.record(
+            db, auth_events.DOCTOR_DEACTIVATED, username=doctor.username,
+            actor=user.username, detail={"doctor_id": doctor_id},
+        )
+        db.commit()
     account = db.get(Account, doctor.username)
     if account is not None:
         _set_doctor_identity_active(idp, account, False)
