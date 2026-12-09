@@ -3,11 +3,13 @@
 * Do not edit manually.
 */
 
+export const verifyTokenOutStateEnum = {
+  unclaimed: 'unclaimed',
+  claimed: 'claimed',
+} as const;
+
+export type VerifyTokenOutStateEnumKey = (typeof verifyTokenOutStateEnum)[keyof typeof verifyTokenOutStateEnum]
+
 export type VerifyTokenOut = {
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  expiresAt: string;
-  setupSessionToken: string;
+  state: VerifyTokenOutStateEnumKey;
 }

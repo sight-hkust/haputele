@@ -29,7 +29,7 @@ import logging
 import secrets
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import quote_plus, urlencode, urlsplit, urlunsplit
+from urllib.parse import quote, quote_plus, urlencode, urlsplit, urlunsplit
 
 import httpx
 import jwt
@@ -369,6 +369,15 @@ class HydraAdmin:
         if not isinstance(redirect_to, str) or not redirect_to:
             raise OidcError("Hydra answered without redirect_to")
         return redirect_to
+
+    def client_registered(self, client_id: str) -> bool:
+        """The OIDC client exists in Hydra (the `hydra-client` job has run).
+        False on any failure: first-run setup only waits on it (§3.8)."""
+        try:
+            response = self._http.get(f"/admin/clients/{quote(client_id, safe='')}")
+        except httpx.HTTPError:
+            return False
+        return response.status_code == 200
 
     def consent_request(self, challenge: str) -> dict[str, Any]:
         return _json(self._call(

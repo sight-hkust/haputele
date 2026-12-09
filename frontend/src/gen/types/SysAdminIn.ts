@@ -5,5 +5,4 @@
 
 export type SysAdminIn = {
   email: string;
-  password: string;
 }

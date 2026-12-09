@@ -1,23 +1,20 @@
-"""Integration tests for the first-run setup feature.
+"""First-run setup end to end (plan §3.8, D29).
 
-Three scenarios, matching the acceptance criteria in the feature brief:
+    unclaimed ──POST /setup/claim──▶ claimed ──sys-admin's first sign-in──▶ ready
 
-  1. Uninitialized: a protected endpoint returns 409 setup_required.
-  2. Full flow: verify-token → initialize (auto-login) → sys-admin endpoint.
-  3. Idempotency: a second /setup/initialize returns 409 setup_already_completed.
+The setup token names the sys-admin; it never signs anyone in. The claim
+returns a setup code, the sys-admin chooses a password with it in Kratos
+(faked here: the identity just exists), and signs in through Hydra
+(tests/fake_hydra.py). The callback completes setup.
 
-Auth for the setup flow is **bearer-token-only** — no cookies are set
-during stages 1-2. POST /setup/verify-token returns the setup-session
-JWT in the response body; the wizard echoes it back on /setup/initialize
-as `Authorization: Bearer <jwt>`. /setup/initialize then sets the real
-`session` + `csrf_token` cookies on success, identical to /auth/login.
-After that point the rest of the app uses cookie-based session auth +
-double-submit CSRF (the `_csrf` helper below).
+`test_setup_claim.py` has the edge cases: the gate in each state,
+readiness, retries, re-issues and the emergency command.
 
-Error responses carry an additional `requestId` field (injected by
-RequestIdMiddleware + the http_exception_handler in main.py). Assertions
-use key lookups rather than full-dict equality to stay robust.
+Error responses carry an additional `requestId` field, so assertions use
+key lookups rather than full-dict equality.
 """
+from tests.fake_hydra import sign_in
+from tests.setup_support import claim, claim_body, identity_of
 
 
 def _error_code(resp) -> str:
@@ -25,22 +22,13 @@ def _error_code(resp) -> str:
 
 
 def _csrf(client) -> dict[str, str]:
-    """Echo the current CSRF cookie as the matching header.
-
-    Used by post-init API calls — /auth/logout and any authenticated
-    state-changing endpoint. The setup flow itself doesn't need this.
-    """
+    """Echo the current CSRF cookie as the matching header."""
     token = client.cookies.get("csrf_token")
-    assert token, "csrf_token cookie not set — did the prior request mint a session?"
+    assert token, "csrf_token cookie not set"
     return {"X-CSRF-Token": token}
 
 
-def _bearer(token: str) -> dict[str, str]:
-    """Authorization header for /setup/initialize."""
-    return {"Authorization": f"Bearer {token}"}
-
-
-# ── 1. Uninitialized gate ──────────────────────────────────────────
+# ── unclaimed ──────────────────────────────────────────────────────
 
 def test_health_open_when_uninitialized(client):
     r = client.get("/health")
@@ -48,7 +36,7 @@ def test_health_open_when_uninitialized(client):
     body = r.json()
     assert body["status"] == "ok"
     # Liveness probe — no DB/S3 dependency, so uptime and identity fields
-    # must be present even before /setup/initialize.
+    # must be present even before setup.
     assert isinstance(body["uptime"], (int, float)) and body["uptime"] >= 0
     assert isinstance(body["version"], str)
     assert isinstance(body["build_date"], str)
@@ -56,10 +44,13 @@ def test_health_open_when_uninitialized(client):
     assert isinstance(body["commit"], str)
 
 
-def test_status_open_when_uninitialized(client):
+def test_status_open_when_uninitialized(client, fake_hydra):
     r = client.get("/setup/status")
     assert r.status_code == 200
-    assert r.json() == {"initialized": False}
+    assert r.json() == {
+        "state": "unclaimed", "initialized": False,
+        "kratosReady": True, "oidcClientReady": True,
+    }
 
 
 def test_protected_route_blocked_when_uninitialized(client):
@@ -75,57 +66,52 @@ def test_openapi_open_when_uninitialized(client):
     assert r.json()["info"]["title"] == "HapuTele API"
 
 
-# ── 2. Full setup flow ─────────────────────────────────────────────
+# ── the whole flow ─────────────────────────────────────────────────
 
-def _body() -> dict:
-    return {
-        "sysAdmin": {"email": "ops@clinic.example", "password": "correct-horse-battery-staple"},
-        "instituteIdentity": {
-            "name": "HapuTele Demo Clinic",
-            "addressLines": ["12 Test Lane", "Colombo 03"],
-            "contactPhone": "+94 11 555 0100",
-            # email-validator rejects .test/.localhost as reserved TLDs.
-            "contactEmail": "ops@example.com",
-        },
-        "appTimezone": "Asia/Colombo",
-        "exportTimezone": "Asia/Colombo",
-        "masterConsentVersion": "v1",
-    }
-
-
-def test_full_setup_flow(client, seeded_setup_token):
-    # verify-token — returns the JWT in the body; sets NO cookies.
+def test_full_setup_flow(client, seeded_setup_token, fake_hydra, identity):
+    # The token is checked on its own first, and sets nothing.
     r = client.post("/setup/verify-token", json={"token": seeded_setup_token})
     assert r.status_code == 200, r.text
-    body = r.json()
-    assert "expiresAt" in body
-    assert body["setupSessionToken"], "verify-token must return the JWT in body"
-    assert not client.cookies.get("setup_session"), "no setup cookies in the new flow"
-    assert not client.cookies.get("csrf_token"), "no csrf_token cookie pre-init"
+    assert r.json() == {"state": "unclaimed"}
+    assert not client.cookies, "verifying the token sets no cookies"
 
-    setup_token = body["setupSessionToken"]
-
-    # initialize — bearer in Authorization header; no CSRF check.
-    r = client.post("/setup/initialize", json=_body(), headers=_bearer(setup_token))
+    # The claim names the sys-admin and shows a setup code, once.
+    r = client.post("/setup/claim", json=claim_body(seeded_setup_token))
     assert r.status_code == 201, r.text
     out = r.json()
-    assert out["ok"] is True
-    assert out["username"] == "ops"
-    assert out["role"] == "sys-admin"
-    # Initialize mints the real session pair, just like /auth/login.
-    assert client.cookies.get("session"), "session cookie missing after initialize"
-    assert client.cookies.get("csrf_token"), "csrf_token cookie missing after initialize"
+    assert (out["username"], out["email"]) == ("ops", "ops@clinic.example")
+    setup = out["setup"]
+    assert setup["delivery"] == "shown"
+    assert setup["code"] and setup["link"].startswith("/recovery?flow=")
+    assert not client.cookies, "the claim signs nobody in"
 
-    # status flips to true after init
+    # A password-less identity in Kratos, held by the account.
+    identity_id = identity_of("ops")
+    assert identity.identities[identity_id].email == "ops@clinic.example"
+    assert identity.identities[identity_id].codes, "a setup code was issued"
+
+    # Claimed: /auth opens so the sys-admin can sign in; the rest waits.
     r = client.get("/setup/status")
-    assert r.status_code == 200
-    assert r.json() == {"initialized": True}
+    assert r.json()["state"] == "claimed"
+    assert r.json()["initialized"] is True
+    assert client.get("/sysadmin/me").json()["detail"]["error"] == "setup_required"
+    assert client.get("/auth/me").status_code == 401
 
-    # sys-admin endpoints reachable via the cookie. GETs don't need CSRF.
+    # The sys-admin chooses a password in Kratos with the code, then signs
+    # in through Hydra. The callback completes setup.
+    identity.set_password(identity_id)
+    r = sign_in(client, fake_hydra, str(identity_id), next_path="/sysadmin")
+    assert r.status_code == 303, r.text
+    assert r.headers["location"].endswith("/sysadmin")
+    assert client.cookies.get("session")
+
+    r = client.get("/setup/status")
+    assert r.json() == {
+        "state": "ready", "initialized": True, "kratosReady": None, "oidcClientReady": None,
+    }
+
     r = client.get("/sysadmin/me")
     assert r.status_code == 200, r.text
-    # /sysadmin/me carries the ops account's editable profile (managed from
-    # the System page); unset right after first-run init.
     assert r.json() == {
         "username": "ops",
         "email": "ops@clinic.example",
@@ -133,169 +119,60 @@ def test_full_setup_flow(client, seeded_setup_token):
         "fullName": None,
         "contact": None,
     }
-
-    r = client.get("/sysadmin/system-config")
-    assert r.status_code == 200, r.text
-    cfg = r.json()
+    cfg = client.get("/sysadmin/system-config").json()
     assert cfg["instituteName"] == "HapuTele Demo Clinic"
     assert cfg["appTimezone"] == "Asia/Colombo"
     assert cfg["masterConsentVersion"] == "v1"
     assert cfg["initializedAt"] is not None
 
-    # /auth/me mirrors the session state for client-side rehydration.
-    r = client.get("/auth/me")
-    assert r.status_code == 200
-    assert r.json() == {"username": "ops", "role": "sys-admin"}
+    assert client.get("/auth/me").json() == {"username": "ops", "role": "sys-admin"}
 
-    # Logout clears both cookies (the unsafe verb takes the CSRF header).
-    r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 200
-    assert not client.cookies.get("session"), "session cookie should be cleared"
-    # A protected route now refuses us.
-    r = client.get("/auth/me")
-    assert r.status_code == 401
-
-
-def test_initialize_auto_logs_in_sysadmin(client, seeded_setup_token):
-    """The wizard hands off into an authenticated sys-admin session, so
-    the operator never types the password they just chose. The setup
-    JWT lives only in the response body / Authorization header — no
-    cookie is involved during stages 1-2.
-    """
+    # The token is spent: setup is over.
     r = client.post("/setup/verify-token", json={"token": seeded_setup_token})
-    assert r.status_code == 200
-    setup_token = r.json()["setupSessionToken"]
-    assert not client.cookies.get("setup_session"), "verify-token must not set cookies"
-
-    r = client.post("/setup/initialize", json=_body(), headers=_bearer(setup_token))
-    assert r.status_code == 201, r.text
-    body = r.json()
-    assert body["ok"] is True
-    assert body["username"] == "ops"
-    assert body["role"] == "sys-admin"
-    assert "expiresAt" in body
-    assert client.cookies.get("session")
-    assert client.cookies.get("csrf_token")
-
-    # Prove the session is valid: an authenticated read works.
-    r = client.get("/auth/me")
-    assert r.status_code == 200
-    assert r.json() == {"username": "ops", "role": "sys-admin"}
-
-
-def test_verify_token_sets_no_cookies(client, seeded_setup_token):
-    """Regression guard against accidentally re-introducing cookie writes
-    in /setup/verify-token. The whole point of the bearer-token redesign
-    is that no cookie exists during the wizard flow.
-    """
-    r = client.post("/setup/verify-token", json={"token": seeded_setup_token})
-    assert r.status_code == 200
-    assert client.cookies.get("setup_session") is None
-    assert client.cookies.get("csrf_token") is None
-    assert client.cookies.get("session") is None
-
-
-# ── 3. Post-init rejections ────────────────────────────────────────
-
-def test_initialize_twice_returns_already_completed(client, seeded_setup_token):
-    # First init.
-    r = client.post("/setup/verify-token", json={"token": seeded_setup_token})
-    assert r.status_code == 200
-    setup_token = r.json()["setupSessionToken"]
-    r = client.post("/setup/initialize", json=_body(), headers=_bearer(setup_token))
-    assert r.status_code == 201
-
-    # Second init attempt — middleware should refuse before the handler runs.
-    # The bearer header doesn't matter; the setup gate short-circuits.
-    r = client.post(
-        "/setup/initialize",
-        json=_body(),
-        headers=_bearer("any-value-mw-fires-first"),
-    )
     assert r.status_code == 409
     assert _error_code(r) == "setup_already_completed"
 
+    # The session works like any other: logout takes the CSRF header.
+    r = client.post("/auth/logout")
+    assert r.status_code == 403
+    assert _error_code(r) == "csrf_failed"
+    r = client.post("/auth/logout", headers=_csrf(client))
+    assert r.status_code == 200
+    assert client.get("/auth/me").status_code == 401
+
+
+def test_a_second_claim_is_refused(client, seeded_setup_token):
+    claim(client, seeded_setup_token)
+    r = client.post("/setup/claim", json=claim_body(seeded_setup_token, "other@clinic.example"))
+    assert r.status_code == 409
+    assert _error_code(r) == "setup_already_claimed"
+
 
 def test_verify_token_with_invalid_token_returns_401(client, seeded_setup_token):
-    r = client.post("/setup/verify-token", json={"token": "nope-not-the-real-token"})
+    r = client.post("/setup/verify-token", json={"token": "wrong-token"})
     assert r.status_code == 401
     assert _error_code(r) == "setup_token_invalid"
 
 
-def test_initialize_without_bearer_returns_401(client):
-    """No Authorization header → setup_session_invalid."""
-    r = client.post("/setup/initialize", json=_body())
+def test_claim_with_invalid_token_returns_401(client, seeded_setup_token, identity):
+    r = client.post("/setup/claim", json=claim_body("wrong-token"))
     assert r.status_code == 401
-    assert _error_code(r) == "setup_session_invalid"
+    assert _error_code(r) == "setup_token_invalid"
+    assert not identity.identities, "nothing reaches Kratos without the token"
 
 
-def test_initialize_with_malformed_bearer_returns_401(client):
-    """Authorization header present but not 'Bearer <jwt>' → 401."""
-    for bad in ("not-bearer-at-all", "Bearer ", "Bearer  ", "Basic abc"):
-        r = client.post(
-            "/setup/initialize",
-            json=_body(),
-            headers={"Authorization": bad},
-        )
-        assert r.status_code == 401, f"header={bad!r}: {r.text}"
-        assert _error_code(r) == "setup_session_invalid"
+def test_claim_takes_no_password(client, seeded_setup_token):
+    """D28: the sys-admin chooses a password in Kratos, never here."""
+    body = claim_body(seeded_setup_token)
+    body["sysAdmin"]["password"] = "correct-horse-battery-staple"
+    r = client.post("/setup/claim", json=body)
+    assert r.status_code == 201, r.text
 
+    from app.database import SessionLocal
+    from app.models import Account
 
-def test_initialize_with_garbage_bearer_returns_401(client):
-    """Bearer header has a string, but it isn't a valid JWT."""
-    r = client.post(
-        "/setup/initialize",
-        json=_body(),
-        headers=_bearer("this.isnt.a.real.jwt"),
-    )
-    assert r.status_code == 401
-    assert _error_code(r) == "setup_session_invalid"
-
-
-def test_initialize_with_weak_password_returns_422(client, seeded_setup_token):
-    r = client.post("/setup/verify-token", json={"token": seeded_setup_token})
-    assert r.status_code == 200
-    setup_token = r.json()["setupSessionToken"]
-    body = _body()
-    body["sysAdmin"]["password"] = "admin"  # short + weak
-    r = client.post("/setup/initialize", json=body, headers=_bearer(setup_token))
-    assert r.status_code == 422
-    assert _error_code(r) in {"setup_password_too_short", "setup_password_weak"}
-
-
-def test_initialize_with_short_password_returns_422(client, seeded_setup_token):
-    r = client.post("/setup/verify-token", json={"token": seeded_setup_token})
-    assert r.status_code == 200
-    setup_token = r.json()["setupSessionToken"]
-    body = _body()
-    body["sysAdmin"]["password"] = "shortpw12"  # 9 chars, below the 10-char minimum
-    r = client.post("/setup/initialize", json=body, headers=_bearer(setup_token))
-    assert r.status_code == 422
-    assert _error_code(r) == "setup_password_too_short"
-
-
-# ── 4. CSRF on the user (post-init) flow ──────────────────────────
-
-def test_logout_without_csrf_returns_403(client, seeded_setup_token):
-    """The user flow keeps cookie-based double-submit CSRF — that pattern
-    works fine for the long-lived authenticated session and wasn't part
-    of the desync window the setup-flow redesign addressed.
-    """
-    # Spin up a working session via the full setup path.
-    r = client.post("/setup/verify-token", json={"token": seeded_setup_token})
-    setup_token = r.json()["setupSessionToken"]
-    r = client.post("/setup/initialize", json=_body(), headers=_bearer(setup_token))
-    assert r.status_code == 201
-    # Re-login to prove /auth/login still mints the same cookie pair.
-    r = client.post(
-        "/auth/login",
-        json={"username": "ops", "password": "correct-horse-battery-staple"},
-    )
-    assert r.status_code == 200
-
-    # POST /auth/logout without the X-CSRF-Token header → 403.
-    r = client.post("/auth/logout")
-    assert r.status_code == 403
-    assert _error_code(r) == "csrf_failed"
-    # The session cookie is still intact.
-    assert client.cookies.get("session")
+    db = SessionLocal()
+    try:
+        assert db.get(Account, "ops").password is None
+    finally:
+        db.close()

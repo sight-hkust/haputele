@@ -20,20 +20,24 @@ export const InitializeClinic: Story = {
     const canvas = within(canvasElement);
     await step("Verify the one-time setup token", async () => {
       await userEvent.type(await canvas.findByLabelText("Setup token"), "storybook-setup-token");
-      await userEvent.click(canvas.getByRole("button", { name: "Verify token" }));
+      await userEvent.click(canvas.getByRole("button", { name: /Verify token/ }));
     });
-    await step("Configure the institute and system administrator", async () => {
-      await userEvent.type(await canvas.findByLabelText("Username"), "demo.operator");
-      await userEvent.type(canvas.getByLabelText("Password", { exact: true }), "Demo-Clinic-2026!");
-      await userEvent.type(canvas.getByLabelText("Confirm password"), "Demo-Clinic-2026!");
+    await step("Name the sys-admin and configure the institute", async () => {
+      await userEvent.type(await canvas.findByLabelText("Sign-in email"), "ops@example.test");
       await userEvent.type(canvas.getByLabelText("Institute name"), "Storybook Clinic");
       await userEvent.type(canvas.getByPlaceholderText("Address line"), "Synthetic clinic address");
       await userEvent.type(canvas.getByLabelText("Contact phone"), "0700000000");
       await userEvent.type(canvas.getByLabelText("Contact email"), "clinic@example.test");
-      await userEvent.click(canvas.getByRole("button", { name: "Initialize system" }));
+      await userEvent.click(canvas.getByRole("button", { name: /Set up the system/ }));
     });
-    await step("Enter the system workspace", async () => {
-      await canvas.findByDisplayValue("Storybook Clinic");
+    // The password is chosen in Kratos with the code, and the first
+    // sign-in completes setup, both outside the preview (§3.8).
+    await step("Get the sys-admin's setup code", async () => {
+      await expect(await canvas.findByLabelText("Setup code")).toHaveTextContent("482913");
+      await expect(canvas.getByRole("link", { name: /Choose your password/ })).toHaveAttribute(
+        "href",
+        expect.stringContaining("/recovery?flow="),
+      );
       await expect(canvas.queryByLabelText("Setup token")).not.toBeInTheDocument();
     });
   },

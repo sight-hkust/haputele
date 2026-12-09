@@ -36,8 +36,6 @@ import type {
   Doctor,
   DoctorInvite,
   DoctorSummary,
-  InitializeSystemRequest,
-  InitializeSystemResponse,
   LabEntry,
   MedicationEntry,
   Notes,
@@ -64,6 +62,7 @@ import type {
   SessionConsentRequest,
   SessionConsentResponse,
   SetupStatusResponse,
+  SysAdminSetupResponse,
   MeetingTokenResponse,
   StartMeetingResponse,
   SubmitConsultationRequest,
@@ -72,6 +71,8 @@ import type {
   SystemConfig,
   SystemConfigUpdateRequest,
   VerifySetupTokenRequest,
+  ClaimSetupRequest,
+  ReissueSetupCodeRequest,
   VerifySetupTokenResponse,
 } from "@/types/api";
 
@@ -1162,24 +1163,26 @@ export function useAttachmentImage(
   return { url, error, retry: () => setAttempt((value) => value + 1) };
 }
 
-// ── First-run setup wizard (public; gated by SetupRequiredMiddleware) ─
+// ── First-run setup (public; gated by SetupRequiredMiddleware, §3.8) ─
 
-// /setup/status is callable in any state — pre-init returns {initialized:false}
-// and the wizard renders; post-init returns {initialized:true} and the wizard
-// bounces to /login. Stable for ~10 s so a refresh in the middle of the wizard
-// does not re-hit the backend.
-export function useSetupStatus() {
+// /setup/status is callable in every state: unclaimed → the wizard, claimed
+// → sign in or re-issue the code, ready → /login. Until setup is complete it
+// also says whether Kratos and the OIDC client are ready; the wizard polls
+// (`pollMs`) until they are, so a claim can't fail on a stack still starting.
+export function useSetupStatus({ pollMs }: { pollMs?: number | false } = {}) {
   return useQuery({
     queryKey: ["setup", "status"],
     queryFn: () => api<SetupStatusResponse>("/setup/status"),
     staleTime: 10_000,
+    refetchInterval: pollMs ?? false,
   });
 }
 
+// The setup token is the only credential, sent in each body; nothing is
+// signed in and no cookie is set. skipAuthRedirect: a wrong token is a 401
+// setup_token_invalid the wizard shows inline, not a /login bounce.
 export function useVerifySetupToken() {
   return useMutation({
-    // skipAuthRedirect: a bad / consumed token returns 401 setup_token_invalid;
-    // the wizard wants to display that inline, not bounce to /login.
     mutationFn: (body: VerifySetupTokenRequest) =>
       api<VerifySetupTokenResponse>("/setup/verify-token", {
         method: "POST",
@@ -1189,24 +1192,26 @@ export function useVerifySetupToken() {
   });
 }
 
-// /setup/initialize authenticates via Authorization: Bearer <jwt>, using
-// the setup-session token the wizard captured from verify-token's
-// response body. No cookies are involved — the JWT lives in React state
-// for the lifetime of stage 2. skipAuthRedirect lets an expired bearer
-// surface as a catchable error instead of a /login bounce.
-export function useInitializeSystem() {
+/** Names the sys-admin and saves the institute settings; returns their
+ *  setup code, shown once. */
+export function useClaimSetup() {
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      body,
-      setupSessionToken,
-    }: {
-      body: InitializeSystemRequest;
-      setupSessionToken: string;
-    }) =>
-      api<InitializeSystemResponse>("/setup/initialize", {
+    mutationFn: (body: ClaimSetupRequest) =>
+      api<SysAdminSetupResponse>("/setup/claim", { method: "POST", body, skipAuthRedirect: true }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["setup", "status"] }),
+  });
+}
+
+/** While claimed: a new setup code for the sys-admin, optionally for a
+ *  corrected email. Earlier codes, and any password chosen with one, stop
+ *  working. */
+export function useReissueSetupCode() {
+  return useMutation({
+    mutationFn: (body: ReissueSetupCodeRequest) =>
+      api<SysAdminSetupResponse>("/setup/reissue", {
         method: "POST",
         body,
-        auth: setupSessionToken,
         skipAuthRedirect: true,
       }),
   });

@@ -22,6 +22,8 @@ type VerifyTokenSetupVerifyTokenPostResponses = {
 
 /**
  * `POST /setup/verify-token`
+ * @description Check the token before the wizard's long form. Sets nothing: the
+ * wizard keeps the token in memory and sends it with each call.
  * @summary Verify Token
  */
 export function verifyTokenSetupVerifyTokenPost<ThrowOnError extends boolean = true>(options: Options<({

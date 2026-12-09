@@ -1,7 +1,7 @@
 // Maps backend error codes (apiSequenceFlows.md "Error Codes") to UX-grade
 // English. Per §12, the API responds in English codes and the client translates.
 // Tamil/Sinhala come in Phase 5.
-import { PASSWORD_TOO_LONG_MESSAGE, PASSWORD_TOO_SHORT_MESSAGE } from "@/lib/credentials";
+import { PASSWORD_TOO_LONG_MESSAGE } from "@/lib/credentials";
 
 const MESSAGES: Record<string, string> = {
   invalid_credentials: "Incorrect username or password. Try again.",
@@ -57,17 +57,20 @@ const MESSAGES: Record<string, string> = {
   queue_not_pending: "This queue entry is no longer pending and can't be modified.",
   follow_up_source_reserved: "Follow-up entries are created automatically by the system.",
   queue_entry_not_found: "Queue entry not found.",
-  // First-run setup wizard (backend 0006_system_init feature).
+  // First-run setup (§3.8, routers/setup.py).
   setup_required: "The system hasn't been set up yet. Continue to setup.",
   setup_already_completed: "Setup has already been completed. Sign in instead.",
+  setup_already_claimed:
+    "Someone has already started setup. Sign in as the sys-admin, or get a new setup code with the setup token.",
+  setup_not_claimed: "Setup hasn't been started yet. Start it with the setup token.",
   setup_token_invalid:
     "That setup token isn't valid. Check the api container logs for the current banner.",
-  setup_session_invalid: "Your setup session expired. Restart the wizard with a fresh token.",
-  csrf_failed:
-    "Your setup session got out of sync. Restart the wizard with a fresh token. If it keeps happening, clear localhost cookies in your browser.",
+  setup_email_taken: "Another account already uses that email address.",
+  setup_sysadmin_missing:
+    "The sys-admin account is missing. Run the emergency setup-code command on the server.",
+  setup_timezone_invalid: "That timezone isn't recognised. Pick one from the list.",
+  csrf_failed: "Your session got out of sync. Reload the page and try again.",
   setup_token_missing: "No setup token is active. Restart the api container to mint a new one.",
-  setup_password_too_short: PASSWORD_TOO_SHORT_MESSAGE,
-  setup_password_weak: "That password is on the common-weak list. Pick something less obvious.",
   // Credential policy (backend/app/services/credentials.py). The forms
   // catch these before submitting; these strings are the fallback for
   // a direct API call or a client that skipped validation.

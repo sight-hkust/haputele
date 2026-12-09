@@ -134,6 +134,15 @@ class IdentityProvider(Protocol):
         """Every identity, with its password's `updated_at`."""
         ...
 
+    def find_by_email(self, email: str) -> IdentityRecord | None:
+        """The identity that signs in with this email, or None. Kratos
+        compares it case-insensitively [verified-live, #223]."""
+        ...
+
+    def ready(self) -> bool:
+        """Kratos's admin API answers and is ready. Never raises."""
+        ...
+
     def create(self, email: str, *, active: bool = True) -> uuid.UUID:
         """A new identity with this email and no password."""
         ...
@@ -295,6 +304,34 @@ class OryIdentityProvider:
             # The link carries every query parameter itself.
             path, params = following, None
 
+    def find_by_email(self, email: str) -> IdentityRecord | None:
+        # `credentials_identifier` matches the password credential's
+        # identifier, which every identity has, a password-less one too
+        # [verified-live, #223]. At most one: identifiers are unique.
+        response = self._call(
+            self._kratos, "GET", "/admin/identities", ok=(200,),
+            params={"credentials_identifier": email, "include_credential": "password"},
+        )
+        try:
+            page = response.json()
+        except ValueError as exc:
+            raise IdentityUnavailable(f"not JSON: {response.text[:200]!r}") from exc
+        if not isinstance(page, list):
+            raise IdentityUnavailable(f"unexpected identity page: {page!r}")
+        if not page:
+            return None
+        try:
+            return _record(page[0])
+        except (KeyError, ValueError, TypeError) as exc:
+            raise IdentityUnavailable(f"unexpected identity: {exc}") from exc
+
+    def ready(self) -> bool:
+        try:
+            response = self._kratos.get("/admin/health/ready")
+        except httpx.HTTPError:
+            return False
+        return response.status_code == 200
+
     def create(self, email: str, *, active: bool = True) -> uuid.UUID:
         response = self._call(
             self._kratos, "POST", "/admin/identities", ok=(201,), conflict=True,
@@ -447,6 +484,17 @@ class FakeIdentityProvider:
         self._enter("list_all", None)
         for identity_id, identity in list(self.identities.items()):
             yield self._snapshot(identity_id, identity)
+
+    def find_by_email(self, email: str) -> IdentityRecord | None:
+        self._enter("find_by_email", email)
+        for identity_id, identity in self.identities.items():
+            if identity.email == email.lower():
+                return self._snapshot(identity_id, identity)
+        return None
+
+    def ready(self) -> bool:
+        self.calls.append(("ready", None))
+        return "ready" not in self.fail
 
     def set_password(self, identity_id: uuid.UUID, at: datetime | None = None) -> None:
         """Test helper: the person chooses a password in Kratos."""

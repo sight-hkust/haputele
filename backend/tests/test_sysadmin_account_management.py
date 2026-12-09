@@ -14,6 +14,7 @@ the app's login gate rather than through POST /auth/login.
 from fastapi import HTTPException
 
 from tests.cookies import sign_in
+from tests.setup_support import sysadmin_signed_in
 
 
 def _error_code(resp) -> str:
@@ -26,32 +27,9 @@ def _csrf(client) -> dict[str, str]:
     return {"X-CSRF-Token": token}
 
 
-def _init_body() -> dict:
-    return {
-        "sysAdmin": {"email": "ops@clinic.example", "password": "correct-horse-battery-staple"},
-        "instituteIdentity": {
-            "name": "HapuTele Demo Clinic",
-            "addressLines": ["12 Test Lane", "Colombo 03"],
-            "contactPhone": "+94 11 555 0100",
-            "contactEmail": "ops@example.com",
-        },
-        "appTimezone": "Asia/Colombo",
-        "exportTimezone": "Asia/Colombo",
-        "masterConsentVersion": "v1",
-    }
-
-
 def _initialize_and_login_sysadmin(client, seeded_setup_token):
-    r = client.post("/setup/verify-token", json={"token": seeded_setup_token})
-    assert r.status_code == 200
-    setup_token = r.json()["setupSessionToken"]
-    r = client.post(
-        "/setup/initialize",
-        json=_init_body(),
-        headers={"Authorization": f"Bearer {setup_token}"},
-    )
-    assert r.status_code == 201
-    assert client.cookies.get("session")
+    """Claim first-run setup and sign in as the sys-admin, `ops` (§3.8)."""
+    sysadmin_signed_in(client, seeded_setup_token)
 
 
 def _create_account(client, username, role):
@@ -82,33 +60,23 @@ def _login_gate(username) -> str | None:
 
 def _login_ops(client):
     """Re-establish a sys-admin session (e.g. after a logout in a test)."""
-    r = client.post(
-        "/auth/login",
-        json={"username": "ops", "password": "correct-horse-battery-staple"},
-    )
-    assert r.status_code == 200, r.text
+    sign_in(client, "ops")
 
 
 def _seed_sysadmin_and_login(client):
-    """Seed the singleton sys-admin directly and log in.
+    """Seed the singleton sys-admin directly and sign in.
 
     Used by tests that pull in the `seeded_doctor` fixture: that fixture
-    already flips system_config to initialized, so the setup wizard would
-    409 (setup_already_completed). We bypass it and just insert the ops
-    account the same way the wizard would have.
+    already completes setup, so a claim would 409. We bypass it and just
+    insert the ops account the way a claim would have.
     """
     from app.database import SessionLocal
     from app.models import Account
-    from app.security import hash_password
 
     db = SessionLocal()
     try:
         if db.get(Account, "ops") is None:
-            db.add(Account(
-                username="ops",
-                password=hash_password("correct-horse-battery-staple"),
-                role="sys-admin",
-            ))
+            db.add(Account(username="ops", email="ops@clinic.example", role="sys-admin"))
             db.commit()
     finally:
         db.close()
@@ -192,7 +160,7 @@ def test_cannot_reset_doctor_password(client, seeded_doctor):
     assert _error_code(r) == "cannot_manage_role"
 
 
-def test_sysadmin_cannot_reset_own_password_here(client, seeded_setup_token):
+def test_sysadmin_cannot_reset_own_password_here(client, seeded_setup_token, identity):
     """The ops account changes its own password in Kratos's settings flow,
     like everyone else (plan §3.3). A reset here would sign it out and
     replace the identity of the one account no one else can reset, so
@@ -203,11 +171,9 @@ def test_sysadmin_cannot_reset_own_password_here(client, seeded_setup_token):
     assert r.status_code == 403
     assert _error_code(r) == "cannot_manage_role"
 
-    # Still signed in, and the password still works.
+    # Still signed in, with the same identity.
     assert client.get("/auth/me").status_code == 200
-    r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 200
-    _login_ops(client)
+    assert identity.calls == [c for c in identity.calls if c[0] not in ("delete", "revoke_sessions")]
 
 
 def test_sysadmin_can_edit_own_profile(client, seeded_setup_token):

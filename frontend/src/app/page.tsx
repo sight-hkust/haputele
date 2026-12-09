@@ -4,9 +4,10 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ROLE_HOMES, useAuth } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
+import type { SetupStatusResponse } from "@/types/api";
 
 // Root entry point. Bounce based on system + session state:
-//   1. If system_config.initialized_at IS NULL → /setup (first-run wizard).
+//   1. If first-run setup isn't complete → /setup (the wizard, §3.8).
 //   2. Else if a valid session exists → that role's home.
 //   3. Else → /login.
 //
@@ -23,9 +24,11 @@ export default function Index() {
 
     (async () => {
       try {
-        const status = await api<{ initialized: boolean }>("/setup/status");
+        const status = await api<SetupStatusResponse>("/setup/status");
         if (cancelled) return;
-        if (!status.initialized) {
+        // Until the sys-admin's first sign-in nobody has a session: the
+        // wizard names them (unclaimed) or sends them to sign in (claimed).
+        if (status.state !== "ready") {
           router.replace("/setup");
           return;
         }

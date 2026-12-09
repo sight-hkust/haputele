@@ -14,9 +14,8 @@ SESSION_COOKIE_NAME = "session"
 # The CSRF cookie is intentionally NOT HttpOnly — the frontend reads it
 # via document.cookie and echoes it back in `X-CSRF-Token`. Safe because
 # same-origin policy keeps cross-origin JS from reading it.
-# The setup flow does NOT use a cookie at all: its JWT travels in the
-# verify-token response body and rides back as `Authorization: Bearer`
-# on /setup/initialize. See routers/setup.py for the lifecycle.
+# First-run setup uses no cookie and no token of its own: the setup token
+# travels in each request body (routers/setup.py).
 CSRF_COOKIE_NAME = "csrf_token"
 CSRF_HEADER_NAME = "X-CSRF-Token"
 
@@ -57,9 +56,8 @@ def verify_password(password: str, hashed: str) -> bool:
 
 # Every token this app signs with JWT_SECRET names its purpose in `typ`, and
 # each decoder demands its own, so one kind of token can't stand in for
-# another: a setup JWT is never a session, and a session never a setup JWT.
+# another: a sign-in in progress is never a session.
 SESSION_TOKEN_TYPE = "session"
-SETUP_TOKEN_TYPE = "setup"
 # The sign-in in progress between GET /auth/login and the callback (§2.2).
 OIDC_TX_TOKEN_TYPE = "oidc_tx"
 

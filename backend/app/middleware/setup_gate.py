@@ -1,14 +1,25 @@
-"""Setup-required gate. Runs before auth.
+"""Setup gate (plan §3.8). Runs before auth.
 
-Pre-init (system_config.initialized_at IS NULL):
-  - /health, /docs(/*), /redoc(/*), /openapi.json: pass through
-  - /setup/*: pass through
+Always open: /health, /docs(/*), /redoc(/*), /openapi.json, and the
+provider webhooks.
+
+unclaimed (no sys-admin yet):
+  - /setup/*: open
   - everything else: 409 {"detail": {"error": "setup_required"}}
 
-Post-init:
-  - /setup/status: pass through (lets the frontend pick its first screen)
-  - /setup/*: 409 {"detail": {"error": "setup_already_completed"}}
-  - everything else: pass through (normal per-route auth applies)
+claimed (the sys-admin is named, and hasn't signed in yet):
+  - /setup/*: open; the setup token still works
+  - /auth/*: open, so the sys-admin can sign in through Kratos and Hydra
+    (the callback completes setup)
+  - everything else: 409 setup_required
+
+ready:
+  - /setup/status: open (lets the frontend pick its first screen)
+  - other /setup/*: 409 {"detail": {"error": "setup_already_completed"}}
+  - everything else: open (normal per-route auth applies)
+
+The Kratos webhooks are on the internal listener (app/internal.py), which
+has no gate: a password chosen while claimed is still recorded.
 """
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -27,17 +38,12 @@ _ALWAYS_OPEN_EXACT = {
 _ALWAYS_OPEN_PREFIXES = ("/docs", "/redoc")
 
 
+def _under(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix + "/")
+
+
 def _is_always_open(path: str) -> bool:
-    if path in _ALWAYS_OPEN_EXACT:
-        return True
-    for p in _ALWAYS_OPEN_PREFIXES:
-        if path == p or path.startswith(p + "/"):
-            return True
-    return False
-
-
-def _is_setup_path(path: str) -> bool:
-    return path == "/setup" or path.startswith("/setup/")
+    return path in _ALWAYS_OPEN_EXACT or any(_under(path, p) for p in _ALWAYS_OPEN_PREFIXES)
 
 
 def _gate_error(request: Request, code: str) -> JSONResponse:
@@ -62,17 +68,14 @@ class SetupRequiredMiddleware(BaseHTTPMiddleware):
         if _is_always_open(path):
             return await call_next(request)
 
-        cfg = get_system_config()
-        if not cfg.is_initialized:
-            if _is_setup_path(path):
-                return await call_next(request)
-            return _gate_error(request, "setup_required")
+        state = get_system_config().state
+        if state == "ready":
+            if _under(path, "/setup") and path != "/setup/status":
+                return _gate_error(request, "setup_already_completed")
+            return await call_next(request)
 
-        # Initialized.
-        if _is_setup_path(path):
-            # /setup/status remains reachable after init so the frontend
-            # can detect "already initialized" without parsing 409s.
-            if path == "/setup/status":
-                return await call_next(request)
-            return _gate_error(request, "setup_already_completed")
-        return await call_next(request)
+        if _under(path, "/setup"):
+            return await call_next(request)
+        if state == "claimed" and _under(path, "/auth"):
+            return await call_next(request)
+        return _gate_error(request, "setup_required")

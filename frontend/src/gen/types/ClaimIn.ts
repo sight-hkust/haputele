@@ -6,7 +6,11 @@
 import type { InstituteIdentityIn } from './InstituteIdentityIn'
 import type { SysAdminIn } from './SysAdminIn'
 
-export type InitializeIn = {
+export type ClaimIn = {
+  /**
+   * @minLength 1
+   */
+  token: string;
   sysAdmin: SysAdminIn;
   instituteIdentity: InstituteIdentityIn;
   /**

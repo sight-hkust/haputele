@@ -1,7 +1,7 @@
 """Sys-admin endpoints — platform administration, not clinical.
 
 The sys-admin is the platform "ops super user": minted once by the
-first-run wizard (`/setup/initialize`), a DB-enforced singleton, distinct
+first-run wizard (`/setup/claim`), a DB-enforced singleton, distinct
 from the clinical `admin` role.
 
   `/me`            — the signed-in ops account and its editable profile

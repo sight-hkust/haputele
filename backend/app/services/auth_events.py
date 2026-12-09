@@ -36,6 +36,8 @@ ACTOR_RECONCILE = "reconcile"
 ACTOR_CLI = "cli"
 # Whoever is at a browser with no app session (POST /auth/kratos/sign-out).
 ACTOR_BROWSER = "browser"
+# Whoever holds the first-run setup token (§3.8).
+ACTOR_SETUP_TOKEN = "setup-token"
 
 # Events. Strings, not an enum in the schema, so a later issue adds one
 # without a migration.
@@ -61,6 +63,10 @@ KRATOS_SESSION_ENDED = "kratos_session_ended"
 SIGNED_IN = "signed_in"
 SIGN_IN_REFUSED = "sign_in_refused"
 SIGNED_OUT = "signed_out"
+# First-run setup (§3.8): the token named the sys-admin; their first
+# sign-in ended setup.
+SETUP_CLAIMED = "setup_claimed"
+SETUP_COMPLETED = "setup_completed"
 
 
 def record(

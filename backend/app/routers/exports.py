@@ -8,7 +8,7 @@ Both endpoints take a `from` / `to` ISO datetime window and return only
 
 Day boundaries, filename date stamps, and the patient-age column are
 anchored to the export timezone from `system_config.export_timezone`
-(seeded at /setup/initialize, defaulting to Asia/Colombo for SL
+(seeded at /setup/claim, defaulting to Asia/Colombo for SL
 pharmacies). The client is expected to use the same zone when computing
 the `from` / `to` window (see `frontend/src/lib/format.ts:EXPORT_TIMEZONE`).
 """

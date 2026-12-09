@@ -242,7 +242,7 @@ def test_onboarding_does_not_require_session(client, seeded_doctor):
 
 
 def test_onboarding_blocked_pre_init(client):
-    """Before /setup/initialize, the gate 409s anything non-setup."""
+    """Before the setup claim, the gate 409s anything non-setup."""
     r = client.get("/doctor-onboarding/any-token")
     assert r.status_code == 409
     assert r.json()["detail"]["error"] == "setup_required"

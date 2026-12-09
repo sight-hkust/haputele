@@ -39,14 +39,9 @@ type ApiOptions = Omit<RequestInit, "body"> & {
   // Set true to silence the auto-redirect on 401. Used by the auth
   // bootstrap (`/auth/me`) and explicit logout, where bouncing the page
   // would either loop or land the user back on /login twice. The setup
-  // wizard also uses it: a bad token / expired setup-session is a
-  // recoverable in-flow error, not a "go log in" signal.
+  // wizard also uses it: a wrong setup token is a recoverable in-flow
+  // error, not a "go log in" signal.
   skipAuthRedirect?: boolean;
-  // Explicit bearer token sent as `Authorization: Bearer …`. Used by the
-  // setup wizard to authenticate /setup/initialize against the JWT
-  // returned by /setup/verify-token. Coexists with the cookie-based
-  // session — the server picks the one its endpoint expects.
-  auth?: string;
   // Send to this origin's /api (the Next rewrite, or Caddy in prod) even
   // when NEXT_PUBLIC_API_URL points elsewhere. For routes whose cookies
   // are scoped to /api/auth/ (the ID token logout hands to Hydra), which a
@@ -70,7 +65,7 @@ export function readCookie(name: string): string | null {
 }
 
 export async function api<T = unknown>(path: string, options: ApiOptions = {}): Promise<T> {
-  const { body, headers, skipAuthRedirect, auth, sameOrigin, ...rest } = options;
+  const { body, headers, skipAuthRedirect, sameOrigin, ...rest } = options;
   const method = (rest.method ?? "GET").toUpperCase();
 
   const finalHeaders: Record<string, string> = {
@@ -78,17 +73,10 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
     ...(headers as Record<string, string> | undefined),
   };
 
-  // Explicit bearer auth (setup wizard). When provided, this takes
-  // precedence over cookie-based session auth on the server side —
-  // /setup/initialize reads Authorization, the rest of the app reads
-  // the session cookie. Cookies still ride along (credentials: include)
-  // but the server's gate decides which one matters per endpoint.
-  if (auth) finalHeaders.Authorization = `Bearer ${auth}`;
-
   // CSRF echo on unsafe verbs. No cookie → no header; the backend
   // responds with 401 (no session) or 403 (csrf_failed), and the caller
-  // learns to log in. The setup flow has no csrf_token cookie, so the
-  // header is naturally absent — /setup/initialize doesn't check CSRF.
+  // learns to log in. First-run setup has no csrf_token cookie, so the
+  // header is naturally absent — /setup/* doesn't check CSRF.
   if (!SAFE_METHODS.has(method)) {
     const csrf = readCookie(CSRF_COOKIE_NAME);
     if (csrf) finalHeaders[CSRF_HEADER_NAME] = csrf;

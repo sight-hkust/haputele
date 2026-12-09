@@ -12,6 +12,7 @@ The endpoint also serves `admin` callers, who may create healthworkers
 only — see test_account_role_matrix.py for the full caller × target grid.
 """
 from tests.cookies import sign_in
+from tests.setup_support import sysadmin_signed_in
 
 
 def _error_code(resp) -> str:
@@ -24,39 +25,9 @@ def _csrf(client) -> dict[str, str]:
     return {"X-CSRF-Token": token}
 
 
-def _init_body() -> dict:
-    return {
-        "sysAdmin": {"email": "ops@clinic.example", "password": "correct-horse-battery-staple"},
-        "instituteIdentity": {
-            "name": "HapuTele Demo Clinic",
-            "addressLines": ["12 Test Lane", "Colombo 03"],
-            "contactPhone": "+94 11 555 0100",
-            "contactEmail": "ops@example.com",
-        },
-        "appTimezone": "Asia/Colombo",
-        "exportTimezone": "Asia/Colombo",
-        "masterConsentVersion": "v1",
-    }
-
-
 def _initialize_and_login_sysadmin(client, seeded_setup_token):
-    """Drive the wizard to a logged-in sys-admin session.
-
-    The setup-session JWT is delivered in the verify-token response body
-    and sent back on /setup/initialize as `Authorization: Bearer …`.
-    /setup/initialize itself mints the real session cookie pair, so any
-    cookie-authenticated calls that follow ride on those cookies.
-    """
-    r = client.post("/setup/verify-token", json={"token": seeded_setup_token})
-    assert r.status_code == 200
-    setup_token = r.json()["setupSessionToken"]
-    r = client.post(
-        "/setup/initialize",
-        json=_init_body(),
-        headers={"Authorization": f"Bearer {setup_token}"},
-    )
-    assert r.status_code == 201
-    assert client.cookies.get("session")
+    """Claim first-run setup and sign in as the sys-admin, `ops` (§3.8)."""
+    sysadmin_signed_in(client, seeded_setup_token)
 
 
 def _create(client, email, role):
@@ -178,7 +149,7 @@ def test_requires_authentication(client):
     db = SessionLocal()
     try:
         db.execute(text(
-            "UPDATE system_config SET initialized_at = NOW(), "
+            "UPDATE system_config SET initialized_at = NOW(), setup_completed_at = NOW(), "
             "  institute_name = 'X', institute_address_lines = '[\"a\"]'::jsonb, "
             "  institute_contact_phone = 'p', institute_contact_email = 'e@x.com', "
             "  app_timezone = 'UTC', export_timezone = 'UTC', "

@@ -89,14 +89,16 @@ Source: files under `frontend/src/app`; the corresponding data operations are in
 
 **Story:** As the installation operator, I can initialize a fresh clinic without any pre-seeded credentials.
 
-1. An uninitialized visit redirects to `/setup`; non-setup domain API routes reject `setup_required`.
-2. Verify the one-time container token. Receive a 15-minute setup-session bearer token held only in React memory.
-3. Enter sys-admin credentials, institute name/address/phone/email, application/export timezones and master consent version.
-4. Initialize once; the token is consumed, the system is sealed and the real operator session is created.
-5. Optionally create multiple admin/healthworker accounts. Validation covers all intended rows; per-row failure does not replay already-created rows. Skip is supported.
-6. Enter the system workspace. A stale setup tab cannot reinitialize the installation.
+1. A visit before setup completes redirects to `/setup`; non-setup domain API routes reject `setup_required`.
+2. Verify the container's setup token. The wizard keeps it in React memory and sends it with each setup call; nothing is signed in. It waits until Kratos and the OIDC client are ready.
+3. Enter the sys-admin's email (no password), institute name/address/phone/email, application/export timezones and master consent version.
+4. Claim once: the sys-admin's account and a setup code, shown once. The system is claimed; only `/setup/*` and `/auth/*` answer.
+5. Choose a password with the code in Kratos, and sign in. The first sign-in completes setup and spends the token. Until then the token re-issues the code, optionally for a corrected email (`/setup/reissue`).
+6. Land on the System page, whose getting-started checklist adds the team's accounts. A stale setup tab cannot claim again.
 
-Sources: `app/setup/page.tsx`, `routers/setup.py`, `middleware/setup_gate.py`, `services/system_config.py`. Storybook: **Journeys / End to end / Initialize Clinic**, **Screens / Public / First Run Setup**.
+A locked-out sys-admin gets a new setup code from a shell on the server: `python -m app.scripts.sysadmin_setup_code [--email …]`.
+
+Sources: `app/setup/page.tsx`, `routers/setup.py`, `services/first_run.py`, `middleware/setup_gate.py`, `services/system_config.py`, `components/sysadmin/getting-started.tsx`. Storybook: **Journeys / End to end / Initialize Clinic**, **Screens / Public / First Run Setup**.
 
 ### Staff: authenticate and recover
 

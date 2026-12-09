@@ -317,7 +317,10 @@ class SystemConfig(Base):
     __tablename__ = "system_config"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # The setup claim (§3.8); `setup_completed_at` is the sys-admin's first
+    # sign-in, which ends first-run setup.
     initialized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    setup_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     institute_name: Mapped[str | None] = mapped_column(Text)
     institute_address_lines: Mapped[list | None] = mapped_column(JSONB)
     institute_contact_phone: Mapped[str | None] = mapped_column(Text)

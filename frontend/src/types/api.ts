@@ -102,7 +102,8 @@ export type SysadminMe = Generated.SysadminMeOut & {
 export type SystemConfig = Generated.SystemConfigOut;
 export type SetupStatusResponse = Generated.SetupStatusOut;
 export type VerifySetupTokenResponse = Generated.VerifyTokenOut;
-export type InitializeSystemResponse = Generated.InitializeOut;
+// First-run setup (§3.8): the sys-admin and their setup code.
+export type SysAdminSetupResponse = Generated.SysAdminSetupOut;
 export type Health = Generated.HealthOut;
 
 // JSONB entry shapes — backend names match 1:1.
@@ -143,7 +144,8 @@ export type CreateOperatingAccountResponse = Generated.AccountOut;
 export type AccountUpdateRequest = Generated.AccountUpdateIn;
 export type SystemConfigUpdateRequest = Generated.SystemConfigUpdateIn;
 export type VerifySetupTokenRequest = Generated.VerifyTokenIn;
-export type InitializeSystemRequest = Generated.InitializeIn;
+export type ClaimSetupRequest = Generated.ClaimIn;
+export type ReissueSetupCodeRequest = Generated.ReissueIn;
 export type AvailabilityCreateRequest = Generated.AvailabilityCreate;
 export type AvailabilityUpdateRequest = Generated.AvailabilityUpdate;
 export type AvailabilityBulkCreateRequest = Generated.AvailabilityBulkCreate;

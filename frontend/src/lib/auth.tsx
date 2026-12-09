@@ -11,7 +11,7 @@ export type Role = "admin" | "doctor" | "healthworker" | "sys-admin";
 
 // Session state held in React only. The JWT lives in an HttpOnly cookie
 // the page's JS can't read; `expiresAt` is optional because /auth/me
-// doesn't return it (only /auth/login does).
+// doesn't return it.
 export type Session = {
   username: string;
   role: Role;
@@ -27,7 +27,6 @@ type AuthContextValue = {
   // a retry screen instead; retryBootstrap re-runs the probe.
   bootstrapFailed: boolean;
   retryBootstrap: () => void;
-  login: (s: Session) => void;
   logout: () => Promise<void>;
 };
 
@@ -44,13 +43,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // case (login page, setup wizard) — so we swallow 401 silently here via
   // the `skipAuthRedirect` opt-out.
   //
-  // Pre-init shortcut: /auth/me is gated by SetupRequiredMiddleware and
-  // 409s before any auth dep runs when system_config.initialized_at is
-  // NULL. The 409 is harmless (we swallow it) but pollutes devtools and
-  // adds a round-trip on every page load before first-run setup. So we
-  // check /setup/status first — the only endpoint guaranteed reachable
-  // in every state — and skip /auth/me when we already know there can't
-  // be a session.
+  // Pre-claim shortcut: /auth/me is gated by SetupRequiredMiddleware and
+  // 409s before any auth dep runs until the setup token has named the
+  // sys-admin. The 409 is harmless (we swallow it) but pollutes devtools
+  // and adds a round-trip on every page load before first-run setup. So
+  // we check /setup/status first — the only endpoint guaranteed reachable
+  // in every state — and skip /auth/me when there can't be a session.
+  // Claimed counts as initialized: /auth/* is open then, and answers 401.
   //
   // A 401/409 from /auth/me means "genuinely signed out / not set up" —
   // stay anonymous. Anything else (rejected fetch, 5xx) means the backend
@@ -86,14 +85,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [attempt]);
 
-  const login = useCallback((s: Session) => {
-    // Called by the setup wizard once it has signed the first sys-admin in.
-    // The cookies are already set by the browser; we just mirror the
-    // returned user info into React state for the UI. (Sign-in through
-    // Hydra lands on a fresh document, which the bootstrap above reads.)
-    setSession(s);
-  }, []);
-
   const logout = useCallback(async () => {
     const redirectTo = await endAppSession();
     // Keep the React session intact until this document unloads. Clearing it
@@ -127,7 +118,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setLoading(true);
           setAttempt((n) => n + 1);
         },
-        login,
         logout,
       }}
     >

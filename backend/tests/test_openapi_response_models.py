@@ -144,10 +144,10 @@ def test_security_and_error_contracts_are_generated(client):
     assert schemes["SessionCookie"]["type"] == "apiKey"
     assert schemes["SessionCookie"]["in"] == "cookie"
     assert schemes["SessionCookie"]["name"] == "session"
-    assert schemes["SetupBearer"]["type"] == "http"
-    assert schemes["SetupBearer"]["scheme"] == "bearer"
     assert {"SessionCookie": []} in spec["paths"]["/patients"]["get"]["security"]
-    assert {"SetupBearer": []} in spec["paths"]["/setup/initialize"]["post"]["security"]
+    # First-run setup is public: the setup token travels in the body (§3.8).
+    assert "SetupBearer" not in schemes
+    assert "security" not in spec["paths"]["/setup/claim"]["post"]
 
     responses = spec["paths"]["/patients"]["get"]["responses"]
     for status in ("401", "403", "404", "409", "422", "500"):

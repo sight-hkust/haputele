@@ -55,7 +55,7 @@ from ..security import (
     set_session_cookies,
     verify_password,
 )
-from ..services import auth_events, oidc
+from ..services import auth_events, first_run, oidc
 from ..services.identity import IdentityError, IdentityProvider, get_identity_provider
 from ..services.oidc import (
     ChallengeAlreadyHandled,
@@ -313,7 +313,12 @@ def callback(
         db, auth_events.SIGNED_IN, account=account, actor=account.username,
         detail={"amr": amr} if isinstance(amr, list) else None,
     )
+    # The sys-admin's first sign-in ends first-run setup (§3.8).
+    completed_setup = first_run.complete_on_sign_in(db, account)
     db.commit()
+    if completed_setup:
+        first_run.after_completion(db)
+        _logger.info("first-run setup complete: %s signed in", account.username)
     response = RedirectResponse(oidc.app_url(next_path), status_code=303)
     set_session_cookies(
         response,

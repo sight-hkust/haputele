@@ -18,7 +18,7 @@ name→function map per call (module globals read at call time); the client
 fixture's importlib.reload(app.main) does not reload the health_probe
 module, so the patch target is stable across requests.
 
-These tests all run pre-/setup/initialize: /health (path) is exempt from
+These tests all run before the setup claim: /health (path) is exempt from
 the setup gate, and the query string does not change the matched path, so
 ?full=true must pass through just like plain /health.
 """
