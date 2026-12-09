@@ -5,7 +5,7 @@
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
 import type { ApiErrorResponse } from '../types/ApiErrorResponse'
-import type { SetupCodeIn } from '../types/SetupCodeIn'
+import type { ReissueSetupCodeIn } from '../types/ReissueSetupCodeIn'
 import type { SetupCodeOut } from '../types/SetupCodeOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
 
@@ -30,7 +30,7 @@ type ReissueInviteDoctorsDoctorIdInvitesPostResponses = {
  * @summary Reissue Invite
  */
 export function reissueInviteDoctorsDoctorIdInvitesPost<ThrowOnError extends boolean = true>(options: Options<({
-  body?: (SetupCodeIn | undefined) | undefined;
+  body?: (ReissueSetupCodeIn | undefined) | undefined;
   path: ({
   doctor_id: number;
 });

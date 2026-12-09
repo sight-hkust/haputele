@@ -69,7 +69,7 @@ def _flow_hash(flow_id: str) -> str:
 
 
 def issue_rotation(
-    db: Session, idp: IdentityProvider, *, doctor_id: int,
+    db: Session, idp: IdentityProvider, *, doctor_id: int, replace_identity: bool = True,
 ) -> tuple[DoctorInvite, SetupCode]:
     """A setup code for an existing doctor, recorded as a rotation invite.
 
@@ -79,6 +79,9 @@ def issue_rotation(
     offered only while the doctor is awaiting setup, so normally there's no
     password to lose. Any earlier live invite for this doctor is revoked so
     only the newest shows. Commits.
+
+    `replace_identity=False` is for the doctor's first code, when the
+    identity was created moments ago and has issued none yet.
     """
     doctor = db.get(Doctor, doctor_id)
     if doctor is None:
@@ -88,7 +91,8 @@ def issue_rotation(
         # A rejected doctor's tombstone has no login to set up.
         raise conflict("doctor_rejected")
 
-    setup_codes.reset_credentials(db, idp, account)
+    if replace_identity:
+        setup_codes.reset_credentials(db, idp, account)
     code = setup_codes.issue(db, idp, account)
 
     now = datetime.now(timezone.utc)

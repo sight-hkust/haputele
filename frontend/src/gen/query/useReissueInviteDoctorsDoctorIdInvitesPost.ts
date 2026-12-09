@@ -5,7 +5,7 @@
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
 import type { ApiErrorResponse } from '../types/ApiErrorResponse'
-import type { SetupCodeIn } from '../types/SetupCodeIn'
+import type { ReissueSetupCodeIn } from '../types/ReissueSetupCodeIn'
 import type { SetupCodeOut } from '../types/SetupCodeOut'
 import { reissueInviteDoctorsDoctorIdInvitesPost } from '../clients/reissueInviteDoctorsDoctorIdInvitesPost'
 import { mutationOptions } from '@tanstack/react-query'
@@ -15,7 +15,7 @@ export const reissueInviteDoctorsDoctorIdInvitesPostMutationKey = () => [{ url: 
 export function reissueInviteDoctorsDoctorIdInvitesPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
         const mutationKey = reissueInviteDoctorsDoctorIdInvitesPostMutationKey()
         return mutationOptions<SetupCodeOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
-    body?: (SetupCodeIn | undefined) | undefined;
+    body?: (ReissueSetupCodeIn | undefined) | undefined;
     path: ({
     doctor_id: number;
   });
