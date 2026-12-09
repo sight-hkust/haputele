@@ -1,13 +1,7 @@
 import { AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-/**
- * The copy lives here, not in lib/credentials.ts. That file is a mirror of
- * backend/app/services/credentials.py and every string in it has a server
- * counterpart to stay in step with. Caps Lock is a keyboard fact, not a
- * credential policy — putting it there would send the next reader hunting for
- * a backend rule that does not exist.
- */
+/** Caps Lock is a keyboard fact, not a password rule: Kratos owns those. */
 export const CAPS_LOCK_MESSAGE = "Caps Lock is on. Your password will be typed in capital letters.";
 
 /**

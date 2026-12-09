@@ -58,6 +58,17 @@ def test_a_malformed_request_does_not_echo_the_token(client, seeded_setup_token)
     assert "<redacted>" in r.text
 
 
+def test_a_missing_field_does_not_echo_the_token(client, seeded_setup_token):
+    """A missing field's `input` is the object that lacks it: the whole
+    body, setup token included."""
+    body = claim_body(seeded_setup_token)
+    del body["sysAdmin"]
+    r = client.post("/setup/claim", json=body)
+    assert r.status_code == 422
+    assert seeded_setup_token not in r.text
+    assert "HapuTele Demo Clinic" in r.text  # the rest is still echoed
+
+
 def test_unclaimed_opens_only_setup(client):
     assert client.get("/setup/status").status_code == 200
     for path in ("/auth/login", "/auth/me", "/sysadmin/me", "/patients"):
