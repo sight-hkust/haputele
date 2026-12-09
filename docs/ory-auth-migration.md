@@ -331,7 +331,7 @@ There's no distributed transaction between Kratos and the app.
    - **Bound:** a flow dies after 5 wrong codes, and each new flow needs a POST that mails the owner a new code [verified-live]. About 500,000 guesses find a 6-digit code on average, so at 30 POSTs a minute that's roughly two weeks and about 100,000 mails to the victim, who would notice long before.
    - **Cost:** an attacker who keeps the cap saturated blocks recovery and setup-code redemption for everyone. Login isn't affected, and Caddy logs every 429 (§8.7).
 4. **Cross-site writes are refused at Caddy** (§2.5).
-5. **The app's own limits** (the setup token, `routers/setup.py:9-11`) and the audit trail need the real client IP. Since #222 the api runs as `python -m app.serve` (two uvicorn servers, `app/serve.py`); uvicorn trusts forwarded headers only from `FORWARDED_ALLOW_IPS` (default `127.0.0.1,::1`), so behind Caddy every request, and every `auth_events.ip`, comes from Caddy's address. Set `FORWARDED_ALLOW_IPS=<Caddy's address>` on `api` (Phase 3).
+5. **The app's own limits** (the setup token, `routers/setup.py:9-11`) and the audit trail need the real client IP. Since #222 the api runs as `python -m app.serve` (two uvicorn servers, `app/serve.py`); uvicorn trusts forwarded headers only from `FORWARDED_ALLOW_IPS` (default `127.0.0.1,::1`), so behind Caddy every request, and every `auth_events.ip`, would come from Caddy's address. **Done (#236):** Caddy has fixed IPv4 and IPv6 addresses on the compose `edge` network, and `api` sets `FORWARDED_ALLOW_IPS` to those two only; IPv6 on `edge` keeps IPv6 clients' own addresses.
 6. **Residual risk:** per-account login lockout isn't available in Kratos OSS. Per-IP limits and bcrypt's cost are the defence until MFA (D11).
 
 **Minor, same area:** a wrong password on a disabled identity gets the generic 400, but the right password gets a 401 with no message, so password spraying can tell which disabled accounts have which password [verified-live]. The per-IP limits blunt this.
@@ -485,7 +485,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 | `KRATOS_SESSION_LIFESPAN_MIN` | `480` |
 | `PLACEHOLDER_EMAIL_DOMAIN` | `haputele.local` (D24) |
 
-**Prod (Phase 3):** `deployment/ansible/files/docker-compose.prod.yml` sets none of the `OIDC_*` settings yet, and their defaults are dev's `localhost` URLs. Prod needs `OIDC_ISSUER` (Hydra's public sub-path, §2.7), `OIDC_CLIENT_SECRET` (a secret, §8.3), `OIDC_REDIRECT_URI` and `OIDC_POST_LOGOUT_REDIRECT_URI` on the real origin, `OIDC_EXTRA_REDIRECT_URIS` set to empty, `HYDRA_PUBLIC_INTERNAL_URL`, `HYDRA_ADMIN_URL`, `KRATOS_ADMIN_URL` and `KRATOS_PUBLIC_URL` on the internal network, and `KRATOS_SESSION_LIFESPAN_MIN` matching Kratos's `session.lifespan`. `api` logs a warning at startup while `COOKIE_SECURE` is on and `OIDC_REDIRECT_URI` is still `localhost`. The CSRF origin check already accepts `FRONTEND_BASE_URL`'s origin, which prod does set (§2.5).
+**Prod (#237):** `deployment/ansible/files/docker-compose.prod.yml` sets `OIDC_ISSUER` (Hydra's public sub-path, §2.7), `OIDC_CLIENT_SECRET` (a secret, §8.3), `OIDC_REDIRECT_URI` and `OIDC_POST_LOGOUT_REDIRECT_URI` on the real origin, `OIDC_EXTRA_REDIRECT_URIS` empty, `HYDRA_PUBLIC_INTERNAL_URL`, `HYDRA_ADMIN_URL`, `KRATOS_ADMIN_URL` and `KRATOS_PUBLIC_URL` on the internal networks, and `KRATOS_SESSION_LIFESPAN_MIN`, which `kratos.yml.j2` renders into Kratos's `session.lifespan` from the same value. `api` logs a warning at startup while `COOKIE_SECURE` is on and `OIDC_REDIRECT_URI` is still `localhost`. The CSRF origin check already accepts `FRONTEND_BASE_URL`'s origin, which prod does set (§2.5). `backend/tests/test_ory_prod_config.py` keeps the production configs, compose file and `.env` in step with dev.
 
 **Frontend build:** `NEXT_PUBLIC_KRATOS_PUBLIC_URL` is inlined at build time, but `frontend/Dockerfile:18-21` and `docker.yml:334-339` pass only the API URL and timezone. Default it to the relative `/.ory/kratos/public`, and add a build arg for dev.
 
@@ -736,7 +736,7 @@ Switching to UUIDs or emails would rewrite 7 columns on clinical tables and abou
 
 As in `docker-compose.yml`, with exact tags pinned:
 - **`ory-db-init`:** creates the `kratos` and `hydra` databases if missing.
-- **`kratos-migrate` and `hydra-migrate`:** `migrate sql --read-from-env --yes`. Dev runs them on every `up`. Prod runs them only from the upgrade runbook, after a backup (a `migrate` profile or an Ansible step), never on a plain `up`.
+- **`kratos-migrate` and `hydra-migrate`:** `migrate sql --read-from-env --yes`. Dev runs them on every `up`. Prod never does (#237): they're in a `setup` profile with `db-init`, which only the playbook runs. It reads `migrate sql status` and migrates a fresh database itself, but stops before an upgrade's migrations (some applied, more pending) until the operator has backed up and reruns it with `-e ory_migrate_upgrade=true`.
 - **`kratos`:** `serve --watch-courier`. **`hydra`:** `serve all`. Both have health checks on `/health/ready`.
 - **Mailpit** in dev and CI only.
 - **Prod differs from dev:**
@@ -751,7 +751,7 @@ As in `docker-compose.yml`, with exact tags pinned:
   - Dev uses the app's role.
   - **Prod gives each its own role, and the app's role stops being a superuser.** With one shared role, an SQL injection in the app would reach the Kratos password hashes. Today prod's `DATABASE_URL` uses `POSTGRES_USER` (`deployment/locals.tf:12`), which the postgres image makes a superuser, and a superuser reads every database. So Phase 3 also gives the app a non-superuser role that owns only the app database, and leaves the superuser to maintenance and backups.
   - `sslmode=disable` is acceptable only because Postgres and the Ory services share one host and compose network.
-- **Prod database creation:** the data directory already exists, so `docker-entrypoint-initdb.d` won't run. Use an idempotent Ansible task, or the same `ory-db-init` job.
+- **Prod database creation:** the data directory already exists, so `docker-entrypoint-initdb.d` won't run. **Done (#237):** the playbook runs the one-shot `db-init` (`deployment/ansible/files/init-databases.sh`) on every deploy. It creates the `kratos` and `hydra` roles (login, not superuser) and their databases if missing, sets their passwords from `.env` again, and revokes `CONNECT` from `PUBLIC` on both.
 
 ### 8.3 Secrets: fix this first
 
@@ -769,7 +769,10 @@ As in `docker-compose.yml`, with exact tags pinned:
   - merge the backups;
   - deliver new secrets through Ansible, and/or add `lifecycle { ignore_changes = [user_data] }`;
   - render `kratos.yml` and `hydra.yml` from Ansible templates (mode 0600), like `env.j2`.
-- **Files the playbook must also ship:** it copies only `.env`, the Caddyfile and compose today (`playbook.yml:131-147`). Add `identity.schema.json` and the new `env.j2` and `locals.tf` entries (and Kratos's courier templates, if it sends over SMTP).
+- **Status (Phase 3):**
+  - **Secrets delivery:** #234 makes the playbook read the vault from Terraform's `vault_ciphertext` output, and `vm.tf` ignores changes to `user_data`, so adding or rotating a secret no longer replaces the VM. It has to be applied before any of #237's secrets.
+  - **Backups:** deferred (decided 2026-12-10). A separate backup effort replaces the unmerged nightly backup; Phase 3 doesn't depend on it.
+- **Files the playbook must also ship:** **done (#237).** It renders `kratos.yml` and `hydra.yml` (mode 0600, owned by the uid each image runs as) and copies `identity.schema.json`, `courier.jsonnet` and `init-databases.sh`; the secrets are `random_password`s in `random.tf`, through `locals.tf`'s vault. A checksum of each service's config files is a label on its container, so `up` recreates Kratos or Hydra when its config changes; it wouldn't notice a mounted file.
 
 ### 8.4 Backups
 

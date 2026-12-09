@@ -32,6 +32,16 @@ locals {
     S3_SECRET_ACCESS_KEY  = data.sops_file.secrets.data["cloudflare_r2.secret_access_key"]
     RESEND_API_KEY        = data.sops_file.secrets.data["resend.api_key"]
     RESEND_WEBHOOK_SECRET = var.resend_webhook_secret
+
+    # Ory Kratos and Hydra (#237, random.tf).
+    KRATOS_SECRETS_COOKIE  = random_password.kratos_secrets_cookie.result
+    KRATOS_SECRETS_CIPHER  = random_password.kratos_secrets_cipher.result
+    KRATOS_SECRETS_DEFAULT = random_password.kratos_secrets_default.result
+    HYDRA_SECRETS_SYSTEM   = random_password.hydra_secrets_system.result
+    OIDC_CLIENT_SECRET     = random_password.oidc_client_secret.result
+    KRATOS_WEBHOOK_SECRET  = random_password.kratos_webhook_secret.result
+    KRATOS_DB_PASSWORD     = random_password.kratos_db.result
+    HYDRA_DB_PASSWORD      = random_password.hydra_db.result
   }
 
   # Non-secret config. Exposed as the ansible_extra_vars output, passed to the
