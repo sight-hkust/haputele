@@ -143,6 +143,17 @@ def identity():
     set_identity_provider(None)
 
 
+@pytest.fixture
+def fake_hydra(monkeypatch):
+    """Sign-in through a fake Hydra (tests/fake_hydra.py, #221): the OIDC
+    settings point at it and services/oidc.py's clients talk to it."""
+    from tests import fake_hydra as fake
+
+    hydra = fake.install(monkeypatch)
+    yield hydra
+    fake.uninstall()
+
+
 @pytest.fixture(autouse=True)
 def _wipe_setup_state():
     """Reset setup-related state before each test. Other tables (doctor,
