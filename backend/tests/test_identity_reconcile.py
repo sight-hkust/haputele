@@ -1,0 +1,390 @@
+"""The reconcile job (#222, plan §5.2(r), D26): app/scripts/identity_reconcile.py.
+
+Kratos's webhook gets 3 tries within about 3 seconds and is then dropped,
+and the app's writes to Kratos after a commit can fail. Every 5 minutes the
+job converges what's left, against the in-memory Kratos here:
+
+- a password changed after the account's `sessions_revoked_at` ends its
+  app sessions (D26), and a password chosen after the setup code ends
+  "awaiting setup";
+- Kratos's state and email follow the app's;
+- identities with no account are deleted once past a grace period, with a
+  cap per run;
+- an account whose identity is gone is only reported.
+"""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import text
+
+from app.config import settings
+from app.database import SessionLocal, engine
+from app.scripts import identity_reconcile as job
+from app.services.identity import IdentityUnavailable
+from tests.cookies import sign_in, use_cookies
+from tests.kratos_support import (  # noqa: F401  (fixtures)
+    add_account,
+    add_doctor,
+    add_rotation_invite,
+    auth_trail,
+    get_account,
+    get_invite,
+)
+
+
+def _run(identity, now=None) -> job.Report:
+    db = SessionLocal()
+    try:
+        return job.reconcile(db, identity, now=now)
+    finally:
+        db.close()
+
+
+def _ago(**kw) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(**kw)
+
+
+# ── password changes the webhook missed (D26) ────────────────────────
+
+
+def test_a_missed_password_change_ends_the_app_sessions(identity, client, initialized_system, auth_trail):
+    identity_id = add_account(identity, "nimal", sessions_revoked_at=_ago(hours=1))
+    browser = sign_in(client, "nimal")
+    before = get_account("nimal")
+    identity.set_password(identity_id)
+
+    report = _run(identity)
+
+    assert report.sessions_revoked == ["nimal"]
+    after = get_account("nimal")
+    assert after.session_version == before.session_version + 1
+    assert after.sessions_revoked_at and before.sessions_revoked_at
+    assert after.sessions_revoked_at > before.sessions_revoked_at
+    use_cookies(client, browser)
+    assert client.get("/auth/me").status_code == 401
+    [event] = [e for e in auth_trail("nimal") if e.event == "sessions_revoked"]
+    assert (event.actor, event.reason) == ("reconcile", "password_changed")
+
+
+def test_once_accounted_for_a_change_isnt_revoked_again(identity):
+    identity_id = add_account(identity, "nimal", sessions_revoked_at=_ago(hours=1))
+    identity.set_password(identity_id)
+    _run(identity)
+    version = get_account("nimal").session_version
+
+    assert _run(identity).sessions_revoked == []
+    assert get_account("nimal").session_version == version
+
+
+def test_a_password_older_than_the_last_revocation_changes_nothing(identity):
+    identity_id = add_account(identity, "nimal", sessions_revoked_at=_ago(minutes=1))
+    identity.set_password(identity_id, at=_ago(days=2))
+    assert _run(identity).sessions_revoked == []
+
+
+def test_a_new_account_isnt_signed_out(identity):
+    # The identity is created just before the account's insert, whose
+    # sessions_revoked_at defaults to the insert time (clock_timestamp()).
+    add_account(identity, "nimal")
+    assert _run(identity).sessions_revoked == []
+
+
+def test_an_account_from_before_0022_is_signed_out_once(identity):
+    # sessions_revoked_at NULL: the app has never accounted for a password.
+    identity_id = add_account(identity, "nimal", sessions_revoked_at=None)
+    identity.set_password(identity_id, at=_ago(days=3))
+    assert _run(identity).sessions_revoked == ["nimal"]
+    assert _run(identity).sessions_revoked == []
+
+
+def test_an_identity_whose_password_was_never_chosen_has_nothing_to_revoke(identity):
+    # Kratos gives every identity a password credential; until it's first
+    # written its updated_at equals its created_at [verified-live].
+    add_account(identity, "nimal", sessions_revoked_at=None)
+    assert _run(identity).sessions_revoked == []
+
+
+def test_an_identity_created_after_the_last_revocation_isnt_a_password_change(identity):
+    # A reset ends the sessions, then replaces the identity (#220): the new
+    # identity is younger than sessions_revoked_at, but nobody chose its
+    # password.
+    identity_id = add_account(identity, "nimal", sessions_revoked_at=_ago(minutes=5))
+    assert identity.identities[identity_id].created_at > get_account("nimal").sessions_revoked_at
+    assert _run(identity).sessions_revoked == []
+
+
+def test_an_account_without_an_identity_is_left_alone(identity):
+    db = SessionLocal()
+    db.execute(text("INSERT INTO accounts (username, role) VALUES ('legacy', 'healthworker')"))
+    db.commit()
+    db.close()
+    report = _run(identity)
+    assert report.accounts == 0
+    assert report.sessions_revoked == []
+
+
+# ── "awaiting setup" ─────────────────────────────────────────────────
+
+
+def test_a_password_chosen_after_the_code_ends_awaiting_setup(identity, auth_trail):
+    identity_id = add_account(identity, "nimal", setup_code_issued_at=_ago(minutes=30))
+    identity.set_password(identity_id)
+
+    report = _run(identity)
+
+    assert report.setups_completed == ["nimal"]
+    assert get_account("nimal").setup_code_issued_at is None
+    assert [e.actor for e in auth_trail("nimal") if e.event == "setup_code_used"] == ["reconcile"]
+
+
+def test_no_password_since_the_code_keeps_awaiting_setup(identity):
+    issued = _ago(minutes=1)
+    identity_id = add_account(identity, "nimal", setup_code_issued_at=issued)
+    identity.identities[identity_id].password_updated_at = _ago(minutes=2)
+
+    assert _run(identity).setups_completed == []
+    assert get_account("nimal").setup_code_issued_at == issued
+
+
+def test_a_doctor_who_chose_a_password_has_their_invite_used_up(identity):
+    identity_id, doctor_id = add_doctor(identity, "dr_perera")
+    invite = add_rotation_invite(doctor_id, created_at=_ago(minutes=30))
+    chosen = _ago(minutes=5)
+    identity.set_password(identity_id, at=chosen)
+
+    report = _run(identity)
+
+    assert report.setups_completed == ["dr_perera"]
+    assert get_invite(invite).consumed_at == chosen
+
+
+# ── Kratos's state follows the app ───────────────────────────────────
+
+
+def test_a_disabled_account_whose_kratos_write_failed_is_deactivated(identity, auth_trail):
+    identity_id = add_account(identity, "nimal", disabled=True)
+    assert identity.identities[identity_id].active
+
+    report = _run(identity)
+
+    assert report.states_restored == ["nimal"]
+    assert identity.identities[identity_id].active is False
+    assert identity.identities[identity_id].sessions_revoked == 1
+    [event] = [e for e in auth_trail("nimal") if e.event == "identity_state_restored"]
+    assert event.detail == {"active": False}
+    assert _run(identity).states_restored == []
+
+
+def test_an_enabled_account_whose_kratos_write_failed_is_reactivated(identity):
+    identity_id = add_account(identity, "nimal")
+    identity.identities[identity_id].active = False
+
+    assert _run(identity).states_restored == ["nimal"]
+    assert identity.identities[identity_id].active is True
+    assert identity.identities[identity_id].sessions_revoked == 0
+
+
+@pytest.mark.parametrize("active,expected", [(False, False), (True, True)])
+def test_a_doctors_identity_follows_their_active_flag(identity, active, expected):
+    identity_id, _ = add_doctor(identity, "dr_perera", active=active)
+    _run(identity)
+    assert identity.identities[identity_id].active is expected
+
+
+def test_a_pending_doctor_stays_active(identity):
+    identity_id, doctor_id = add_doctor(identity, "dr_perera")
+    db = SessionLocal()
+    db.execute(text("UPDATE doctor SET approved_at = NULL WHERE doctor_id = :d"), {"d": doctor_id})
+    db.commit()
+    db.close()
+    _run(identity)
+    assert identity.identities[identity_id].active is True
+
+
+# ── Kratos's email follows the app ───────────────────────────────────
+
+
+def test_kratos_email_drift_is_put_back(identity, auth_trail):
+    identity_id = add_account(identity, "nimal", email="nimal@clinic.example")
+    identity.identities[identity_id].email = "stale@clinic.example"
+
+    report = _run(identity)
+
+    assert report.emails_restored == ["nimal"]
+    assert identity.identities[identity_id].email == "nimal@clinic.example"
+    [event] = [e for e in auth_trail("nimal") if e.event == "identity_email_restored"]
+    assert event.detail == {"from": "stale@clinic.example", "to": "nimal@clinic.example"}
+
+
+def test_restoring_the_email_isnt_taken_for_a_password_change_next_run(identity):
+    # Writing the email moves the password's updated_at in Kratos
+    # [verified-live]. A drift written behind the app's back is signed out
+    # once, as any unexplained change is; the restore itself isn't.
+    identity_id = add_account(identity, "nimal", email="nimal@clinic.example")
+    identity.set_email(identity_id, "stale@clinic.example")
+
+    first = _run(identity)
+    assert first.emails_restored == ["nimal"]
+    assert first.sessions_revoked == ["nimal"]
+    second = _run(identity)
+    assert second.sessions_revoked == [] and second.emails_restored == []
+
+
+# ── email changes the app makes ──────────────────────────────────────
+
+
+@pytest.fixture
+def admin(client, initialized_system, identity):
+    add_account(identity, "ops", role="sys-admin")
+    sign_in(client, "ops")
+    return client
+
+
+def _change_email(admin, username, email):
+    r = admin.patch(f"/accounts/{username}", json={"email": email},
+                    headers={"X-CSRF-Token": admin.cookies.get("csrf_token")})
+    assert r.status_code == 200, r.text
+
+
+def test_an_email_change_doesnt_sign_the_person_out(admin, identity):
+    identity_id = add_account(identity, "nimal", email="nimal@clinic.example")
+    identity.set_password(identity_id, at=_ago(days=1))
+    version = get_account("nimal").session_version
+
+    _change_email(admin, "nimal", "nimal.new@clinic.example")
+
+    assert identity.identities[identity_id].email == "nimal.new@clinic.example"
+    assert _run(identity).sessions_revoked == []
+    assert get_account("nimal").session_version == version
+
+
+def test_an_email_change_doesnt_hide_a_missed_password_change(admin, identity):
+    # The person changed their password and the webhook was lost; then an
+    # admin changed their email before reconcile ran.
+    identity_id = add_account(identity, "nimal", sessions_revoked_at=_ago(hours=1))
+    identity.set_password(identity_id, at=_ago(minutes=2))
+
+    _change_email(admin, "nimal", "nimal.new@clinic.example")
+
+    assert _run(identity).sessions_revoked == ["nimal"]
+
+
+def test_a_reset_doesnt_leave_reconcile_a_password_to_revoke_again(admin, identity):
+    # The reset's own password overwrite moves Kratos's updated_at
+    # [verified-live]; the reset accounts for it.
+    add_account(identity, "nimal")
+    r = admin.post("/accounts/nimal/reset-password", json={},
+                   headers={"X-CSRF-Token": admin.cookies.get("csrf_token")})
+    assert r.status_code == 200, r.text
+    assert _run(identity).sessions_revoked == []
+
+
+# ── identities with no account ───────────────────────────────────────
+
+
+def test_an_old_identity_with_no_account_is_deleted(identity, auth_trail):
+    orphan = identity.create("left.over@clinic.example")
+    identity.identities[orphan].created_at = _ago(hours=3)
+
+    report = _run(identity)
+
+    assert report.orphans_deleted == [str(orphan)]
+    assert orphan not in identity.identities
+    assert ("revoke_sessions", orphan) in identity.calls
+    [event] = auth_trail()
+    assert (event.event, event.kratos_identity_id, event.reason) == ("identity_deleted", orphan, "no_account")
+
+
+def test_an_orphan_already_gone_is_skipped_without_a_record(identity, auth_trail):
+    # Listed, then deleted by something else (a reset deletes the identity
+    # it replaces) before this run got to it.
+    orphan = identity.create("replaced@clinic.example")
+    identity.identities[orphan].created_at = _ago(hours=3)
+    real_list_all = identity.list_all
+
+    def list_then_delete():
+        records = list(real_list_all())
+        del identity.identities[orphan]
+        yield from records
+
+    identity.list_all = list_then_delete
+    report = _run(identity)
+    assert report.orphans_deleted == [] and report.errors == []
+    assert ("delete", orphan) not in identity.calls
+    assert auth_trail() == []
+
+
+def test_a_new_identity_with_no_account_yet_is_left_for_now(identity):
+    # A create makes the identity just before its commit.
+    orphan = identity.create("being.created@clinic.example")
+    report = _run(identity)
+    assert report.orphans_deleted == []
+    assert report.orphans_waiting == 1
+    assert orphan in identity.identities
+
+
+def test_too_many_orphans_and_none_are_deleted(identity, monkeypatch):
+    monkeypatch.setattr(settings, "IDENTITY_RECONCILE_MAX_ORPHAN_DELETES", 2)
+    orphans = [identity.create(f"o{i}@clinic.example") for i in range(3)]
+    for o in orphans:
+        identity.identities[o].created_at = _ago(days=1)
+
+    report = _run(identity)
+
+    assert report.orphans_deleted == []
+    assert all(o in identity.identities for o in orphans)
+    assert report.errors and "refusing" in report.errors[0]
+
+
+def test_an_account_whose_identity_is_gone_is_only_reported(identity):
+    identity_id = add_account(identity, "nimal")
+    del identity.identities[identity_id]
+
+    report = _run(identity)
+
+    assert report.missing_identities == ["nimal"]
+    assert ("get", identity_id) in identity.calls
+    assert get_account("nimal").kratos_identity_id == identity_id
+
+
+# ── failures ─────────────────────────────────────────────────────────
+
+
+def test_one_accounts_failure_doesnt_stop_the_others(identity):
+    stuck = add_account(identity, "aaa", disabled=True)
+    drifted = add_account(identity, "bbb", email="bbb@clinic.example")
+    identity.identities[drifted].email = "old@clinic.example"
+    identity.fail.add("set_active")
+
+    report = _run(identity)
+
+    assert len(report.errors) == 1 and report.errors[0].startswith("aaa:")
+    assert report.emails_restored == ["bbb"]
+    assert identity.identities[stuck].active is True
+
+
+def test_kratos_unreachable_fails_the_run(identity):
+    identity.fail.add("list_all")
+    with pytest.raises(IdentityUnavailable):
+        _run(identity)
+
+
+def test_main_exits_non_zero_when_kratos_is_down(identity):
+    identity.fail.add("list_all")
+    assert job.main([]) == 2
+
+
+def test_main_exits_zero_on_a_clean_run(identity):
+    add_account(identity, "nimal")
+    assert job.main([]) == 0
+
+
+def test_runs_dont_overlap(identity):
+    with engine.connect() as other:
+        other.execute(text("SELECT pg_advisory_lock(:k)"), {"k": job.LOCK_KEY})
+        try:
+            assert job.run_once(identity) is None
+            assert identity.calls == []
+        finally:
+            other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": job.LOCK_KEY})
+    assert job.run_once(identity) is not None
