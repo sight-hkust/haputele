@@ -4,9 +4,14 @@ The setup wizard creates exactly one sys-admin. Operating accounts
 (admins, healthworkers) are created post-init through this endpoint,
 either from wizard stage 3 or from the future dev-dashboard.
 
+The caller enters an email and a role; nobody types a password (D28).
+The new account gets a Kratos identity without one, and the response
+carries a setup code the person uses to choose it.
+
 The endpoint also serves `admin` callers, who may create healthworkers
 only — see test_account_role_matrix.py for the full caller × target grid.
 """
+from tests.cookies import sign_in
 
 
 def _error_code(resp) -> str:
@@ -54,28 +59,36 @@ def _initialize_and_login_sysadmin(client, seeded_setup_token):
     assert client.cookies.get("session")
 
 
+def _create(client, email, role):
+    return client.post(
+        "/accounts", json={"email": email, "role": role}, headers=_csrf(client),
+    )
+
+
 def test_create_admin_account(client, seeded_setup_token):
     _initialize_and_login_sysadmin(client, seeded_setup_token)
 
-    r = client.post(
-        "/accounts",
-        json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
-        headers=_csrf(client),
-    )
+    r = _create(client, "alice@clinic.example", "admin")
     assert r.status_code == 201, r.text
-    assert r.json() == {"username": "alice", "email": "alice@clinic.example", "role": "admin"}
+    body = r.json()
+    assert (body["username"], body["email"], body["role"]) == (
+        "alice", "alice@clinic.example", "admin",
+    )
+    assert body["setup"]["delivery"] == "shown"
+    assert body["setup"]["code"]
 
 
 def test_create_healthworker_account(client, seeded_setup_token):
     _initialize_and_login_sysadmin(client, seeded_setup_token)
 
-    r = client.post(
-        "/accounts",
-        json={"email": "bob@clinic.example", "password": "correct-horse-battery-staple", "role": "healthworker"},
-        headers=_csrf(client),
-    )
+    r = _create(client, "bob@clinic.example", "healthworker")
     assert r.status_code == 201, r.text
-    assert r.json() == {"username": "bob", "email": "bob@clinic.example", "role": "healthworker"}
+    body = r.json()
+    assert (body["username"], body["email"], body["role"]) == (
+        "bob", "bob@clinic.example", "healthworker",
+    )
+    assert body["setup"]["delivery"] == "shown"
+    assert body["setup"]["code"]
 
 
 def test_multiple_admins_and_healthworkers_allowed(client, seeded_setup_token):
@@ -86,19 +99,11 @@ def test_multiple_admins_and_healthworkers_allowed(client, seeded_setup_token):
     _initialize_and_login_sysadmin(client, seeded_setup_token)
 
     for name in ("alice", "bob"):
-        r = client.post(
-            "/accounts",
-            json={"email": f"{name}@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
-            headers=_csrf(client),
-        )
+        r = _create(client, f"{name}@clinic.example", "admin")
         assert r.status_code == 201, f"second admin failed: {r.text}"
 
     for name in ("carol", "dave"):
-        r = client.post(
-            "/accounts",
-            json={"email": f"{name}@clinic.example", "password": "correct-horse-battery-staple", "role": "healthworker"},
-            headers=_csrf(client),
-        )
+        r = _create(client, f"{name}@clinic.example", "healthworker")
         assert r.status_code == 201, f"second healthworker failed: {r.text}"
 
 
@@ -109,53 +114,17 @@ def test_rejects_disallowed_role(client, seeded_setup_token):
     _initialize_and_login_sysadmin(client, seeded_setup_token)
 
     for bad_role in ("doctor", "sys-admin", "patient", ""):
-        r = client.post(
-            "/accounts",
-            json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": bad_role},
-            headers=_csrf(client),
-        )
+        r = _create(client, "alice@clinic.example", bad_role)
         assert r.status_code == 422, f"role={bad_role!r}: {r.text}"
-
-
-def test_rejects_short_password(client, seeded_setup_token):
-    _initialize_and_login_sysadmin(client, seeded_setup_token)
-
-    r = client.post(
-        "/accounts",
-        json={"email": "alice@clinic.example", "password": "short", "role": "admin"},
-        headers=_csrf(client),
-    )
-    assert r.status_code == 422
-    assert _error_code(r) == "setup_password_too_short"
-
-
-def test_rejects_weak_password(client, seeded_setup_token):
-    _initialize_and_login_sysadmin(client, seeded_setup_token)
-
-    r = client.post(
-        "/accounts",
-        json={"email": "alice@clinic.example", "password": "password1", "role": "admin"},
-        headers=_csrf(client),
-    )
-    assert r.status_code == 422
-    assert _error_code(r) == "setup_password_weak"
 
 
 def test_rejects_duplicate_email(client, seeded_setup_token):
     _initialize_and_login_sysadmin(client, seeded_setup_token)
 
-    r = client.post(
-        "/accounts",
-        json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
-        headers=_csrf(client),
-    )
+    r = _create(client, "alice@clinic.example", "admin")
     assert r.status_code == 201
 
-    r = client.post(
-        "/accounts",
-        json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": "healthworker"},
-        headers=_csrf(client),
-    )
+    r = _create(client, "alice@clinic.example", "healthworker")
     assert r.status_code == 422
     assert _error_code(r) == "email_taken"
 
@@ -166,11 +135,7 @@ def test_derives_a_free_username_when_the_base_is_taken(client, seeded_setup_tok
     _initialize_and_login_sysadmin(client, seeded_setup_token)
     usernames = []
     for email in ("alice@clinic.example", "Alice@other.example", "admin@clinic.example"):
-        r = client.post(
-            "/accounts",
-            json={"email": email, "password": "correct-horse-battery-staple", "role": "healthworker"},
-            headers=_csrf(client),
-        )
+        r = _create(client, email, "healthworker")
         assert r.status_code == 201, r.text
         usernames.append(r.json()["username"])
     assert usernames == ["alice", "alice-2", "admin-2"]
@@ -187,38 +152,19 @@ def test_admin_cannot_create_another_admin(client, seeded_setup_token):
     """
     _initialize_and_login_sysadmin(client, seeded_setup_token)
 
-    # Create an admin via the endpoint, then log in as them and try again.
-    r = client.post(
-        "/accounts",
-        json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
-        headers=_csrf(client),
-    )
+    # Create an admin via the endpoint, then sign in as them and try again.
+    r = _create(client, "alice@clinic.example", "admin")
     assert r.status_code == 201
 
-    r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 200
+    sign_in(client, "alice")
+    assert client.get("/auth/me").json()["role"] == "admin"
 
-    r = client.post(
-        "/auth/login",
-        json={"username": "alice", "password": "correct-horse-battery-staple"},
-    )
-    assert r.status_code == 200
-    assert r.json()["role"] == "admin"
-
-    r = client.post(
-        "/accounts",
-        json={"email": "carol@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
-        headers=_csrf(client),
-    )
+    r = _create(client, "carol@clinic.example", "admin")
     assert r.status_code == 403
     assert _error_code(r) == "cannot_manage_role"
 
     # …but the healthworker it IS allowed to create goes through.
-    r = client.post(
-        "/accounts",
-        json={"email": "carol@clinic.example", "password": "correct-horse-battery-staple", "role": "healthworker"},
-        headers=_csrf(client),
-    )
+    r = _create(client, "carol@clinic.example", "healthworker")
     assert r.status_code == 201, r.text
 
 
@@ -252,6 +198,6 @@ def test_requires_authentication(client):
     with TestClient(app_main.app) as fresh_client:
         r = fresh_client.post(
             "/accounts",
-            json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
+            json={"email": "alice@clinic.example", "role": "admin"},
         )
         assert r.status_code == 401

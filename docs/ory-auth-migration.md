@@ -239,16 +239,16 @@ This is `ory/kratos/identity.schema.json` [verified-live]:
 
 | Action | Design |
 |---|---|
-| **Setup codes** (every path where someone gets access) | A Kratos admin recovery code for the identity (`POST /admin/recovery/code`, 24h), with its `/recovery?flow=…` link. The app shows it to the admin once, to hand over in person, or emails it through Resend; admin accounts' codes are never emailed (D25). The user enters the code on Kratos's recovery page and chooses a password in the settings flow, under Kratos's password policy [verified-live, Phase 0]. The backend never sees the password (D28). |
+| **Setup codes** (every path where someone gets access) | A Kratos admin recovery code for the identity (`POST /admin/recovery/code`, 24h), with its `/recovery?flow=…` link. The app shows it to the admin once, to hand over in person, or emails it through Resend; admin accounts' codes are never emailed (D25). The user enters the code on Kratos's recovery page and chooses a password in the settings flow, under Kratos's password policy [verified-live, Phase 0]. The backend never sees the password (D28). Kratos can't revoke a code it has issued, and an earlier code still redeems after a later one has been used [verified-live, #220]. So every new code for an existing identity replaces the identity (next row), which ends the earlier codes with it. |
 | **Create an operating account** | The admin enters an email and a role. The app creates a password-less identity and issues a setup code. The account shows "awaiting setup" until a password is set. |
-| **Reset a password** | `sv++` and commit, then `DELETE /admin/identities/{id}/sessions`, then overwrite the password with 32 random bytes nobody sees (`PUT /admin/identities/{id}`), then issue a setup code. The overwrite is needed because Kratos won't delete an identity's only password, and a disabled identity can't redeem a code [verified-live, Phase 0]. It's the only time the backend writes a credential, and never a person's password. Who may reset whom is unchanged: admins reset health workers; only the sys-admin resets admins (#215 makes this a permission). |
+| **Reset a password** | `sv++` and commit; end the identity's Kratos and Hydra sessions; delete it; create a new password-less identity with the same email, inactive if the account is disabled or its doctor deactivated; then issue a setup code. Deleting the identity takes its password and every earlier setup code with it; Kratos frees the email at once [verified-live, #220]. Phase 0 overwrote the password with random bytes instead, which left earlier codes working for up to 24h. The backend never writes a credential. A doctor's "new setup code" (a reissue) replaces the identity the same way. Who may reset whom is unchanged: admins reset health workers; only the sys-admin resets admins (#215 makes this a permission). |
 | **Self-service password change** | Kratos settings flow, with `privileged_session_max_age: 5m` because clinic computers are shared. `revoke_active_sessions` signs out other devices, and a webhook bumps `sv`. The sys-admin's own password change moves here too; `_self_editable_account`'s password path is removed at cutover. |
 | **Self-service recovery** | Kratos recovery, started publicly on Kratos's recovery page: a 6-digit code by email, valid 15 minutes. Unknown addresses get the same response and no mail [verified-live]. Caddy limits it per IP and across all IPs (§3.7). After recovery, the `revoke_active_sessions` hook and a webhook (`sv++`) run. |
 | **Disable / enable** | Stamp `disabled_at` and bump `sv`, then set the identity `inactive`, which revokes its Kratos sessions ([docs](https://www.ory.com/docs/identities/model/activate-deactivate-user-login-state)). Enable sets it `active`; the user signs in again. |
 | **Delete an operating account** | Check references, delete the app row, then delete the identity. |
 | **Legacy doctor create** | As for operating accounts: a password-less identity and a setup code. The username is derived; `DoctorCreate.username` and the password field go. Auto-approved, as today. |
 | **New-doctor invite by email** | Unchanged: the invite token, the `/doctor-onboarding/{token}` page and the "invited" queue stay. |
-| **New-doctor onboarding submit** | The app validates, stores files in S3, creates a password-less identity with the doctor's email, then creates the `accounts` and `Doctor` rows with `approved_at = NULL`. It returns a setup code to the browser that submitted the form (it holds the emailed invite token), and the page continues into Kratos's recovery page to choose a password. The form no longer asks for a username or a password. |
+| **New-doctor onboarding submit** | The app validates, stores files in S3, creates a password-less identity with the doctor's email, then creates the `accounts` and `Doctor` rows with `approved_at = NULL`. It returns a setup code to the browser that submitted the form (it holds the emailed invite token), and the page continues into Kratos's recovery page to choose a password; it hands the code over in `sessionStorage`, never the URL, and `/recovery` fills it in. The form no longer asks for a username or a password. |
 | **Pending approval** | The identity stays active. The callback refuses to mint a session and redirects to `/login?error=account_pending_approval`, which shows the message (D5). `current_user` needs no doctor-status check: a doctor can't get a session while pending, and every later change of status (reject, deactivate) bumps `sv`. |
 | **Approve** | App only. |
 | **Reject** | `sv++`, the app tombstone, and `accounts.email` and `kratos_identity_id` set to NULL; then **delete the Kratos identity**, which frees the email for a reapply. |
@@ -268,12 +268,12 @@ There's no distributed transaction between Kratos and the app.
 | Action | Order | If a step fails |
 |---|---|---|
 | Create operating account | validate → app pre-check → Kratos create → DB commit → setup code → show or email | DB fails → delete the identity. Kratos 409 → 422 `email_taken` |
-| Reset password | `sv++`, commit → revoke Kratos sessions (and Hydra's, in case they're ever persisted) → overwrite the password with random bytes → setup code | Kratos fails → 503; the user is already signed out; retry |
+| Reset password | `sv++`, commit → revoke Kratos sessions (and Hydra's, in case they're ever persisted) → delete the identity → NULL `kratos_identity_id`, commit → create the replacement, commit → setup code | Delete fails → 503, nothing deleted. Create fails → 503, the account holds no identity. Either way the user is already signed out, and the admin's retry finishes it |
 | Disable / enable | stamp `disabled_at` + `sv++`, commit → Kratos state | Log; the app still blocks; reconcile |
 | Delete account | reference check → DB delete commit → Kratos delete | An orphan identity maps to nothing, so it's rejected; reconcile |
 | Change email | Kratos trait update → DB commit (`accounts.email`, and `doctor.email` for doctors) | DB fails → restore the old trait; Kratos 409 → 422 `email_taken` |
 | Legacy doctor create | Kratos create → DB commit → setup code → show or email | DB fails → delete the identity |
-| Reissue setup link | code → `DoctorInvite` row → email | Kratos fails → 503 |
+| Reissue setup link | as Reset password → `DoctorInvite` row → email | as Reset password |
 | New-doctor onboarding | token check → S3 → Kratos create → DB commit → setup code to the browser | DB fails → delete the identity |
 | Approve | app only | — |
 | Reject | `sv++` + tombstone + email and identity ID set to NULL, commit → Kratos delete → revoke | Reconcile |
@@ -398,7 +398,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 | 12 | First-run setup token and bearer JWT | `scripts/bootstrap_setup_token.py`, `routers/setup.py:61-98,153-169`, `middleware/setup_gate.py` | A | The token stays, valid until the sys-admin's first sign-in; the bearer JWT goes; the gate gets a third state (§3.8). |
 | 13 | Sys-admin creation at `/setup/initialize` | `routers/setup.py:172-266` | K+A | Becomes `/setup/claim`: a password-less identity and a setup code; no app cookie (§3.8, D14). |
 | 14 | Operating-account roster, create, profile edit | `routers/accounts.py:134-313` | A + K+A | Adds `email`; drops the typed username. |
-| 15 | Admin password reset | `routers/accounts.py:320-355`, `routers/doctors.py:805-811` | K+A | `sv++`, end sessions, overwrite the old password, issue a setup code (§3.3). Who may reset whom is unchanged. |
+| 15 | Admin password reset | `routers/accounts.py:320-355`, `routers/doctors.py:805-811` | K+A | `sv++`, end sessions, replace the identity, issue a setup code (§3.3). Who may reset whom is unchanged. |
 | 16 | Sys-admin changes own password (no current-password check today) | `routers/accounts.py:255-273`, `frontend/src/components/sysadmin/self-account-form.tsx:35` | K | Settings flow with a privileged session. The app's self-reset path is removed at cutover. |
 | 17 | Disable / enable | `routers/accounts.py:357-387`, `models.py:33-37` | A + K+A | `disabled_at` and `sv++`, plus identity `inactive`. |
 | 18 | Hard delete of an operating account | `routers/accounts.py:390-423` | A then K | The reference check covers `CaptureSession.created_by` since Phase 1. |
@@ -465,6 +465,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 |---|---|
 | `KRATOS_ADMIN_URL` | `http://kratos:4434` |
 | `HYDRA_ADMIN_URL` | `http://hydra:4445` |
+| `KRATOS_PUBLIC_URL` | `http://kratos:4433`, internal; only for `whoami` when `/recovery` ends a shared computer's Kratos session (§8.5) |
 | `HYDRA_PUBLIC_INTERNAL_URL` | `http://hydra:4444`, for the token endpoint and JWKS. The issuer host isn't reachable from inside the container. |
 | `OIDC_ISSUER` | `http://localhost:4444/` |
 | `OIDC_CLIENT_ID` | `haputele-web` |
@@ -500,14 +501,14 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
   - then #220's identity and setup-code columns, #222's `auth_events`, #223's `setup_completed_at` and #224's drop of `accounts.password`;
   - the institutions revision (SSO-1) after them.
 - **(g) New `services/identity.py`**
-  - **`IdentityProvider` protocol:** `create(email)`, `set_email`, `set_active`, `delete`, `revoke_sessions`, `issue_setup_code(expires_in)`, `invalidate_password`. No method takes a person's password (D28).
+  - **`IdentityProvider` protocol:** `create(email, active)`, `set_email`, `set_active`, `delete`, `revoke_sessions`, `issue_setup_code(expires_in)`, `end_browser_session(cookie)`. No method takes or writes a credential (D28).
   - `set_email` writes `accounts.email`, and `doctor.email` for a live doctor.
   - **Implementations:** `OryIdentityProvider` (the Kratos admin API) and `FakeIdentityProvider` (tests).
   - **Exceptions:** `IdentityConflict` (→ 422 `email_taken`) and `IdentityUnavailable` (→ 503).
   - Exposed as a FastAPI dependency, so tests can override it.
   - **`OryIdentityProvider` calls:**
     - `POST /admin/identities`, then write back `kratos_identity_id`;
-    - `invalidate_password`: `GET`, then `PUT /admin/identities/{id}` with 32 random bytes as the password, discarded at once (PUT replaces the whole identity, so send traits and state back) [verified-live];
+    - `end_browser_session`: `GET /sessions/whoami` on the public API over the internal network with the browser's `ory_kratos_session` cookie, then `DELETE /admin/sessions/{id}` for that one session [verified-live, #220];
     - `PATCH /admin/identities/{id}` on `/state` or `/traits/email`;
     - `DELETE /admin/identities/{id}`, treating 404 as success;
     - `DELETE /admin/identities/{id}/sessions`, plus Hydra `DELETE /admin/oauth2/auth/sessions/login?subject={id}`;
@@ -552,7 +553,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 - **(n) `routers/accounts.py` and `routers/sysadmin.py`**
   - `AccountRow`, `AccountUpdateIn` and `/sysadmin/me` carry `email` (Phase 2, with the column).
   - `create`: email and role; derive the username (D23); provider then commit, compensating on failure; then a setup code, shown or emailed (D25).
-  - `reset`: `sv++`, commit, then revoke, `invalidate_password` and a setup code.
+  - `reset`: `sv++`, commit, then revoke, replace the identity, and a setup code.
   - `disable` / `enable`: `sv++` on disable, commit, then `set_active`.
   - `delete`: commit, then identity delete.
   - The `_self_editable_account` password path is removed (§4, row 16).
@@ -595,12 +596,12 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
   - The token stage checks the token and keeps it in memory; there's no setup session.
   - The configure stage takes the sys-admin's email and no password (`:266-376`), then shows the setup code once with a button into Kratos.
   - On a claimed system, the page offers to re-issue the code or correct the email, given the token.
-  - The operating-accounts stage (`:537-640`) moves to a getting-started checklist on the sys-admin's home screen: review roles, create accounts, later connect institutions.
+  - The operating-accounts stage (`:537-640`) moves to a getting-started checklist on the sys-admin's home screen: review roles, create accounts, later connect institutions. #220 removed the stage early, since it needed passwords; until #223 the wizard goes straight to the sys-admin's home screen after initializing.
 - **Sys-admin self-service** (`self-account-form.tsx:35`): the password section becomes a link to `/settings`, and an email field is added.
 - **Doctor screens:**
   - the onboarding form and the legacy create form (`doctor-form.tsx:46,317-321`) drop the username and password fields; onboarding continues into Kratos with its setup code;
   - `doctor-onboarding/[token]` loses the rotation panel;
-  - the admin doctor page gets "Send password setup link".
+  - the admin doctor page gets "Email a new setup code" while awaiting setup, and "Reset password" (#220).
 - **Topbar:** an "Account security" link to `/settings`.
 - **Copy and error codes:**
   - remove `loginWhitespaceHint` (`credentials.ts:111`);
@@ -776,6 +777,7 @@ As in `docker-compose.yml`, with exact tags pinned:
     - Sign-in (#221) uses nothing else: `/login` reads login flows, sign-out goes through Hydra or `api`, and nothing in the browser calls `whoami` or Kratos's logout.
     - Writes to them must come from the app's own pages (§2.5).
     - **Not public** (404 verified): registration, verification, every `/api` flow, `/sessions/whoami`, Kratos's own logout, Hydra's token, JWKS, discovery, userinfo, revocation and dynamic registration. `api` reaches what it needs over the internal network.
+    - **Shared computers (#220):** Kratos won't start a recovery while any Kratos session is alive in the browser [verified-live]. `/recovery` starts its flow by fetch on the allowlisted `/self-service/recovery/browser`, so a live session comes back as 400 `session_already_available` instead of a redirect, and the page offers to sign it out. `api` does that (`POST /api/auth/kratos/sign-out`): it looks the cookie's session up with `whoami` on the internal network and deletes that one session through the admin API [verified-live]. The list above stays as it is; the browser never calls `whoami` or Kratos's logout.
   - **Watch for advisories.** Someone named watches releases and security advisories on `ory/kratos` and `ory/hydra`, and runs the upgrade runbook when a release lands.
   - **Revisit D1** if an advisory for an exposed endpoint has no OSS fix, or an institution's contract requires patch timelines. Buying the licence or moving to Ory Network (§8.6) keeps the BFF design [inferred].
 - **Upgrade runbook:** back up, pull, migrate, restart. Rehearse on a restored dump, since there's no staging environment.
@@ -974,7 +976,7 @@ eval "$S -f ory/spikes/admin-network/compose.yml -f ory/spikes/webhook/compose.y
 | Can Caddy rate-limit Kratos? (§3.7) | Yes, with `caddy-ratelimit` v0.1.0 built into Caddy 2.10.2: 429 plus `Retry-After` past a per-IP limit, GETs unaffected. A zone keyed on a fixed string is a global cap: a second client address was cut off by it while under its own limit. Limits run before routing, so refused requests count. | §3.7; Phase 3 builds the image |
 | Can the admin APIs be reachable from `api`, Kratos and Hydra but not from Caddy? (§2.7) | Yes, with an internal `ory_admin` network, fixed addresses, `serve.admin.host` and aliases. From Caddy, neither admin API answers by name, alias or address; the smoke test passes. | §2.7, §8.1 |
 | Can only the app start recoveries, so it can throttle them? (#197's design) | **No.** An expired admin-issued flow, opened on the public recovery path, comes back as a fresh public flow, even with `selfservice.flows.recovery.enabled: false`. A live one accepts another address given a `csrf_token` from any login flow, because the token is per cookie. Only `selfservice.methods.code.enabled: false` stops this, and it also stops admin codes. Neither is a takeover by itself: the code goes to the owner's mailbox, and the attacker's own code then signs no one in. (The review first reported a takeover because its script read the victim's mailbox in Mailpit.) But each reopens unthrottled guessing. | Recovery public, limited at Caddy (§3.7) |
-| Can setup codes replace admin-set passwords? (D28) | Yes. A code on a password-less identity, real or placeholder address, leads through Caddy to the settings flow, where Kratos's policy applies (`4000034` breached, `4000031` too similar to the email), and the user signs in. Nothing is mailed. A disabled identity can't redeem one (401). Kratos won't delete an identity's only password (400 "You cannot remove the last first factor credential"), so a reset overwrites it with random bytes through `PUT`, which then fails at login. | §3.3, §3.4, §5.2(g) |
+| Can setup codes replace admin-set passwords? (D28) | Yes. A code on a password-less identity, real or placeholder address, leads through Caddy to the settings flow, where Kratos's policy applies (`4000034` breached, `4000031` too similar to the email), and the user signs in. Nothing is mailed. A disabled identity can't redeem one (401). Kratos won't delete an identity's only password (400 "You cannot remove the last first factor credential"), so a reset overwrote it with random bytes through `PUT`, which then fails at login. #220 replaced that with deleting the identity, because an earlier code still redeems after a later one has been used. | §3.3, §3.4, §5.2(g) |
 | Does `credentials.password.updated_at` track password changes? (D26) | Yes for recovery and settings changes; no for an admin `PUT`. | §5.2(r) |
 | What happens when the password webhook fails? (D26) | Synchronous: 3 attempts (about 0, 1 and 3 s); the password is saved but other sessions survive, the user sees the internal URL, and a recovery fails outright. Asynchronous after `revoke_active_sessions`: the user always succeeds and the revocation runs; 3 attempts at the same times, and a retry reached a receiver restarted mid-way. | §5.1 (async, revoke first); reconcile is the guarantee |
 | Can the app start recovery itself? | Not through a server-created self-service flow: the browser ends with no session. Admin codes work: lookup by email ignores case, 5 wrong codes kill a flow, codes expire as set, and a newer code doesn't cancel an older one. | Setup codes (§3.3) |

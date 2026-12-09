@@ -53,15 +53,12 @@ def sysadmin(client, initialized_system, login_as):
 
 def _create_account(client, email: str, role: str = "healthworker"):
     return client.post(
-        "/accounts",
-        json={"email": email, "password": _PASSWORD, "role": role},
-        headers=_csrf(client),
+        "/accounts", json={"email": email, "role": role}, headers=_csrf(client),
     )
 
 
 def _doctor_payload(email: str) -> dict:
     return {
-        "password": "Doctor-Password-1234",
         "givenName": "Asha",
         "familyName": "Silva",
         "contact": "+94 11 555 0100",
@@ -181,9 +178,12 @@ def test_sysadmin_changes_their_own_login_email(sysadmin):
 def test_placeholder_address_for_staff_with_no_mailbox(sysadmin):
     r = _create_account(sysadmin, "Nimal.HW@haputele.local")
     assert r.status_code == 201, r.text
-    assert r.json() == {
-        "username": "nimal.hw", "email": "nimal.hw@haputele.local", "role": "healthworker",
-    }
+    body = r.json()
+    assert (body["username"], body["email"], body["role"]) == (
+        "nimal.hw", "nimal.hw@haputele.local", "healthworker",
+    )
+    # Nothing can be mailed there, so the setup code is handed over in person.
+    assert body["setup"]["delivery"] == "shown"
 
 
 def test_a_doctor_created_before_0020_still_holds_their_email(sysadmin, seeded_doctor):
@@ -212,11 +212,7 @@ def test_doctor_email_changes_with_the_login_email(admin_client):
 
 
 def test_doctor_email_cannot_take_an_operating_accounts_email(admin_client):
-    r = admin_client.post(
-        "/accounts",
-        json={"email": "nimal@clinic.example", "password": _PASSWORD, "role": "healthworker"},
-        headers=_csrf(admin_client),
-    )
+    r = _create_account(admin_client, "nimal@clinic.example")
     assert r.status_code == 201, r.text
     r = admin_client.post("/doctors", json=_doctor_payload("asha@clinic.example"), headers=_csrf(admin_client))
     doctor_id = r.json()["id"]
@@ -233,11 +229,7 @@ def test_doctor_email_cannot_take_an_operating_accounts_email(admin_client):
 
 
 def test_invite_refuses_an_operating_accounts_email(admin_client, email_env, captured_emails):
-    r = admin_client.post(
-        "/accounts",
-        json={"email": "nimal@clinic.example", "password": _PASSWORD, "role": "healthworker"},
-        headers=_csrf(admin_client),
-    )
+    r = _create_account(admin_client, "nimal@clinic.example")
     assert r.status_code == 201, r.text
     r = admin_client.post("/doctors/invites", json={"email": "nimal@clinic.example"}, headers=_csrf(admin_client))
     assert r.status_code == 409
@@ -259,22 +251,21 @@ def test_reject_frees_the_login_email_and_keeps_the_audit_copy(admin_client):
     assert r.status_code == 200, r.text
     assert _account("asha").email is None
     assert r.json()["email"] == "asha@clinic.example"
-    # The address is free again: a new account can use it.
-    r = admin_client.post(
-        "/accounts",
-        json={"email": "asha@clinic.example", "password": _PASSWORD, "role": "healthworker"},
-        headers=_csrf(admin_client),
-    )
+    # The address is free again, in Kratos too: a new account can use it.
+    r = _create_account(admin_client, "asha@clinic.example")
     assert r.status_code == 201, r.text
     assert r.json()["username"] == "asha-2"
 
 
-def test_an_invite_cannot_go_to_a_placeholder_address(admin_client, email_env, captured_emails):
-    payload = _doctor_payload("asha@haputele.local")
-    del payload["password"]
+def test_a_setup_code_is_never_emailed_to_a_placeholder_address(
+    admin_client, email_env, captured_emails,
+):
+    """The address receives no mail (§3.2), so even when the admin asks for
+    the code to be emailed it's shown instead, to hand over in person."""
+    payload = {**_doctor_payload("asha@haputele.local"), "emailSetupCode": True}
     r = admin_client.post("/doctors", json=payload, headers=_csrf(admin_client))
-    assert r.status_code == 422
-    assert _error(r) == "placeholder_email_needs_password"
+    assert r.status_code == 201, r.text
+    assert r.json()["setup"]["delivery"] == "shown"
     assert [c for c in captured_emails if c[0] == "send_templated"] == []
 
 

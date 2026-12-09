@@ -3,9 +3,15 @@
 `test_credentials_service.py` covers the validators in isolation. This file
 proves the rules actually reach the wire — that they are enforced by the
 endpoints themselves and not merely by the browser, since the API is
-directly reachable. The four doctor write paths live in
-`test_credential_policy_doctor_paths.py`; between them the two files cover
-all seven places a credential can be set.
+directly reachable. The doctor write paths live in
+`test_credential_policy_doctor_paths.py`.
+
+Since #220 nobody types a password into the app except the first-run
+sys-admin (until #223): creating an account and resetting its password
+issue a setup code, and the person chooses a password in Kratos, under
+Kratos's policy (D28). So the email is the only credential every path
+still sets, and the password rules below are checked on the one path that
+still takes a password, `/setup/initialize`.
 
 The two rules differ deliberately:
 
@@ -16,7 +22,7 @@ The two rules differ deliberately:
 And login is deliberately exempt from both: it *verifies* a credential, it
 never *sets* policy. See services/credentials.py.
 
-Every path is checked for the same four things:
+The password path is checked for four things:
 
     A1  edge whitespace refused, with a specific code
     A2  an internal-whitespace passphrase accepted AND usable at login,
@@ -25,38 +31,21 @@ Every path is checked for the same four things:
         everywhere
     A4  the stored value byte-identical to what was submitted
 
-Coverage map for the three operating-account paths. Two cells predate this
-file and are NOT duplicated here — a second copy of an existing assertion
-just drifts from the original, and "write the rule down once" is the whole
-point of this change:
+Coverage map:
 
-    path 1  /setup/initialize
-      A1  test_setup_initialize_rejects_malformed_email
-          test_setup_initialize_rejects_edge_whitespace_password
-      A2  test_setup_initialize_stores_credentials_verbatim
-      A3  test_setup_initialize_rejects_short_password (min == 10)
-          test_setup_initialize_rejects_weak_password
-      A4  test_setup_initialize_stores_credentials_verbatim
+    /setup/initialize
+      email  test_setup_initialize_rejects_malformed_email
+      A1     test_setup_initialize_rejects_edge_whitespace_password
+      A2     test_setup_initialize_stores_credentials_verbatim
+      A3     test_setup_initialize_rejects_short_password (min == 10)
+             test_setup_initialize_rejects_weak_password
+             test_setup_initialize_rejects_password_past_bcrypt_byte_limit
+      A4     test_setup_initialize_stores_credentials_verbatim
 
-    paths 2 & 3  POST /accounts (admin | healthworker)
-      A1  test_create_account_rejects_malformed_email
-          test_create_account_rejects_trailing_space_password
-          test_create_account_rejects_whitespace_padded_short_password
-          test_create_account_policy_is_role_independent (both roles)
-      A2  test_internal_whitespace_password_is_accepted_and_usable
-          test_create_account_policy_is_role_independent (both roles)
-      A3  test_create_account_rejects_short_password (min == 10)
-          test_create_account_rejects_weak_password
-      A4  test_create_account_derives_the_username_from_the_email
-          test_login_does_not_trim_the_submitted_password
-
-    path 4  POST /accounts/{username}/reset-password
-      A1  test_reset_password_rejects_edge_whitespace (both edges)
-      A2  test_reset_password_passphrase_round_trips
-      A3  test_reset_password_rejects_short_password (min == 10)
-          weak → test_sysadmin_account_management.py
-                 ::test_reset_password_rejects_weak
-      A4  test_reset_password_passphrase_round_trips
+    POST /accounts (admin | healthworker) — email only
+      test_create_account_rejects_malformed_email
+      test_create_account_email_policy_is_role_independent (both roles)
+      test_create_account_derives_the_username_from_the_email
 """
 import pytest
 
@@ -106,11 +95,7 @@ def _init_and_login(client, seeded_setup_token):
 
 
 def _create_account(client, **overrides):
-    body = {
-        "email": "alice@clinic.example",
-        "password": "correct-horse-battery-staple",
-        "role": "admin",
-    }
+    body = {"email": "alice@clinic.example", "role": "admin"}
     body.update(overrides)
     return client.post("/accounts", json=body, headers=_csrf(client))
 
@@ -139,7 +124,7 @@ def test_setup_initialize_rejects_malformed_email(client, seeded_setup_token):
     assert _error_code(r) == "email_invalid"
 
 
-# ── path 1: POST /setup/initialize ────────────────────────────────────
+# ── POST /setup/initialize: the one path that still takes a password ──
 
 
 def _initialize(client, seeded_setup_token, **overrides):
@@ -199,47 +184,24 @@ def test_setup_initialize_stores_credentials_verbatim(client, seeded_setup_token
     assert squashed.status_code == 401
 
 
-# ── password: edges rejected, middle allowed ──────────────────────────
-
-
-def test_create_account_rejects_trailing_space_password(client, seeded_setup_token):
-    _init_and_login(client, seeded_setup_token)
-    r = _create_account(client, password="correct-horse-battery ")
-    assert r.status_code == 422
-    assert _error_code(r) == "password_whitespace"
-
-
-def test_create_account_rejects_whitespace_padded_short_password(client, seeded_setup_token):
-    """"1234 5678 " is ten characters and only eight are real.
-
-    Regression guard: if the length gate ever runs before the whitespace
-    gate, this silently becomes a valid password again.
+def test_setup_initialize_422_does_not_echo_the_submitted_password(client, seeded_setup_token):
+    """Pydantic reports the rejected value under `input`. For a credential
+    that puts the secret in the response body, and from there into devtools,
+    proxy logs and error sinks. See _redact_secret_inputs in main.py; the
+    nested loc ("body", "sysAdmin", "password") is the case it has to find.
     """
-    _init_and_login(client, seeded_setup_token)
-    r = _create_account(client, password="1234 5678 ")
+    r = _initialize(client, seeded_setup_token, password=99999999999999)
     assert r.status_code == 422
-    assert _error_code(r) == "password_whitespace"
+    assert _error_code(r) == "validation_failed"
+    assert "99999999999999" not in r.text
+    assert "<redacted>" in r.text
 
 
-def test_internal_whitespace_password_is_accepted_and_usable(client, seeded_setup_token):
-    """Passphrases must survive end to end — set, stored, and logged in with."""
-    _init_and_login(client, seeded_setup_token)
-    r = _create_account(client, email="bob@clinic.example", password="correct horse battery")
-    assert r.status_code == 201, r.text
-
-    client.post("/auth/logout", headers=_csrf(client))
-    r = client.post(
-        "/auth/login", json={"username": "bob", "password": "correct horse battery"}
-    )
-    assert r.status_code == 200, r.text
-    assert r.json()["role"] == "admin"
-
-
-# ── paths 2 & 3: POST /accounts, both roles ──────────────────
+# ── POST /accounts: the email is the only credential ──────────────────
 
 
 @pytest.mark.parametrize("role", ["admin", "healthworker"])
-def test_create_account_policy_is_role_independent(client, seeded_setup_token, role):
+def test_create_account_email_policy_is_role_independent(client, seeded_setup_token, role):
     """One endpoint mints both operating roles off one request model, so
     the policy cannot differ between them — but only a test says so. The
     healthworker branch had no credential coverage at all before this.
@@ -250,35 +212,10 @@ def test_create_account_policy_is_role_independent(client, seeded_setup_token, r
     assert bad_email.status_code == 422
     assert _error_code(bad_email) == "email_invalid"
 
-    bad_pw = _create_account(client, email="alice@clinic.example", password="secret ", role=role)
-    assert bad_pw.status_code == 422
-    assert _error_code(bad_pw) == "password_whitespace"
-
-    ok = _create_account(client, email="alice@clinic.example", password=_PASSPHRASE, role=role)
+    ok = _create_account(client, email=" Alice@Clinic.Example ", role=role)
     assert ok.status_code == 201, ok.text
-
-    client.post("/auth/logout", headers=_csrf(client))
-    signed_in = client.post(
-        "/auth/login", json={"username": "alice", "password": _PASSPHRASE},
-    )
-    assert signed_in.status_code == 200, signed_in.text
-    assert signed_in.json()["role"] == role
-
-
-def test_create_account_rejects_short_password(client, seeded_setup_token):
-    _init_and_login(client, seeded_setup_token)
-    r = _create_account(client, password="short")
-    assert r.status_code == 422
-    body = r.json()["detail"]
-    assert body["error"] == "setup_password_too_short"
-    assert body.get("min") == 10
-
-
-def test_create_account_rejects_weak_password(client, seeded_setup_token):
-    _init_and_login(client, seeded_setup_token)
-    r = _create_account(client, password="change-me-to-a-long-random-string")
-    assert r.status_code == 422
-    assert _error_code(r) == "setup_password_weak"
+    assert ok.json()["email"] == "alice@clinic.example"
+    assert ok.json()["role"] == role
 
 
 def test_create_account_derives_the_username_from_the_email(client, seeded_setup_token):
@@ -301,71 +238,18 @@ def test_create_account_derives_the_username_from_the_email(client, seeded_setup
 # ── bcrypt 5.0: passwords past 72 UTF-8 bytes ─────────────────────────
 
 
-def test_create_account_rejects_password_past_bcrypt_byte_limit(client, seeded_setup_token):
+def test_setup_initialize_rejects_password_past_bcrypt_byte_limit(client, seeded_setup_token):
     """bcrypt 5.0's hashpw raises past 72 UTF-8 bytes (4.x silently
     truncated), so an unguarded value here would be a 500. The policy gate
-    must answer 422 before the hasher ever sees the value. One endpoint
-    proves the wire behaviour; all seven write paths share the same
-    `NewPassword` type, and test_credentials_service.py pins the validator.
+    must answer 422 before the hasher ever sees the value. The setup wizard
+    is the last write path that hashes a password; test_credentials_service.py
+    pins the validator.
     """
-    _init_and_login(client, seeded_setup_token)
-    r = _create_account(client, password="p" * (MAX_PASSWORD_LEN + 28))
+    r = _initialize(client, seeded_setup_token, password="p" * (MAX_PASSWORD_LEN + 28))
     assert r.status_code == 422, r.text
     body = r.json()["detail"]
     assert body["error"] == "password_too_long"
     assert body.get("max") == MAX_PASSWORD_LEN
-
-
-# ── path 4: POST /accounts/{username}/reset-password ─────────
-
-
-def _reset_password(client, username, password):
-    return client.post(
-        f"/accounts/{username}/reset-password",
-        json={"password": password},
-        headers=_csrf(client),
-    )
-
-
-@pytest.mark.parametrize("password", [" new-password-1234", "new-password-1234 "])
-def test_reset_password_rejects_edge_whitespace(client, seeded_setup_token, password):
-    _init_and_login(client, seeded_setup_token)
-    assert _create_account(client, email="bob@clinic.example").status_code == 201
-
-    r = _reset_password(client, "bob", password)
-    assert r.status_code == 422, r.text
-    assert _error_code(r) == "password_whitespace"
-
-
-def test_reset_password_rejects_short_password(client, seeded_setup_token):
-    _init_and_login(client, seeded_setup_token)
-    assert _create_account(client, email="bob@clinic.example").status_code == 201
-
-    r = _reset_password(client, "bob", "short")
-    assert r.status_code == 422, r.text
-    body = r.json()["detail"]
-    assert body["error"] == "setup_password_too_short"
-    assert body.get("min") == 10
-
-
-def test_reset_password_passphrase_round_trips(client, seeded_setup_token):
-    """An operator resetting someone else's password must not quietly
-    reshape it — the user is told the value out-of-band and types it
-    verbatim at the login prompt.
-    """
-    _init_and_login(client, seeded_setup_token)
-    assert _create_account(client, email="bob@clinic.example").status_code == 201
-    assert _reset_password(client, "bob", _PASSPHRASE).status_code == 204
-
-    client.post("/auth/logout", headers=_csrf(client))
-    assert client.post(
-        "/auth/login", json={"username": "bob", "password": _PASSPHRASE},
-    ).status_code == 200
-
-    client.post("/auth/logout", headers=_csrf(client))
-    assert client.post(
-        "/auth/login", json={"username": "bob", "password": _PASSPHRASE + " "},
-    ).status_code == 401
 
 
 # ── login performs NO transformation ──────────────────────────────────
@@ -378,17 +262,17 @@ def test_login_does_not_trim_the_submitted_password(client, seeded_setup_token):
     asymmetry (write untrimmed, login trimmed) is exactly what made a
     first-run account unable to authenticate at all.
     """
-    _init_and_login(client, seeded_setup_token)
-    assert _create_account(client, email="carol@clinic.example", password="pass word here").status_code == 201
+    r = _initialize(client, seeded_setup_token, password="pass word here")
+    assert r.status_code == 201, r.text
     client.post("/auth/logout", headers=_csrf(client))
 
     exact = client.post(
-        "/auth/login", json={"username": "carol", "password": "pass word here"}
+        "/auth/login", json={"username": "ops", "password": "pass word here"}
     )
     assert exact.status_code == 200
 
     padded = client.post(
-        "/auth/login", json={"username": "carol", "password": " pass word here"}
+        "/auth/login", json={"username": "ops", "password": " pass word here"}
     )
     assert padded.status_code == 401
     assert _error_code(padded) == "invalid_credentials"

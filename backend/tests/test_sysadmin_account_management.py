@@ -5,7 +5,15 @@ Companion to test_sysadmin_accounts.py, which covers account *creation*.
 The ops super user is the singleton sys-admin minted by the setup wizard;
 these endpoints let it manage operating accounts (admin, healthworker)
 while leaving doctors (managed under /doctors) and itself read-only.
+
+Accounts created here have no local password since #220: Kratos holds it,
+and a reset hands out a setup code (D28). So the tests switch accounts
+with `tests.cookies.sign_in`, and check sign-in at the Kratos identity and
+the app's login gate rather than through POST /auth/login.
 """
+from fastapi import HTTPException
+
+from tests.cookies import sign_in
 
 
 def _error_code(resp) -> str:
@@ -46,13 +54,30 @@ def _initialize_and_login_sysadmin(client, seeded_setup_token):
     assert client.cookies.get("session")
 
 
-def _create_account(client, username, role, password="correct-horse-battery-staple"):
+def _create_account(client, username, role):
     r = client.post(
         "/accounts",
-        json={"email": f"{username}@clinic.example", "password": password, "role": role},
+        json={"email": f"{username}@clinic.example", "role": role},
         headers=_csrf(client),
     )
     assert r.status_code == 201, r.text
+
+
+def _login_gate(username) -> str | None:
+    """The error code the sign-in gate gives `username`, or None if it may
+    sign in."""
+    from app.database import SessionLocal
+    from app.models import Account
+    from app.routers.auth import post_login_gate
+
+    db = SessionLocal()
+    try:
+        post_login_gate(db, db.get(Account, username))
+    except HTTPException as exc:
+        return exc.detail["error"]
+    finally:
+        db.close()
+    return None
 
 
 def _login_ops(client):
@@ -135,10 +160,7 @@ def test_roster_hides_privileged_rows_from_admin(client, seeded_setup_token):
     _create_account(client, "alice", "admin")
     _create_account(client, "bob", "healthworker")
 
-    r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 200
-    r = client.post("/auth/login", json={"username": "alice", "password": "correct-horse-battery-staple"})
-    assert r.status_code == 200
+    sign_in(client, "alice")
 
     r = client.get("/accounts")
     assert r.status_code == 200, r.text
@@ -150,49 +172,10 @@ def test_roster_hides_privileged_rows_from_admin(client, seeded_setup_token):
 # ── reset password ─────────────────────────────────────────────────────
 
 
-def test_reset_password_lets_user_login_with_new_secret(client, seeded_setup_token):
-    _initialize_and_login_sysadmin(client, seeded_setup_token)
-    _create_account(client, "alice", "admin", password="old-correct-horse-staple")
-
-    r = client.post(
-        "/accounts/alice/reset-password",
-        json={"password": "brand-new-horse-battery-staple"},
-        headers=_csrf(client),
-    )
-    assert r.status_code == 204, r.text
-
-    r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 200
-
-    # Old password no longer works.
-    r = client.post("/auth/login", json={"username": "alice", "password": "old-correct-horse-staple"})
-    assert r.status_code == 401
-    # New password does.
-    r = client.post("/auth/login", json={"username": "alice", "password": "brand-new-horse-battery-staple"})
-    assert r.status_code == 200, r.text
-
-
-def test_reset_password_rejects_weak(client, seeded_setup_token):
-    _initialize_and_login_sysadmin(client, seeded_setup_token)
-    _create_account(client, "alice", "admin")
-
-    r = client.post(
-        "/accounts/alice/reset-password",
-        json={"password": "password1"},
-        headers=_csrf(client),
-    )
-    assert r.status_code == 422
-    assert _error_code(r) == "setup_password_weak"
-
-
 def test_reset_password_unknown_account_404(client, seeded_setup_token):
     _initialize_and_login_sysadmin(client, seeded_setup_token)
 
-    r = client.post(
-        "/accounts/ghost/reset-password",
-        json={"password": "correct-horse-battery-staple"},
-        headers=_csrf(client),
-    )
+    r = client.post("/accounts/ghost/reset-password", headers=_csrf(client))
     assert r.status_code == 404
     assert _error_code(r) == "account_not_found"
 
@@ -203,29 +186,28 @@ def test_cannot_reset_doctor_password(client, seeded_doctor):
 
     r = client.post(
         f"/accounts/{seeded_doctor.username}/reset-password",
-        json={"password": "correct-horse-battery-staple"},
         headers=_csrf(client),
     )
     assert r.status_code == 403
     assert _error_code(r) == "cannot_manage_role"
 
 
-def test_sysadmin_can_reset_own_password(client, seeded_setup_token):
-    """Self-service: the ops account may change its own password and then
-    sign in with it. (It still can't disable/delete itself — see below.)"""
+def test_sysadmin_cannot_reset_own_password_here(client, seeded_setup_token):
+    """The ops account changes its own password in Kratos's settings flow,
+    like everyone else (plan §3.3). A reset here would sign it out and
+    replace the identity of the one account no one else can reset, so
+    it's refused like disable/delete — and nothing changes."""
     _initialize_and_login_sysadmin(client, seeded_setup_token)
 
-    r = client.post(
-        "/accounts/ops/reset-password",
-        json={"password": "another-correct-horse-staple"},
-        headers=_csrf(client),
-    )
-    assert r.status_code == 204, r.text
+    r = client.post("/accounts/ops/reset-password", headers=_csrf(client))
+    assert r.status_code == 403
+    assert _error_code(r) == "cannot_manage_role"
 
+    # Still signed in, and the password still works.
+    assert client.get("/auth/me").status_code == 200
     r = client.post("/auth/logout", headers=_csrf(client))
     assert r.status_code == 200
-    r = client.post("/auth/login", json={"username": "ops", "password": "another-correct-horse-staple"})
-    assert r.status_code == 200, r.text
+    _login_ops(client)
 
 
 def test_sysadmin_can_edit_own_profile(client, seeded_setup_token):
@@ -260,8 +242,8 @@ def test_me_returns_profile_fields(client, seeded_setup_token):
 
 
 def test_sysadmin_cannot_disable_self(client, seeded_setup_token):
-    """Lockout protection: disable/enable/delete never apply to the ops
-    account, even though it can edit its own profile/password."""
+    """Lockout protection: reset/disable/enable/delete never apply to the
+    ops account, even though it can edit its own profile and login email."""
     _initialize_and_login_sysadmin(client, seeded_setup_token)
 
     r = client.post("/accounts/ops/disable", headers=_csrf(client))
@@ -276,30 +258,26 @@ def test_sysadmin_cannot_disable_self(client, seeded_setup_token):
 # ── disable / enable ───────────────────────────────────────────────────
 
 
-def test_disable_blocks_login_enable_restores(client, seeded_setup_token):
+def test_disable_blocks_login_enable_restores(client, seeded_setup_token, identity):
     _initialize_and_login_sysadmin(client, seeded_setup_token)
     _create_account(client, "alice", "admin")
+    alice = identity.identities[identity.by_email("alice@clinic.example")]
 
     r = client.post("/accounts/alice/disable", headers=_csrf(client))
     assert r.status_code == 200, r.text
     assert r.json()["disabledAt"] is not None
 
-    r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 200
-    r = client.post("/auth/login", json={"username": "alice", "password": "correct-horse-battery-staple"})
-    assert r.status_code == 403
-    assert _error_code(r) == "account_disabled"
+    # Kratos won't sign an inactive identity in, and the app's gate says why.
+    assert alice.active is False
+    assert _login_gate("alice") == "account_disabled"
 
     # Re-enable as the sys-admin, then alice can sign in again.
-    _login_ops(client)
     r = client.post("/accounts/alice/enable", headers=_csrf(client))
     assert r.status_code == 200, r.text
     assert r.json()["disabledAt"] is None
 
-    r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 200
-    r = client.post("/auth/login", json={"username": "alice", "password": "correct-horse-battery-staple"})
-    assert r.status_code == 200, r.text
+    assert alice.active is True
+    assert _login_gate("alice") is None
 
 
 def test_disable_is_idempotent(client, seeded_setup_token):
@@ -394,7 +372,6 @@ def test_create_with_profile_fields(client, seeded_setup_token):
         "/accounts",
         json={
             "email": "alice@clinic.example",
-            "password": "correct-horse-battery-staple",
             "role": "admin",
             "fullName": "Alice Adams",
             "contact": "+94 11 222 3333",

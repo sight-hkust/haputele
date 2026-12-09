@@ -11,10 +11,15 @@ The cases that matter most are the refusals. An admin able to create an
 sys-admin — the role boundary stops meaning anything if anyone below it
 can reach across.
 
+Accounts created here have no local password since #220 (Kratos holds
+it), so the tests switch between them with `tests.cookies.sign_in`.
+
 Companions: test_sysadmin_accounts.py (creation detail, sys-admin caller)
 and test_sysadmin_account_management.py (lifecycle detail).
 """
 import pytest
+
+from tests.cookies import sign_in
 
 
 PASSWORD = "correct-horse-battery-staple"
@@ -59,20 +64,30 @@ def _initialize_and_login_sysadmin(client, seeded_setup_token):
 def _create(client, username, role):
     r = client.post(
         "/accounts",
-        json={"email": f"{username}@clinic.example", "password": PASSWORD, "role": role},
+        json={"email": f"{username}@clinic.example", "role": role},
         headers=_csrf(client),
     )
     assert r.status_code == 201, r.text
 
 
-def _login(client, username):
-    r = client.post("/auth/login", json={"username": username, "password": PASSWORD})
-    assert r.status_code == 200, r.text
-    return r.json()["role"]
+def _login_gate(username) -> str | None:
+    """The error code the sign-in gate gives `username`, or None if it may
+    sign in. The gate is what refuses a session once the password checks
+    out, whichever login checked it."""
+    from fastapi import HTTPException
 
+    from app.database import SessionLocal
+    from app.models import Account
+    from app.routers.auth import post_login_gate
 
-def _logout(client):
-    assert client.post("/auth/logout", headers=_csrf(client)).status_code == 200
+    db = SessionLocal()
+    try:
+        post_login_gate(db, db.get(Account, username))
+    except HTTPException as exc:
+        return exc.detail["error"]
+    finally:
+        db.close()
+    return None
 
 
 @pytest.fixture
@@ -87,8 +102,7 @@ def world(client, seeded_setup_token):
 
 def _become(client, username):
     """Switch the session to another account, keeping CSRF coherent."""
-    _logout(client)
-    return _login(client, username)
+    sign_in(client, username)
 
 
 # Every mutating endpoint, as (label, callable taking (client, username)).
@@ -96,9 +110,7 @@ def _become(client, username):
 # immediately exercised against every caller/target pair below.
 MUTATIONS = [
     ("patch", lambda c, u: c.patch(f"/accounts/{u}", json={"fullName": "X"}, headers=_csrf(c))),
-    ("reset-password", lambda c, u: c.post(
-        f"/accounts/{u}/reset-password", json={"password": "another-long-passphrase"}, headers=_csrf(c)
-    )),
+    ("reset-password", lambda c, u: c.post(f"/accounts/{u}/reset-password", headers=_csrf(c))),
     ("disable", lambda c, u: c.post(f"/accounts/{u}/disable", headers=_csrf(c))),
     ("enable", lambda c, u: c.post(f"/accounts/{u}/enable", headers=_csrf(c))),
     ("delete", lambda c, u: c.delete(f"/accounts/{u}", headers=_csrf(c))),
@@ -124,7 +136,7 @@ def test_admin_cannot_create_privileged_accounts(world, role):
     _become(world, "some_admin")
     r = world.post(
         "/accounts",
-        json={"email": "escalated@clinic.example", "password": PASSWORD, "role": role},
+        json={"email": "escalated@clinic.example", "role": role},
         headers=_csrf(world),
     )
     if role == "admin":
@@ -146,7 +158,7 @@ def test_admin_cannot_mutate_self(world):
     """An admin's own row is an `admin` row, so it's out of reach here too.
     Self-service isn't part of this surface — only the sys-admin has it,
     because it is excluded from its own roster and would otherwise have no
-    way to change its password."""
+    way to edit its own profile and login email."""
     _become(world, "some_admin")
     r = world.patch("/accounts/some_admin", json={"fullName": "X"}, headers=_csrf(world))
     assert r.status_code == 403
@@ -156,7 +168,7 @@ def test_admin_cannot_mutate_self(world):
 # ── admin caller: full healthworker lifecycle allowed ────────────────
 
 
-def test_admin_runs_full_healthworker_lifecycle(world):
+def test_admin_runs_full_healthworker_lifecycle(world, identity):
     """Create → edit → reset password → disable → enable → delete, all as
     an admin. This is the feature: parity with what admin already has over
     doctors, minus the invite/approval half that healthworkers don't have.
@@ -167,7 +179,6 @@ def test_admin_runs_full_healthworker_lifecycle(world):
         "/accounts",
         json={
             "email": "nurse_joy@clinic.example",
-            "password": PASSWORD,
             "role": "healthworker",
             "fullName": "Joy Perera",
             "contact": "+94 77 000 0000",
@@ -180,28 +191,26 @@ def test_admin_runs_full_healthworker_lifecycle(world):
     assert r.status_code == 200, r.text
     assert r.json()["fullName"] == "Joy P."
 
-    r = world.post(
-        "/accounts/nurse_joy/reset-password",
-        json={"password": "brand-new-long-passphrase"},
-        headers=_csrf(world),
-    )
-    assert r.status_code == 204, r.text
+    # The reset hands back a setup code for choosing the new password.
+    r = world.post("/accounts/nurse_joy/reset-password", headers=_csrf(world))
+    assert r.status_code == 200, r.text
+    assert r.json()["delivery"] == "shown"
 
     r = world.post("/accounts/nurse_joy/disable", headers=_csrf(world))
     assert r.status_code == 200, r.text
     assert r.json()["disabledAt"] is not None
 
-    # Disabled really does block sign-in, with the new password.
-    _logout(world)
-    r = world.post(
-        "/auth/login", json={"username": "nurse_joy", "password": "brand-new-long-passphrase"}
-    )
-    assert r.status_code == 403
+    # Disabled really does block sign-in: Kratos won't sign the identity
+    # in, and the app's gate refuses a session anyway.
+    joy = identity.identities[identity.by_email("nurse_joy@clinic.example")]
+    assert joy.active is False
+    assert _login_gate("nurse_joy") == "account_disabled"
 
-    _login(world, "some_admin")
     r = world.post("/accounts/nurse_joy/enable", headers=_csrf(world))
     assert r.status_code == 200, r.text
     assert r.json()["disabledAt"] is None
+    assert joy.active is True
+    assert _login_gate("nurse_joy") is None
 
     r = world.delete("/accounts/nurse_joy", headers=_csrf(world))
     assert r.status_code == 204, r.text
@@ -266,7 +275,7 @@ def test_doctors_are_never_mutated_here(doctor_world, seeded_doctor, caller, lab
     only the first, so deleting here would orphan the profile and disabling
     here would write `accounts.disabled_at` while booking reads
     `doctors.active`. Both callers are refused; /doctors is the way in."""
-    _login(doctor_world, caller)
+    _become(doctor_world, caller)
     r = call(doctor_world, seeded_doctor.username)
     assert r.status_code == 403, f"{label} as {caller}: {r.status_code} {r.text}"
     assert _error_code(r) == "cannot_manage_role"
@@ -281,7 +290,7 @@ def test_healthworker_cannot_reach_the_surface(world):
     assert world.get("/accounts").status_code == 403
     r = world.post(
         "/accounts",
-        json={"email": "x@clinic.example", "password": PASSWORD, "role": "healthworker"},
+        json={"email": "x@clinic.example", "role": "healthworker"},
         headers=_csrf(world),
     )
     assert r.status_code == 403

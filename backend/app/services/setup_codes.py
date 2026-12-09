@@ -15,10 +15,11 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import Account
+from ..models import Account, Doctor
 from ..schemas import SetupCodeOut
 from .accounts import commit, ensure_identity
 from .credentials import is_placeholder_email
@@ -54,22 +55,42 @@ def issue(db: Session, idp: IdentityProvider, account: Account) -> SetupCode:
 
 
 def reset_credentials(db: Session, idp: IdentityProvider, account: Account) -> None:
-    """Make the account's current password stop working (plan §3.3).
+    """End everything that lets this person in, before a new setup code (§3.3).
 
-    The app's sessions end first, with the commit, so a Kratos failure
-    afterwards leaves the person signed out; the caller retries. Then
-    Kratos's sessions end and the password is overwritten with random
-    bytes nobody sees: Kratos won't delete an identity's only password.
-    Follow with `issue`.
+    Kratos can't revoke a recovery code it has issued, and an earlier code
+    still works after a later one has been used [verified-live]. So the
+    identity is replaced: its sessions end, it is deleted, which takes its
+    password and every outstanding code with it, and a new password-less
+    identity with the same email takes its place.
+
+    The app's sessions end first, with the commit, so a Kratos failure part
+    way leaves the person signed out. The account then holds no identity
+    until the replacement is committed; the caller's retry creates it. The
+    replacement starts inactive if the account is disabled or its doctor
+    deactivated, as the old identity was. Follow with `issue`.
     """
     revoke_sessions(account)
     # An account from before #220 may still have a local password, which
     # the local login (until #224) would go on accepting.
     account.password = None
     commit(db)
-    identity_id = ensure_identity(db, idp, account)
-    idp.revoke_sessions(identity_id)
-    idp.invalidate_password(identity_id)
+    old = account.kratos_identity_id
+    if old is not None:
+        idp.revoke_sessions(old)  # Kratos's, and Hydra's login sessions
+        idp.delete(old)
+        account.kratos_identity_id = None
+        commit(db)
+    ensure_identity(db, idp, account, active=_may_sign_in(db, account))
+
+
+def _may_sign_in(db: Session, account: Account) -> bool:
+    """The state the account's identity should be in: inactive while the
+    account is disabled or its doctor deactivated. A doctor awaiting
+    approval stays active, so they can choose a password (§3.3)."""
+    if account.disabled_at is not None:
+        return False
+    doctor = db.scalar(select(Doctor).where(Doctor.username == account.username))
+    return doctor is None or doctor.active
 
 
 def can_email(role: str, address: str | None) -> bool:

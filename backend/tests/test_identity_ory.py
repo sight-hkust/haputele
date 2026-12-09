@@ -21,6 +21,7 @@ from app.services.identity import (
 
 KRATOS = "http://kratos:4434"
 HYDRA = "http://hydra:4445"
+PUBLIC = "http://kratos:4433"
 ID = uuid.UUID("7d0b6a3e-2d6c-4f9a-9a57-1c3f5f0f9b11")
 
 
@@ -153,36 +154,56 @@ def test_issue_setup_code_without_a_flow_is_unavailable():
         provider(rec).issue_setup_code(ID, timedelta(hours=24))
 
 
-def test_invalidate_password_puts_back_everything_but_the_password():
-    current = {
-        "id": str(ID), "schema_id": "staff", "state": "inactive",
-        "traits": {"email": "a@b.lk"},
-        "metadata_public": {"x": 1}, "metadata_admin": None,
-        "credentials": {"password": {"identifiers": ["a@b.lk"]}},
-    }
-    rec = Recorder(httpx.Response(200, json=current), httpx.Response(200, json={}))
-    provider(rec).invalidate_password(ID)
-    get, put = rec.requests
-    assert (get.method, str(get.url)) == ("GET", f"{KRATOS}/admin/identities/{ID}")
-    assert (put.method, str(put.url)) == ("PUT", f"{KRATOS}/admin/identities/{ID}")
-    body = rec.body(1)
-    password = body.pop("credentials")["password"]["config"]["password"]
-    # 32 random bytes, URL-safe: nobody sees it, and nobody needs to.
-    assert len(password) >= 43
-    # PUT replaces the identity, so its traits, state and metadata go back
-    # unchanged: a disabled account stays disabled.
-    assert body == {
-        "schema_id": "staff", "traits": {"email": "a@b.lk"}, "state": "inactive",
-        "metadata_public": {"x": 1},
-    }
+def test_create_can_start_inactive():
+    rec = Recorder(httpx.Response(201, json={"id": str(ID)}))
+    provider(rec).create("a@b.lk", active=False)
+    assert rec.body()["state"] == "inactive"
 
 
-def test_invalidate_password_uses_a_fresh_password_each_time():
-    current = {"schema_id": "staff", "state": "active", "traits": {"email": "a@b.lk"}}
-    rec = Recorder(*(httpx.Response(200, json=current),) * 4)
-    idp = provider(rec)
-    idp.invalidate_password(ID)
-    idp.invalidate_password(ID)
-    first = rec.body(1)["credentials"]["password"]["config"]["password"]
-    second = rec.body(3)["credentials"]["password"]["config"]["password"]
-    assert first != second
+def public_provider(recorder: Recorder) -> OryIdentityProvider:
+    return OryIdentityProvider(
+        KRATOS, HYDRA, kratos_public_url=PUBLIC, transport=httpx.MockTransport(recorder),
+    )
+
+
+def test_ending_a_browser_session_finds_it_by_cookie_then_deletes_only_it():
+    rec = Recorder(
+        httpx.Response(200, json={"id": "sess-1", "identity": {"id": str(ID)}}),
+        httpx.Response(204),
+    )
+    assert public_provider(rec).end_browser_session("MTc2abc") is True
+    whoami, delete = rec.requests
+    assert (whoami.method, str(whoami.url)) == ("GET", f"{PUBLIC}/sessions/whoami")
+    assert whoami.headers["cookie"] == "ory_kratos_session=MTc2abc"
+    # The one session, through the admin API; not all of the identity's.
+    assert (delete.method, str(delete.url)) == ("DELETE", f"{KRATOS}/admin/sessions/sess-1")
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_cookie_naming_no_live_session_ends_nothing(status):
+    rec = Recorder(httpx.Response(status, json={"error": {"id": "session_inactive"}}))
+    assert public_provider(rec).end_browser_session("stale") is False
+    assert len(rec.requests) == 1
+
+
+def test_a_session_already_gone_counts_as_ended():
+    rec = Recorder(httpx.Response(200, json={"id": "sess-1"}), httpx.Response(404))
+    assert public_provider(rec).end_browser_session("c") is True
+
+
+@pytest.mark.parametrize("cookie", ["", "a;b", "a\r\nX-Evil: 1", "café"])
+def test_a_malformed_cookie_is_never_forwarded(cookie):
+    rec = Recorder()
+    assert public_provider(rec).end_browser_session(cookie) is False
+    assert rec.requests == []
+
+
+def test_ending_a_browser_session_needs_the_public_url():
+    with pytest.raises(IdentityUnavailable):
+        provider(Recorder()).end_browser_session("c")
+
+
+def test_kratos_down_while_ending_a_browser_session_is_unavailable():
+    rec = Recorder(httpx.ConnectError("down"))
+    with pytest.raises(IdentityUnavailable):
+        public_provider(rec).end_browser_session("c")

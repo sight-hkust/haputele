@@ -32,7 +32,6 @@ from urllib.parse import urlparse
 
 import pytest
 
-from tests.cookies import use_cookies
 from tests.dbguard import assert_test_database
 
 # Session cookies are Secure by default — browsers (and httpx) refuse to

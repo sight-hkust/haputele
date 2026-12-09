@@ -29,7 +29,6 @@ def _csrf(client) -> dict[str, str]:
 
 def _create_payload(**overrides) -> dict:
     base = {
-        "password": "DrReg-Password-123",
         "givenName": "Nadia",
         "familyName": "Fernando",
         "contact": "+94 11 333 0000",
@@ -47,7 +46,6 @@ def _create_payload(**overrides) -> dict:
 
 def _onboard_payload(**overrides) -> dict:
     base = {
-        "password": "DrOnb-Password-123",
         "givenName": "Ravi",
         "familyName": "Jay",
         "contact": "+94 11 444 0000",
@@ -101,7 +99,7 @@ def test_onboard_without_institute_contact_succeeds(client, initialized_system):
     payload = _onboard_payload()
     payload.pop("instituteContact")
     r = client.post(f"/doctor-onboarding/{raw}", json=payload)
-    assert r.status_code == 204, r.text
+    assert r.status_code == 200, r.text
     db = SessionLocal()
     try:
         doctor = db.query(Doctor).filter_by(username="dr_onb").first()
@@ -114,7 +112,7 @@ def test_onboard_with_default_signature_stores_key(client, initialized_system):
     raw = _new_doctor_token("dr_onb@example.com")
     payload = _onboard_payload(defaultSignatureImage=_PNG_1x1)
     r = client.post(f"/doctor-onboarding/{raw}", json=payload)
-    assert r.status_code == 204, r.text
+    assert r.status_code == 200, r.text
     db = SessionLocal()
     try:
         doctor = db.query(Doctor).filter_by(username="dr_onb").first()

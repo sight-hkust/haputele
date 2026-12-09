@@ -77,23 +77,43 @@ export const BrokenSetupLink: Story = {
     ),
   ]),
 };
+// Recovery starts by fetch: while someone's Kratos session is alive, Kratos
+// answers 400 session_already_available. The app's API ends that session;
+// after that, recovery starts normally.
+let otherSessionAlive = true;
 export const SomeoneElseSignedIn: Story = {
   parameters: identityScreen("/recovery", {}, [
-    http.get(`${K}/sessions/whoami`, () =>
-      HttpResponse.json({
-        id: "storybook-session",
-        active: true,
-        identity: {
-          id: "storybook-other",
-          schema_id: "staff",
-          schema_url: "",
-          traits: { email: "ward.nurse@example.org" },
-        },
-      }),
+    http.get(`${K}/self-service/recovery/browser`, () =>
+      otherSessionAlive
+        ? HttpResponse.json(
+            {
+              error: {
+                id: "session_already_available",
+                code: 400,
+                status: "Bad Request",
+                message: "A valid session was detected and thus recovery is not possible.",
+              },
+            },
+            { status: 400 },
+          )
+        : HttpResponse.json(RecoveryFlowToJSON(flows.recoveryEmail)),
     ),
+    recoveryFlow(flows.recoveryEmail),
+    http.post("/api/auth/kratos/sign-out", () => {
+      otherSessionAlive = false;
+      return new HttpResponse(null, { status: 204 });
+    }),
   ]),
+  beforeEach: () => {
+    otherSessionAlive = true;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Someone is signed in here");
+    await userEvent.click(canvas.getByRole("button", { name: "Sign out and continue" }));
+    await canvas.findByRole("button", { name: /Send|Continue/ });
+  },
 };
-
 export const ChoosePasswordAfterCode: Story = {
   render: () => <SettingsPage />,
   parameters: identityScreen("/settings", { flow: flows.settingsAfterCode.id }, [

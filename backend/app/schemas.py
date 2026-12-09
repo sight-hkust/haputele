@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-from .services.credentials import NewEmail, NewPassword
+from .services.credentials import NewEmail
 
 
 class ApiErrorDetail(BaseModel):
