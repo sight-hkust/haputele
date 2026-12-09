@@ -23,6 +23,7 @@ export { deletePatientPatientsPatientIdDelete } from './deletePatientPatientsPat
 export { disableAccountAccountsUsernameDisablePost } from './disableAccountAccountsUsernameDisablePost'
 export { doctorSummaryDoctorsSummaryGet } from './doctorSummaryDoctorsSummaryGet'
 export { enableAccountAccountsUsernameEnablePost } from './enableAccountAccountsUsernameEnablePost'
+export { endKratosSessionAuthKratosSignOutPost } from './endKratosSessionAuthKratosSignOutPost'
 export { endMeetingAppointmentsApptIdEndMeetingPost } from './endMeetingAppointmentsApptIdEndMeetingPost'
 export { exportMedicationsXlsxExportsMedicationsXlsxGet } from './exportMedicationsXlsxExportsMedicationsXlsxGet'
 export { exportPrescriptionsZipExportsPrescriptionsZipGet } from './exportPrescriptionsZipExportsPrescriptionsZipGet'

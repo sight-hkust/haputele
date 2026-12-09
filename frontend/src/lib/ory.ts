@@ -9,6 +9,7 @@ import {
   type UiContainer,
   type UiText,
 } from "@ory/client-fetch";
+import { api } from "@/lib/api";
 import { explainError } from "@/lib/error-codes";
 
 /**
@@ -35,9 +36,11 @@ export const kratos = new FrontendApi(
 );
 
 /**
- * Start a Kratos browser flow by navigating to it, never by fetch (§3.6): Kratos
- * sets its anti-CSRF cookie and redirects back to our UI page with `?flow=`.
- * Resolves never; the document is being replaced.
+ * Start a Kratos browser flow by navigating to it: Kratos sets its anti-CSRF
+ * cookie and redirects back to our UI page with `?flow=`. A login must start
+ * this way (§3.6), so Kratos can hand an existing session to Hydra. Recovery
+ * doesn't: /recovery starts by fetch, so a live session is reported rather
+ * than followed. Resolves never; the document is being replaced.
  */
 export function startBrowserFlow(flow: "recovery" | "settings"): Promise<never> {
   window.location.assign(`${KRATOS_PUBLIC_URL}/self-service/${flow}/browser`);
@@ -51,13 +54,13 @@ export function followKratosRedirect(url: string): Promise<never> {
 }
 
 /**
- * End the Kratos session in this browser, then land on `returnTo`, which must be
- * in Kratos's `selfservice.allowed_return_urls`. Clinic computers are shared: a
- * recovery can't start while someone else's Kratos session is still alive.
+ * End the Kratos session this browser holds. Clinic computers are shared, and a
+ * recovery can't start while someone's Kratos session is still alive. The app's
+ * API does it (`POST /auth/kratos/sign-out`): production keeps Kratos's own
+ * `whoami` and logout off the public allowlist (§8.5). Throws `ApiError`.
  */
-export async function signOutOfKratos(returnTo: string): Promise<never> {
-  const { logout_url } = await kratos.createBrowserLogoutFlow({ returnTo });
-  return followKratosRedirect(logout_url);
+export async function endKratosSession(): Promise<void> {
+  await api("/auth/kratos/sign-out", { method: "POST", skipAuthRedirect: true });
 }
 
 /** What a failed SDK call told us. */

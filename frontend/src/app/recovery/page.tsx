@@ -10,17 +10,18 @@ import { FlowForm, type FlowFormValues } from "@/components/ory/flow-form";
 import { IdentityLoading, IdentityScreen, QuietLink } from "@/components/ory/identity-screen";
 import { Button, buttonVariants } from "@/components/primitives/button";
 import { ErrorBanner } from "@/components/primitives/error-banner";
+import { ApiError } from "@/lib/api";
 import { explainError } from "@/lib/error-codes";
 import {
+  endKratosSession,
   followKratosRedirect,
   hasNode,
   isKratosFlow,
   kratos,
+  kratosErrorId,
   kratosFailure,
   kratosRedirect,
   kratosReplacementFlowId,
-  signOutOfKratos,
-  startBrowserFlow,
   submitFlowId,
   withValue,
 } from "@/lib/ory";
@@ -30,8 +31,10 @@ import { stashedSetupCode } from "@/lib/setup-code-handoff";
 //   - /recovery?flow=… : a setup-code link an admin handed over (§3.3), or a
 //     flow Kratos just started. Fetch it by id and post the code. Setup-code
 //     flows carry no csrf_token node; the form posts what the flow has.
-//   - /recovery        : self-service. Navigate to Kratos to start a browser
-//     flow; it redirects back here with ?flow=. Then email → code.
+//   - /recovery        : self-service. Start a browser flow by fetch, then
+//     email → code. Fetch, not navigation: if someone's Kratos session is
+//     alive here, Kratos answers 400 `session_already_available` instead of
+//     bouncing the browser to the home page, and the page can offer to end it.
 // A valid code gets a 422 whose redirect_browser_to is the settings flow, where
 // the user chooses a password under Kratos's policy.
 
@@ -41,8 +44,8 @@ type State =
   | { kind: "loading" }
   | { kind: "flow"; flow: RecoveryFlow; version: number }
   // Someone's Kratos session is alive in this browser (shared clinic computer).
-  // Kratos won't start a recovery then: it sends the browser to the home page.
-  | { kind: "signed-in"; email: string | null }
+  // Kratos won't start a recovery then.
+  | { kind: "signed-in" }
   | { kind: "problem"; problem: Problem };
 
 export default function RecoveryPage() {
@@ -78,6 +81,20 @@ function Recovery() {
     [router],
   );
 
+  // A new self-service flow.
+  const begin = useCallback(async () => {
+    try {
+      show(await kratos.createBrowserRecoveryFlow());
+    } catch (err) {
+      const { status, body } = await kratosFailure(err);
+      setState(
+        status === 400 && kratosErrorId(body) === "session_already_available"
+          ? { kind: "signed-in" }
+          : { kind: "problem", problem: "unreachable" },
+      );
+    }
+  }, [show]);
+
   const load = useCallback(
     async (id: string) => {
       try {
@@ -86,7 +103,7 @@ function Recovery() {
         const { status } = await kratosFailure(err);
         // 403: a self-service flow opened in another browser (its CSRF cookie
         // isn't here). Setup-code flows have none, so this is never one of them.
-        if (status === 403) return startBrowserFlow("recovery");
+        if (status === 403) return begin();
         setState({
           kind: "problem",
           problem:
@@ -98,35 +115,15 @@ function Recovery() {
         });
       }
     },
-    [show],
+    [show, begin],
   );
 
   useEffect(() => {
     if (flowId && flowId === held.current) return;
     held.current = null;
     setState({ kind: "loading" });
-    let cancelled = false;
-    (async () => {
-      if (flowId) {
-        await load(flowId);
-        return;
-      }
-      try {
-        const session = await kratos.toSession();
-        if (cancelled) return;
-        const email = (session.identity?.traits as { email?: string } | null)?.email ?? null;
-        setState({ kind: "signed-in", email });
-      } catch (err) {
-        const { status } = await kratosFailure(err);
-        if (cancelled) return;
-        if (status === 401) await startBrowserFlow("recovery");
-        else setState({ kind: "problem", problem: "unreachable" });
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [flowId, load]);
+    void (flowId ? load(flowId) : begin());
+  }, [flowId, load, begin]);
 
   const submit = async (values: FlowFormValues) => {
     if (state.kind !== "flow") return;
@@ -149,7 +146,7 @@ function Recovery() {
         if (replacement) return load(replacement);
         return setState({ kind: "problem", problem: "expired" });
       }
-      if (status === 403) return startBrowserFlow("recovery");
+      if (status === 403) return begin();
       // A disabled identity can't redeem a code [verified-live].
       if (status === 401) return setState({ kind: "problem", problem: "disabled" });
       setSubmitError(status === 0 ? explainError("network_error") : explainError("request_failed"));
@@ -157,7 +154,16 @@ function Recovery() {
   };
 
   if (state.kind === "loading") return <IdentityLoading />;
-  if (state.kind === "signed-in") return <SignedIn email={state.email} />;
+  if (state.kind === "signed-in") {
+    return (
+      <SignedIn
+        onSignedOut={() => {
+          setState({ kind: "loading" });
+          void begin();
+        }}
+      />
+    );
+  }
   if (state.kind === "problem") return <RecoveryProblem problem={state.problem} />;
 
   const { flow } = state;
@@ -207,7 +213,7 @@ function Recovery() {
   );
 }
 
-function SignedIn({ email }: { email: string | null }) {
+function SignedIn({ onSignedOut }: { onSignedOut: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   return (
@@ -216,9 +222,8 @@ function SignedIn({ email }: { email: string | null }) {
       title="Someone is signed in here"
       description={
         <>
-          This computer is still signed in{email ? ` as ${email}` : ""}. To reset a password, sign
-          out first. To change your own password, use{" "}
-          <QuietLink href="/settings">Account security</QuietLink>.
+          This computer is still signed in to an account. To reset a password, sign out first. To
+          change your own password, use <QuietLink href="/settings">Account security</QuietLink>.
         </>
       }
     >
@@ -230,9 +235,10 @@ function SignedIn({ email }: { email: string | null }) {
           setLeaving(true);
           setError(null);
           try {
-            await signOutOfKratos(`${window.location.origin}/recovery`);
-          } catch {
-            setError(explainError("network_error"));
+            await endKratosSession();
+            onSignedOut();
+          } catch (err) {
+            setError(explainError(err instanceof ApiError ? err.error : "network_error"));
             setLeaving(false);
           }
         }}
