@@ -151,6 +151,33 @@ def test_logout_challenge_unknown(client, initialized_system, fake_hydra):
     assert r.headers["location"] == "http://testserver/login"
 
 
+@pytest.mark.parametrize("step", ["consent-without-challenge", "consent-hydra-down",
+                                  "consent-unknown", "logout-hydra-down"])
+def test_a_link_to_a_hydra_step_does_not_sign_anyone_out(
+    client, initialized_system, fake_hydra, login_as, step
+):
+    """These are GETs any site can link to: whatever they answer, they
+    leave the app's cookies alone."""
+    identity_id = str(_seed("nimal.hw"))
+    login_as("nimal.hw")
+    if step == "consent-without-challenge":
+        r = _get(client, "/auth/consent")
+    elif step == "consent-unknown":
+        r = _get(client, "/auth/consent", consent_challenge="nope")
+    elif step == "consent-hydra-down":
+        challenge = fake_hydra.add_consent_request(identity_id)
+        fake_hydra.down = True
+        r = _get(client, "/auth/consent", consent_challenge=challenge)
+    else:
+        challenge = fake_hydra.add_logout_request(identity_id)
+        fake_hydra.down = True
+        r = _get(client, "/auth/logout/challenge", logout_challenge=challenge)
+    assert r.status_code == 303
+    assert not r.headers.get_list("set-cookie")
+    fake_hydra.down = False
+    assert client.get("/auth/me").status_code == 200
+
+
 # ── POST /auth/logout ───────────────────────────────────────────────────
 
 

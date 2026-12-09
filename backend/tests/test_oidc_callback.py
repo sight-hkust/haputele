@@ -303,6 +303,26 @@ def test_hydra_error_returns_to_login(client, initialized_system, fake_hydra, lo
     assert client.cookies.get("session") is None
 
 
+@pytest.mark.parametrize(
+    "params",
+    [{"error": "x"}, {"error": "x", "state": "made-up"}, {"code": "c", "state": "made-up"}, {}],
+    ids=["error", "error-unknown-state", "code-unknown-state", "nothing"],
+)
+def test_a_link_to_the_callback_does_not_sign_anyone_out(
+    client, initialized_system, fake_hydra, login_as, params
+):
+    """Any site can link to the callback. Without a sign-in in progress
+    for its state, it refuses without touching the app's cookies."""
+    _seed("nimal.hw")
+    login_as("nimal.hw")
+    r = _callback(client, **params)
+    assert _login_error(r)["error"] in {"sign_in_failed", "sign_in_expired"}
+    assert not any(
+        name in ("session", "csrf_token", "oidc_idt") for name in _set_cookies(r)
+    ), r.headers.get_list("set-cookie")
+    assert client.get("/auth/me").status_code == 200
+
+
 def test_hydra_down_during_the_exchange(client, initialized_system, fake_hydra):
     identity_id = _seed("nimal.hw")
     location = start(client).headers["location"]

@@ -121,18 +121,22 @@ def _no_store(response: Response) -> Response:
     return response
 
 
-def _login_error(code: str, next_path: str = "/") -> RedirectResponse:
-    """Back to the login page with `code`, signed out of the app.
+def _login_error(code: str, next_path: str = "/", *, sign_out: bool = False) -> RedirectResponse:
+    """Back to the login page with `code`.
 
-    A failed sign-in clears the app's cookies too: whoever was signed in
-    in this browser before, the sign-in that just failed may have been
-    someone else's, so the browser shouldn't stay signed in as either.
+    `sign_out` also clears the app's cookies. Pass it only when this
+    browser really was signing in (a valid `oidc_tx` for the state): the
+    sign-in that just failed may have been someone else's, so the browser
+    shouldn't stay signed in as either. These are plain GETs any site can
+    link to, so without that proof they leave the cookies alone; otherwise
+    a link would sign anyone out.
     """
     query = {"error": code}
     if next_path != "/":
         query["next"] = next_path
     response = RedirectResponse(oidc.app_url("/login?" + urlencode(query)), status_code=303)
-    clear_session_cookies(response)
+    if sign_out:
+        clear_session_cookies(response)
     _no_store(response)
     return response
 
@@ -211,7 +215,9 @@ def callback(
     def fail(code_: str, subject: Optional[str] = None) -> RedirectResponse:
         if subject is not None:
             _end_identity_sessions(idp, subject)
-        response = _login_error(code_, next_path)
+        # Signed out only if this browser started the sign-in; a verified
+        # ID token (`subject`) implies that, since the exchange needs `tx`.
+        response = _login_error(code_, next_path, sign_out=tx is not None)
         if state:
             clear_oidc_tx_cookie(response, state)
         return response
