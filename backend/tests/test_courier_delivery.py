@@ -13,6 +13,7 @@ back out of a row.
 """
 import hashlib
 import hmac
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select, text
@@ -272,6 +273,120 @@ def test_a_failed_send_is_a_502_and_kratos_retry_sends_it(internal_client, monke
     assert r.json() == {"outcome": "sent"}
     assert len(attempts) == 2
     assert _log()[0].resend_msg_id == "fake-msg-ok"
+
+
+# ── a retry while a send is still going ──────────────────────────────
+# Kratos retries when its request fails or times out, which a slow send
+# can outlast (SMTP's timeout is 10 s, Resend's 30 s). Only a finished
+# message is a duplicate: a retry during a send is told to retry, and a
+# claim older than any send can take (courier.STALE_CLAIM) is taken over.
+
+
+def _age_claims(seconds: float) -> None:
+    db = SessionLocal()
+    try:
+        db.execute(text(
+            "UPDATE notification_log SET claimed_at = claimed_at - make_interval(secs => :s) "
+            "WHERE kind LIKE 'kratos.%'"
+        ), {"s": seconds})
+        db.commit()
+    finally:
+        db.close()
+
+
+def _stuck_claim(seconds_ago: float) -> None:
+    """A `sending` row, as an api that died mid-send leaves it."""
+    message = courier.KratosMessage(**_message())
+    db = SessionLocal()
+    try:
+        db.add(NotificationLog(
+            dedup_key=courier._dedup_key(message, message.recipient),
+            kind="kratos.recovery_code", recipient=message.recipient, status="sending",
+            claimed_at=datetime.now(timezone.utc) - timedelta(seconds=seconds_ago),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_a_retry_during_a_slow_send_is_told_to_retry(internal_client, monkeypatch, email_env):
+    retries = []
+
+    def slow(db, **kwargs):
+        # Kratos's request timed out; its retry arrives mid-send.
+        retries.append(_post(internal_client, _message()))
+        return "fake-msg-1"
+
+    monkeypatch.setattr("app.services.courier.send_templated", slow)
+
+    assert _post(internal_client, _message()).json() == {"outcome": "sent"}
+    [retry] = retries
+    assert retry.status_code == 503
+    assert retry.json()["detail"]["error"] == "mail_delivery_in_progress"
+    # Once it's sent, a retry is a duplicate.
+    assert _post(internal_client, _message()).json() == {"outcome": "duplicate"}
+
+
+def test_a_retry_during_a_send_that_then_fails_gets_it_sent(internal_client, monkeypatch, email_env):
+    attempts, retries = [], []
+
+    def first_fails_slowly(db, **kwargs):
+        attempts.append(kwargs)
+        if len(attempts) == 1:
+            retries.append(_post(internal_client, _message()))
+            raise RuntimeError("smtp timed out")
+        return "fake-msg-ok"
+
+    monkeypatch.setattr("app.services.courier.send_templated", first_fails_slowly)
+
+    assert _post(internal_client, _message()).status_code == 502
+    # Had the retry been answered 200, Kratos would have stopped there and
+    # the code would never have gone out.
+    assert retries[0].status_code == 503
+    assert _post(internal_client, _message()).json() == {"outcome": "sent"}
+    assert len(attempts) == 2
+
+
+def test_a_recent_claim_is_left_to_its_send(internal_client, sent):
+    _stuck_claim(seconds_ago=5)
+    r = _post(internal_client, _message())
+    assert r.status_code == 503
+    assert sent == []
+
+
+def test_a_claim_older_than_any_send_is_taken_over(internal_client, sent):
+    # The api died between the claim and recording the send.
+    _stuck_claim(seconds_ago=courier.STALE_CLAIM.total_seconds() + 5)
+
+    assert _post(internal_client, _message()).json() == {"outcome": "sent"}
+    assert len(sent) == 1
+    [row] = _log()
+    assert row.status == "sent" and row.resend_msg_id == "fake-msg-1"
+    assert _post(internal_client, _message()).json() == {"outcome": "duplicate"}
+
+
+def test_a_send_overtaken_by_a_takeover_doesnt_release_it_when_it_fails(
+    internal_client, monkeypatch, email_env,
+):
+    attempts, retries = [], []
+
+    def first_stalls(db, **kwargs):
+        attempts.append(kwargs)
+        if len(attempts) == 1:
+            # Stalled past STALE_CLAIM: a retry takes over and sends.
+            _age_claims(courier.STALE_CLAIM.total_seconds() + 5)
+            retries.append(_post(internal_client, _message()))
+            raise RuntimeError("resend timed out")
+        return f"fake-msg-{len(attempts)}"
+
+    monkeypatch.setattr("app.services.courier.send_templated", first_stalls)
+
+    assert _post(internal_client, _message()).status_code == 502
+    assert retries[0].json() == {"outcome": "sent"}
+    [row] = _log()
+    assert row.status == "sent" and row.resend_msg_id == "fake-msg-2"
+    assert _post(internal_client, _message()).json() == {"outcome": "duplicate"}
+    assert len(attempts) == 2
 
 
 @pytest.mark.parametrize("body", [

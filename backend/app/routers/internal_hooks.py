@@ -105,9 +105,13 @@ class CourierOut(BaseModel):
 def kratos_courier(payload: CourierMessageIn, db: Session = Depends(db_dep)) -> CourierOut:
     """Deliver one of Kratos's messages. A message that isn't sent on
     purpose (a placeholder or suppressed address) is still a 200, so
-    Kratos doesn't retry it; a failed send is a 502, and it does."""
+    Kratos doesn't retry it; a failed send is a 502, and it does. So is a
+    message another attempt is still sending, a 503: Kratos retries until
+    that attempt has finished one way or the other."""
     try:
         outcome = courier.deliver(db, courier.KratosMessage(**payload.model_dump()))
     except courier.DeliveryFailed:
         raise http_error(502, "mail_delivery_failed")
+    except courier.DeliveryInProgress:
+        raise http_error(503, "mail_delivery_in_progress")
     return CourierOut(outcome=outcome)

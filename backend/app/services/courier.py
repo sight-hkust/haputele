@@ -23,7 +23,28 @@ For each message the app:
 
 Answers: a drop is a success, so Kratos doesn't retry it. A failed send
 releases the log entry and raises `DeliveryFailed`; the router answers
-502 and Kratos retries (once a second, `courier.message_retries` times).
+502 and Kratos retries (about once a second, `courier.message_retries`
+times, about 5 minutes).
+
+**A retry during a send.** Kratos retries when its request fails or times
+out, and a send can outlast that. Only a finished message (sent, or
+dropped) is a duplicate. A retry that finds the message still `sending`
+raises `DeliveryInProgress` (503), so Kratos keeps retrying until the
+first attempt has either sent it (the retry is then a duplicate) or
+failed and released it (the retry sends it). Answering such a retry 200
+would have Kratos mark the message sent, and lose it if that send failed.
+
+**A claim left behind.** An api that dies between the claim and the
+result leaves the row `sending`. Once its claim is older than
+`STALE_CLAIM` (2 minutes), the next retry takes it over and sends. That
+is longer than any send can take: Resend's client gives up after 30 s,
+and SMTP's 10 s applies to each step of the exchange. It is also well
+inside Kratos's retries, so the takeover happens before Kratos gives up.
+The cost is a possible second copy, if a send really did outlive
+`STALE_CLAIM` and then succeed, or the api died after sending but before
+recording it. That is at most one more copy per `STALE_CLAIM` while
+Kratos retries; the person may get the same code twice. A failed send
+only releases its own claim, never a takeover's.
 """
 from __future__ import annotations
 
@@ -31,8 +52,9 @@ import hashlib
 import hmac
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -80,8 +102,18 @@ UNSUPPORTED = "unsupported"
 DUPLICATE = "duplicate"
 
 
+# Older than any send can take, and well inside Kratos's retries
+# (ory/kratos/kratos.yml `courier.message_retries`). See the module's
+# docstring.
+STALE_CLAIM = timedelta(minutes=2)
+
+
 class DeliveryFailed(Exception):
     """The send failed; Kratos should retry the message."""
+
+
+class DeliveryInProgress(Exception):
+    """Another attempt is still sending the message; Kratos should retry."""
 
 
 def _dedup_key(message: KratosMessage, recipient: str) -> str:
@@ -108,16 +140,40 @@ def _dedup_key(message: KratosMessage, recipient: str) -> str:
     return f"kratos.{message.template_type}:{digest}"
 
 
-def _claim(db: Session, key: str, kind: str, recipient: str, status: str) -> bool:
-    """Insert the log row unless it's there already. Commits."""
+def _claim(db: Session, key: str, kind: str, recipient: str, status: str) -> datetime | None:
+    """Insert the log row unless it's there already. Returns its claim
+    time if this call inserted it, which also identifies the claim.
+    Commits."""
     claimed = db.execute(
         insert(NotificationLog)
-        .values(dedup_key=key, kind=kind, recipient=recipient, status=status)
+        .values(
+            dedup_key=key, kind=kind, recipient=recipient, status=status,
+            claimed_at=func.clock_timestamp(),
+        )
         .on_conflict_do_nothing(index_elements=["dedup_key"])
-        .returning(NotificationLog.id)
-    ).first()
+        .returning(NotificationLog.claimed_at)
+    ).scalar()
     db.commit()
-    return claimed is not None
+    return claimed
+
+
+def _take_over(db: Session, key: str) -> datetime | None:
+    """Claim a `sending` row whose claim is older than STALE_CLAIM: no send
+    lasts that long, so its attempt died. Returns the new claim time, or
+    None if the row isn't one. Only one of two racing retries wins. Commits."""
+    claimed = db.execute(
+        update(NotificationLog)
+        .where(
+            NotificationLog.dedup_key == key,
+            NotificationLog.status == SENDING,
+            func.coalesce(NotificationLog.claimed_at, NotificationLog.sent_at)
+            < func.clock_timestamp() - STALE_CLAIM,
+        )
+        .values(claimed_at=func.clock_timestamp())
+        .returning(NotificationLog.claimed_at)
+    ).scalar()
+    db.commit()
+    return claimed
 
 
 def _suppressed(db: Session, recipient: str) -> bool:
@@ -150,9 +206,21 @@ def deliver(db: Session, message: KratosMessage) -> str:
         return drop
     assert template is not None  # no template is a drop
 
-    if not _claim(db, key, kind, recipient, SENDING):
-        _logger.info("kratos %s to %s already handled: not sent again", kind, recipient)
-        return DUPLICATE
+    claim = _claim(db, key, kind, recipient, SENDING)
+    if claim is None:
+        status = db.scalar(select(NotificationLog.status).where(NotificationLog.dedup_key == key))
+        if status is not None and status != SENDING:
+            _logger.info("kratos %s to %s already handled: not sent again", kind, recipient)
+            return DUPLICATE
+        claim = _take_over(db, key)
+        if claim is None:
+            # Still being sent, or released a moment ago: either way the
+            # next retry finds out.
+            _logger.info("kratos %s to %s is still being sent; Kratos will retry", kind, recipient)
+            raise DeliveryInProgress
+        _logger.warning(
+            "kratos %s to %s: taking over a send claimed over %s ago", kind, recipient, STALE_CLAIM,
+        )
     try:
         msg_id = send_templated(
             db,
@@ -167,15 +235,24 @@ def deliver(db: Session, message: KratosMessage) -> str:
         )
     except Exception as exc:
         db.rollback()
-        db.execute(delete(NotificationLog).where(NotificationLog.dedup_key == key))
+        # Release this attempt's claim only: a takeover may hold the row
+        # now, or have sent the message already.
+        db.execute(delete(NotificationLog).where(
+            NotificationLog.dedup_key == key,
+            NotificationLog.status == SENDING,
+            NotificationLog.claimed_at == claim,
+        ))
         db.commit()
         _logger.exception("kratos %s to %s failed; Kratos will retry", kind, recipient)
         raise DeliveryFailed(str(exc)) from exc
-    row = db.scalar(select(NotificationLog).where(NotificationLog.dedup_key == key))
-    if row is not None:
-        # send_templated returns None when it suppressed every recipient
-        # itself (a suppression added in the meantime).
-        row.status = SENT if msg_id else SUPPRESSED
-        row.resend_msg_id = msg_id
-        db.commit()
-    return SENT if msg_id else SUPPRESSED
+    # send_templated returns None when it suppressed every recipient itself
+    # (a suppression added in the meantime). The first attempt to finish
+    # records its result; a takeover's racing send finds it recorded.
+    outcome = SENT if msg_id else SUPPRESSED
+    db.execute(
+        update(NotificationLog)
+        .where(NotificationLog.dedup_key == key, NotificationLog.status == SENDING)
+        .values(status=outcome, resend_msg_id=msg_id)
+    )
+    db.commit()
+    return outcome

@@ -155,8 +155,10 @@ courier:
   # A message whose delivery fails is retried about once a second (the
   # worker's pull_wait) and then abandoned. The default, 5, loses recovery
   # mail when the api restarts for longer than ~6 seconds [verified-live,
-  # #222]; 60 covers a restart.
-  message_retries: 60
+  # #222]. 300, about 5 minutes, covers a restart, and outlasts the
+  # 2 minutes after which the api takes over a send that an api which died
+  # mid-send left claimed (backend/app/services/courier.py STALE_CLAIM).
+  message_retries: 300
   http:
     request_config:
       url: http://api:8001/internal/kratos/courier
