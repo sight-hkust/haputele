@@ -5,6 +5,7 @@ import "./unsaved-navigation";
 
 import type { LogoutOut } from "@/gen/types";
 import { ApiError, api } from "./api";
+import { endKratosSession } from "./ory";
 
 export type Role = "admin" | "doctor" | "healthworker" | "sys-admin";
 
@@ -110,7 +111,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // all, as on /login's "Not you?"): end this browser's Kratos session, if
     // there is one, through the API. The browser never calls Kratos's own
     // logout endpoints: they aren't on the production allowlist (plan §8.5).
-    await endKratosSession();
+    // If that fails, /login shows whatever session is left.
+    await endKratosSession().catch(() => {});
     window.location.replace("/login");
   }, []);
 
@@ -153,19 +155,6 @@ export async function endAppSession(): Promise<string | null> {
     return redirectTo;
   } catch {
     return null;
-  }
-}
-
-/**
- * End the Kratos session this browser's cookie names, through the API
- * (`POST /auth/kratos/sign-out`, #220), which uses Kratos's admin API. Never
- * throws: with no Kratos session there's nothing to end.
- */
-export async function endKratosSession(): Promise<void> {
-  try {
-    await api("/auth/kratos/sign-out", { method: "POST", skipAuthRedirect: true });
-  } catch {
-    // Nothing to end, or the API is unreachable: /login shows what's left.
   }
 }
 
