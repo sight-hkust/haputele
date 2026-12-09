@@ -79,7 +79,7 @@
 - **Revocation: `accounts.session_version`,** carried as the `sv` claim and checked in `current_user` with one primary-key read.
   - **What bumps it:** admin disable, reset, delete and "sign out everywhere"; doctor reject, deactivate and purge; Kratos webhooks after a settings password change or a recovery.
   - **A token without `sv` is invalid.** Deploying Phase 1 therefore signs everyone out once.
-  - **Backstop for a failed webhook** (D26): the password is already saved when Kratos calls the webhook, so a lost call would leave stolen sessions alive. The reconcile job also bumps `sv` when an identity's `credentials.password.updated_at` is newer than the account's last bump; the field moves on every recovery and settings change [verified-live, Phase 0]. Run it every 5 minutes.
+  - **Backstop for a failed webhook** (D26): the password is already saved when Kratos calls the webhook, so a lost call would leave stolen sessions alive. The reconcile job also bumps `sv` when an identity's `credentials.password.updated_at` is newer than the account's `sessions_revoked_at`; the field moves on every recovery and settings change [verified-live, Phase 0], and on an admin `PUT` too [verified-live, #222]. Run it every 5 minutes.
   - **Not covered by `sv`:** LiveKit tokens and S3 presigned URLs keep working until they expire. Keep their lifetimes short.
 - **Username and role come from the app DB,** looked up by `sub`.
   - Role never goes into the token: it would go stale within a session and leak to any future partner client.
@@ -126,6 +126,7 @@
 ### 2.7 Routing and cookies
 
 - **Dev (as built):** the frontend calls Kratos's public API at `http://localhost:4433` cross-origin, with CORS for `http://localhost:3000` and credentials. Hydra is at `http://localhost:4444`. All ports bind to loopback.
+- **The internal listener** (#222): `python -m app.serve` runs `app.main:app` on 8000 and `app.internal:app` on 8001 in one process. The internal app serves only `/internal/kratos/*` and `/health`, with no OpenAPI; the public app has no `/internal` routes at all. Neither compose file publishes 8001, and the Caddyfile only proxies `api:8000`, so Caddy can't reach it even by mistake in a path rule.
 - **Prod:** serve both public APIs on the app's origin, ahead of `handle_path /api/*` in the Caddyfile:
   ```
   handle_path /.ory/kratos/public/* { reverse_proxy kratos:4433 }
@@ -248,7 +249,7 @@ This is `ory/kratos/identity.schema.json` [verified-live]:
 | **Deactivate a doctor** | App flag and `sv++`, then (D4) identity `inactive`. |
 | **Purge a rejected doctor** | Delete the app rows, then the identity if one still exists, revoke sessions, then delete the S3 objects. |
 | **Admin changes a doctor's email or password** | Email: update the trait and `accounts.email`; it is now their login. Password: as in "Reset a password". |
-| **"Awaiting setup" status** | Doctors: the existing `DoctorInvite` rows. Operating accounts: new `accounts.setup_code_issued_at` and `setup_code_expires_at` columns (Alembic, #220). Both are marked done by the Kratos webhook after recovery, or by the reconcile job once the identity's password changes, in case the webhook's attempts all failed (§5.1). The payload `{event, identity_id}` is verified (Appendix C). |
+| **"Awaiting setup" status** | Doctors: the existing `DoctorInvite` rows. Operating accounts: new `accounts.setup_code_issued_at` and `setup_code_expires_at` columns (Alembic, #220). Both are marked done once the identity's `credentials.password.updated_at` is later than the code's issue (`setup_code_issued_at`, or the invite's `created_at`): by the Kratos webhook's `password_changed`, or by the reconcile job in case the webhook's attempts all failed (§5.1). Not by `recovered`: it fires when the code is redeemed, before the person chooses a password in the settings flow that follows [verified-live, #222]. A credential never written since its identity's creation counts as no password chosen (§5.2(r)). The payload `{event, identity_id}` is verified (Appendix C). |
 | **First-run sys-admin setup** | §3.8. The setup token names the sys-admin, who gets a setup code and signs in through Kratos like everyone else. Setup no longer mints the app cookie (D14), and creating other accounts moves out of the wizard to a getting-started checklist. |
 
 ### 3.4 Order of operations and compensation
@@ -276,13 +277,15 @@ There's no distributed transaction between Kratos and the app.
 
 ### 3.5 Mail
 
-- **Kratos sends its own recovery mail;** the app sends everything else. The app emails the setup codes it issues, like doctor invites and approval mail, through the Resend API, so they pass the `email_suppressions` gate and land in `notification_log`.
-- **Deliver Kratos's mail through the app** (recommended): Kratos's courier supports an HTTP delivery strategy, which posts each message's type and data to a URL instead of speaking SMTP [inferred; verify in Phase 2]. Point it at `api`'s internal listener (§2.7). The app then:
-  - drops messages to placeholder and suppressed addresses (§3.2), which Kratos would otherwise try to send;
-  - renders them from its own translated templates;
-  - logs them in `notification_log`, and sends them through the same Resend API key.
-- Kratos still decides what to send and when; the app only delivers it. The alternative is SMTP to Resend, with Kratos's templates and none of the above.
-- Dev keeps Mailpit for `ory/smoke.py` and `ory/spikes/recovery/run.py`.
+- **Kratos decides what to mail; the app delivers all of it.** The app emails the setup codes it issues, like doctor invites and approval mail, through the Resend API, so they pass the `email_suppressions` gate and land in `notification_log`.
+- **Kratos's mail goes through the app** (built in #222): Kratos's courier has an HTTP delivery strategy, which posts each message to a URL instead of speaking SMTP [verified-live, #222]. It points at `api`'s internal listener (§2.7), `POST /internal/kratos/courier`, with the webhook's header secret. The app then:
+  - drops messages to placeholder and suppressed addresses (§3.2): Kratos posts for a placeholder address it holds [verified-live, #222];
+  - renders them from its own templates (`kratos_recovery_code`);
+  - logs them in `notification_log` (with a `status`, and a hash of the message as the dedup key, never the code), and sends them as it sends everything else.
+- **What Kratos posts** [verified-live, #222]: `recipient`, `subject`, `body`, `html_body`, `template_type` (`recovery_code_valid` is the only one with our config), `message_type`, `request_headers` and `template_data` (`to`, `recovery_code`, `identity`, `request_url`, `transient_payload`, `expires_in_minutes`: 15). The body is a JsonNet template, `ory/kratos/courier.jsonnet`, which keeps only what the app needs. An unknown address gets no post (`notify_unknown_recipients: false`).
+- **Retries** [verified-live, #222]: a non-2xx answer is retried about once a second (the courier's `pull_wait`), `courier.message_retries` times (default 5), and the message is then `abandoned` for good. The config raises it to 60, so an `api` restart doesn't lose recovery mail. The app answers 502 only when its own send fails, and releases the log entry so the retry sends; drops answer 200.
+- Kratos still decides what to send and when; the app only delivers it. The alternative was SMTP to Resend, with Kratos's templates and none of the above.
+- **Dev:** the app's own mail transport gains `SMTP_URL` (dev and CI only, used when Resend isn't configured), so `SMTP_URL=smtp://mailpit:1025` puts every message, Kratos's included, in Mailpit. `ory/smoke.py` and `ory/spikes/recovery/run.py` run Kratos without the app: start Kratos with `KRATOS_COURIER_DELIVERY=smtp` and it mails Mailpit itself.
 - **Templates to change:**
   - `doctor_approved.{txt,html}` say "sign in using the username"; they should say the email.
   - The rotation branch of `doctor_invite.*` links to `/doctor-onboarding`; it should carry the setup code and its `/recovery?flow=…` link.
@@ -321,7 +324,7 @@ There's no distributed transaction between Kratos and the app.
    - **Bound:** a flow dies after 5 wrong codes, and each new flow needs a POST that mails the owner a new code [verified-live]. About 500,000 guesses find a 6-digit code on average, so at 30 POSTs a minute that's roughly two weeks and about 100,000 mails to the victim, who would notice long before.
    - **Cost:** an attacker who keeps the cap saturated blocks recovery and setup-code redemption for everyone. Login isn't affected, and Caddy logs every 429 (§8.7).
 4. **Cross-site writes are refused at Caddy** (§2.5).
-5. **The app's own limits** (the setup token, `routers/setup.py:9-11`) and the audit trail need the real client IP. `uvicorn` runs without `--proxy-headers` (`backend/Dockerfile:36`), so behind Caddy every request comes from Caddy's address. Start it with `--proxy-headers --forwarded-allow-ips=<Caddy's address>`.
+5. **The app's own limits** (the setup token, `routers/setup.py:9-11`) and the audit trail need the real client IP. Since #222 the api runs as `python -m app.serve` (two uvicorn servers, `app/serve.py`); uvicorn trusts forwarded headers only from `FORWARDED_ALLOW_IPS` (default `127.0.0.1,::1`), so behind Caddy every request, and every `auth_events.ip`, comes from Caddy's address. Set `FORWARDED_ALLOW_IPS=<Caddy's address>` on `api` (Phase 3).
 6. **Residual risk:** per-account login lockout isn't available in Kratos OSS. Per-IP limits and bcrypt's cost are the defence until MFA (D11).
 
 **Minor, same area:** a wrong password on a disabled identity gets the generic 400, but the right password gets a 401 with no message, so password spraying can tell which disabled accounts have which password [verified-live]. The per-IP limits blunt this.
@@ -448,7 +451,8 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
     - a recovery code fails outright, with no session, so a user can't recover while `api` is down.
   - Asynchronous, the user always succeeds and the revocation always runs. A failing webhook gets **3 attempts, at about 0, 1 and 3 seconds**, then nothing; a retry survived a short outage of the receiver [verified-live, Phase 0]. A longer outage loses it, so the reconcile job (§5.2(r), D26) is the guarantee.
   - The URL is `api`'s internal listener on port 8001, which Caddy never proxies (§2.7).
-- **Courier delivery (§3.5):** `courier.delivery_strategy: http` to `http://api:8001/internal/kratos/courier`, with the same header secret [inferred; verify in Phase 2].
+- **Courier delivery (§3.5):** `courier.delivery_strategy: http` to `http://api:8001/internal/kratos/courier`, with the same header secret, the body `ory/kratos/courier.jsonnet`, and `message_retries: 60` [verified-live, #222]. `COURIER_DELIVERY_STRATEGY=smtp` in Kratos's env switches back to Mailpit for runs without the app.
+- **The webhook fires after `revoke_active_sessions` in recovery too** [verified-live, #222], and `recovered` comes when the code is redeemed, not when the password is chosen: the settings flow that follows sends `password_changed`.
 - **Hydra handler URLs (D18):** `urls.consent` → `http://localhost:3000/api/auth/consent` and `urls.logout` → `http://localhost:3000/api/auth/logout/challenge`. The dev config still points at `/consent` and `/logout` pages.
 - **Error page:** `flows.error.ui_url` and Hydra `urls.error` point at `/error`. If the Next.js route has to move (see §5.3), change both.
 
@@ -464,7 +468,10 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 | `OIDC_CLIENT_SECRET` | secret |
 | `OIDC_REDIRECT_URI` | `http://localhost:3000/api/auth/callback` |
 | `OIDC_POST_LOGOUT_REDIRECT_URI` | `http://localhost:3000/login` |
-| `KRATOS_WEBHOOK_SECRET` | secret |
+| `KRATOS_WEBHOOK_SECRET` | secret, sent by Kratos's webhook and courier; must match `ory/kratos/kratos.yml`. Empty: the internal endpoints answer 503 |
+| `INTERNAL_HOST`, `INTERNAL_PORT` | `0.0.0.0`, `8001`: the internal listener (§2.7) |
+| `SMTP_URL` | dev and CI only: `smtp://mailpit:1025`, used when Resend isn't configured (§3.5) |
+| `IDENTITY_RECONCILE_INTERVAL_SECONDS`, `…_ORPHAN_GRACE_MINUTES`, `…_MAX_ORPHAN_DELETES` | `300`, `60`, `25` (§5.2(r)) |
 | `KRATOS_SESSION_LIFESPAN_MIN` | `480` |
 | `PLACEHOLDER_EMAIL_DOMAIN` | `haputele.local` (D24) |
 
@@ -489,7 +496,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 - **(f) Alembic** (head is `0019`). Schema only; no data is migrated. Phase 2 adds one revision per sub-issue, numbered in the order they merge into the integration branch:
   - `0019_account_session_version` (Phase 1, done);
   - `0020_account_email` (#219): `accounts.email`, and `doctor.email` widened to 320;
-  - then #220's identity and setup-code columns, #222's `auth_events`, #223's `setup_completed_at` and #224's drop of `accounts.password`;
+  - then #220's identity and setup-code columns (`0021_account_identity`), #222's `0022_kratos_events` (`accounts.sessions_revoked_at`, `auth_events`, `notification_log.status`), #223's `setup_completed_at` and #224's drop of `accounts.password`;
   - the institutions revision (SSO-1) after them.
 - **(g) New `services/identity.py`**
   - **`IdentityProvider` protocol:** `create(email)`, `set_email`, `set_active`, `delete`, `revoke_sessions`, `issue_setup_code(expires_in)`, `invalidate_password`. No method takes a person's password (D28).
@@ -551,11 +558,11 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 - **(o) `middleware/setup_gate.py`:** three states instead of two (§3.8).
 - **(p) `services/credentials.py`:** the password rules (`NewPassword`, the 72-byte cap, the weak list) go, since the app no longer takes passwords; Kratos's policy replaces them (§4, row 2). Drop the username rules too, and add `NewEmail` (lowercased, ≤ 320): `EmailStr`, except that addresses at exactly `PLACEHOLDER_EMAIL_DOMAIN` pass through a targeted rule (§3.2). Use it everywhere an email is accepted, including `DoctorBase.email` (`schemas.py:76`) and `DoctorUpdate.email` (`schemas.py:191`).
 - **(q) New `routers/internal_hooks.py`,** mounted only on the internal listener (port 8001, §2.7): `POST /internal/kratos/events` and, with the HTTP courier, `POST /internal/kratos/courier` (§3.5), with a constant-time-compared header secret.
-  - `password_changed` and `recovered` → `sv++`, `mark_rotation_consumed` and the end of "awaiting setup".
+  - `password_changed` and `recovered` → `sv++`; then, if the identity's password is newer than the code's issue, `mark_rotation_consumed` and the end of "awaiting setup" (§3.3: `recovered` alone comes before a password is chosen).
   - Handlers are idempotent and don't trust the payload: they re-read the identity from Kratos by ID, so a replayed call can at most sign a user out again.
 - **(r) Scripts:**
   - `ensure_oidc_client.py` (§2.6);
-  - `identity_reconcile.py`, every 5 minutes (D26). The webhook gives up after about 3 seconds (§5.1), so this is what guarantees `sv++` after every password change: it pages through `GET /admin/identities` (`Link` headers) and bumps `sv` when `credentials.password.updated_at` is newer than the account's last bump, which needs an `accounts.sessions_revoked_at` column in `0020`. The field moves on every recovery and settings change, but not on an admin `PUT` [verified-live, Phase 0]; only a reset uses that, and the reset bumps `sv` itself. Nothing in `deployment/` schedules jobs today, so add a systemd timer through Ansible, or a small loop container;
+  - `identity_reconcile.py`, every 5 minutes (D26). The webhook gives up after about 3 seconds (§5.1), so this is what guarantees `sv++` after every password change: it pages through `GET /admin/identities` (`Link` headers) and bumps `sv` when `credentials.password.updated_at` is newer than the account's `accounts.sessions_revoked_at` (Alembic `0022`, #222). The list needs `include_credential=password`, or it carries no credentials [verified-live, #222]. The field moves on every recovery and settings change, on an admin `PUT` [verified-live, #222, correcting Phase 0], and on any change of the email trait, PATCH included, since the email is the password's identifier; a PATCH of `state` and an admin recovery code leave it alone [verified-live, #222]. The app writes no password (a reset replaces the identity, #220), but its email changes move the field, so it marks them accounted for (`sessions.note_own_password_write`): the admin's change and reconcile's own restore read the identity first, and re-stamp `sessions_revoked_at` after the write, unless a change from before it is still unaccounted for, which reconcile then signs out as it should. An email change whose app commit fails puts the old address back in Kratos, which moves the field again: that person is signed out once at the next run. Every identity has a password credential, a password-less one too, and its `created_at` and `updated_at` are equal until it's first written [verified-live, #222]: reconcile reads that as "no password chosen" and revokes nothing, which is what keeps a reset's new identity, younger than the reset's own `sv++`, from looking like a password change [verified-live, #222]. It also puts Kratos's state and email back in line with the app, deletes identities with no account (after an hour's grace, at most 25 a run, re-reading each first: a reset deletes the identity it replaces), and reports accounts whose identity is gone. It never creates, relinks or recreates an identity: an account with none (from before #220, or a reset whose new identity couldn't be created) waits for an admin's reset or retry. Dev runs it as the `identity-reconcile` loop container; production scheduling is Phase 3 (a systemd timer through Ansible, or the same container);
   - `bootstrap_setup_token.py` keeps a token until `setup_completed_at`, not `initialized_at`;
   - new `sysadmin_setup_code.py`, the emergency command (§3.8);
   - `demo_invite.py` switches to the provider, and `demo_seed.py:79-119` stops logging in by username.
@@ -783,7 +790,8 @@ Recorded for when D1 is revisited (§8.5); not planned.
 ### 8.7 Audit trail
 
 After cutover, failed logins never reach the app: Kratos handles them. So the record is split, and each half needs a retention.
-- **The app** writes an `auth_events` row (Phase 2, Alembic, #222) for: sign-in through the callback (with `amr`), refusals at the gate, sign-out, every `sv++` with its reason and actor, resets, disable and enable, deletes, setup codes (issued, and used per the webhook), and first-run setup: the claim, re-issues, its completion and the emergency command (§3.8). Proposed retention: a year. No policy exists yet.
+- **The app** writes an `auth_events` row (Phase 2, Alembic `0022`, #222) for: sign-in through the callback (with `amr`), refusals at the gate, sign-out, every `sv++` with its reason and actor, resets, disable and enable, deletes, setup codes (issued, and used per the webhook or reconcile), and first-run setup: the claim, re-issues, its completion and the emergency command (§3.8). Proposed retention: a year. No policy exists yet.
+  - **Built in #222:** the table and `services/auth_events.record` (each row has `event`, `username`, `kratos_identity_id`, `actor`, `reason`, `detail`, and the request's IP and request id); no foreign key, so the trail outlives the account. Written today for every `sv++`, the Kratos events, resets, setup codes issued and used, disable and enable, deletes, doctor rejection, deactivation, reactivation and purge, and each reconcile change. The actor is the admin's username, or `kratos`, `reconcile` or `cli`. Sign-in, refusals and sign-out (#221) and first-run setup (#223) have event names reserved and call `record` when they land.
 - **Kratos** logs login failures in its JSON logs [inferred: check which fields identify the account], and **Caddy** logs every 429. Ship both to the host's journal through the compose logging driver, size-capped, for about 90 days.
 - **Not covered:** a per-account history of failed logins inside the app. Add it only if an incident calls for it.
 
@@ -954,7 +962,7 @@ eval "$S -f ory/spikes/admin-network/compose.yml -f ory/spikes/webhook/compose.y
 | Can the admin APIs be reachable from `api`, Kratos and Hydra but not from Caddy? (§2.7) | Yes, with an internal `ory_admin` network, fixed addresses, `serve.admin.host` and aliases. From Caddy, neither admin API answers by name, alias or address; the smoke test passes. | §2.7, §8.1 |
 | Can only the app start recoveries, so it can throttle them? (#197's design) | **No.** An expired admin-issued flow, opened on the public recovery path, comes back as a fresh public flow, even with `selfservice.flows.recovery.enabled: false`. A live one accepts another address given a `csrf_token` from any login flow, because the token is per cookie. Only `selfservice.methods.code.enabled: false` stops this, and it also stops admin codes. Neither is a takeover by itself: the code goes to the owner's mailbox, and the attacker's own code then signs no one in. (The review first reported a takeover because its script read the victim's mailbox in Mailpit.) But each reopens unthrottled guessing. | Recovery public, limited at Caddy (§3.7) |
 | Can setup codes replace admin-set passwords? (D28) | Yes. A code on a password-less identity, real or placeholder address, leads through Caddy to the settings flow, where Kratos's policy applies (`4000034` breached, `4000031` too similar to the email), and the user signs in. Nothing is mailed. A disabled identity can't redeem one (401). Kratos won't delete an identity's only password (400 "You cannot remove the last first factor credential"), so a reset overwrites it with random bytes through `PUT`, which then fails at login. | §3.3, §3.4, §5.2(g) |
-| Does `credentials.password.updated_at` track password changes? (D26) | Yes for recovery and settings changes; no for an admin `PUT`. | §5.2(r) |
+| Does `credentials.password.updated_at` track password changes? (D26) | Yes for recovery and settings changes, and for an admin `PUT` too [verified-live, #222; Phase 0 had said no]. Also for any email change, PATCH included (the email is the password's identifier); not for a `state` PATCH or an admin recovery code. A password-less identity's is its creation time. | §5.2(r); the app re-stamps `sessions_revoked_at` after its own email changes, and reads `updated_at == created_at` on the credential as "no password chosen" |
 | What happens when the password webhook fails? (D26) | Synchronous: 3 attempts (about 0, 1 and 3 s); the password is saved but other sessions survive, the user sees the internal URL, and a recovery fails outright. Asynchronous after `revoke_active_sessions`: the user always succeeds and the revocation runs; 3 attempts at the same times, and a retry reached a receiver restarted mid-way. | §5.1 (async, revoke first); reconcile is the guarantee |
 | Can the app start recovery itself? | Not through a server-created self-service flow: the browser ends with no session. Admin codes work: lookup by email ignores case, 5 wrong codes kill a flow, codes expire as set, and a newer code doesn't cancel an older one. | Setup codes (§3.3) |
 | Do the callback's redirect and cookies survive the dev rewrite? | Yes: 302/303, an external `Location` and four `Set-Cookie` headers pass through `next dev` unchanged. Production doesn't use the rewrite: Caddy proxies `/api` to FastAPI. Checked by hand. | §2.7 |
