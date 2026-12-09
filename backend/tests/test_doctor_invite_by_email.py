@@ -4,18 +4,26 @@ Covers:
   - Admin issues an email-only invite, no Doctor row yet.
   - Doctor visits the link — peek returns mode=new + email.
   - Doctor submits the full profile — Account + Doctor row appear,
-    onboardingStatus = awaiting_approval, doctor can't log in yet.
-  - Admin approves — login works.
-  - Admin rejects — login refused with `account_rejected`.
+    onboardingStatus = awaiting_approval, and the browser gets a setup
+    code to choose a password in Kratos; the doctor can't sign in yet.
+  - Admin approves — sign-in works.
+  - Admin rejects — sign-in refused with `account_rejected`.
   - Double-invite same email → 409 email_already_used.
   - Healthworker doctor list filters out awaiting_approval doctors.
+
+The doctor has no local password since #220, so "can sign in" is checked
+at the gate that refuses a session once the password checks out
+(routers/auth.post_login_gate), not through POST /auth/login.
 """
 from __future__ import annotations
 
 import base64
 
+from fastapi import HTTPException
+
 from app.database import SessionLocal
-from app.models import Doctor
+from app.models import Account, Doctor
+from app.routers.auth import post_login_gate
 
 
 _PNG_1x1 = base64.b64encode(
@@ -31,9 +39,21 @@ def _csrf(client) -> dict[str, str]:
     return {"X-CSRF-Token": token}
 
 
+def _login_gate(username: str) -> str | None:
+    """The error code the sign-in gate gives `username`, or None if it may
+    sign in."""
+    db = SessionLocal()
+    try:
+        post_login_gate(db, db.get(Account, username))
+    except HTTPException as exc:
+        return exc.detail["error"]
+    finally:
+        db.close()
+    return None
+
+
 def _submission(**overrides) -> dict:
     base = {
-        "password": "MyNewSecure-Password-123",
         "givenName": "Asha",
         "familyName": "Silva",
         "contact": "+94 11 555 0100",
@@ -146,7 +166,11 @@ def test_full_self_onboarding_flow(
         f"/doctor-onboarding/{raw}",
         json=_submission(),
     )
-    assert r.status_code == 204, r.text
+    assert r.status_code == 200, r.text
+    # The submitting browser gets the code, to continue to /recovery.
+    setup = r.json()["setup"]
+    assert setup["delivery"] == "shown"
+    assert setup["code"] and setup["link"].startswith("/recovery?flow=")
 
     # Account + Doctor exist, doctor is awaiting_approval.
     r = admin_client.get("/doctors")
@@ -154,10 +178,8 @@ def test_full_self_onboarding_flow(
     assert "asha.silva" in by_username
     assert by_username["asha.silva"]["onboardingStatus"] == "awaiting_approval"
 
-    # Doctor can't log in yet.
-    r = client.post("/auth/login", json={"username": "asha.silva", "password": "MyNewSecure-Password-123"})
-    assert r.status_code == 403
-    assert r.json()["detail"]["error"] == "account_pending_approval"
+    # Doctor can't sign in yet.
+    assert _login_gate("asha.silva") == "account_pending_approval"
 
 
 def test_admin_approval_unlocks_login_and_sends_notification(
@@ -186,16 +208,13 @@ def test_admin_approval_unlocks_login_and_sends_notification(
     assert kwargs["to"] == "asha.silva@example.com"
     assert kwargs["idempotency_key"] == f"doctor.approved:doctor-{doctor_id}"
     assert kwargs["context"]["family_name"] == "Silva"
-    # They never chose a username, so the email tells them the derived one.
-    assert kwargs["context"]["username"] == "asha.silva"
+    # They sign in with their email; the derived username is internal.
+    assert kwargs["context"]["email"] == "asha.silva@example.com"
+    assert "username" not in kwargs["context"]
     assert "/login" in kwargs["context"]["login_link"]
 
-    # Login now works.
-    r = client.post(
-        "/auth/login",
-        json={"username": "asha.silva", "password": "MyNewSecure-Password-123"},
-    )
-    assert r.status_code == 200, r.text
+    # Sign-in now works.
+    assert _login_gate("asha.silva") is None
 
 
 def test_double_approve_does_not_resend_notification(
@@ -218,7 +237,7 @@ def test_double_approve_does_not_resend_notification(
 
 
 def test_admin_reject_blocks_login_with_reason(
-    admin_client, email_env, captured_emails, client,
+    admin_client, email_env, captured_emails, client, identity,
 ):
     raw = _invite_via_admin(admin_client, email="asha.silva@example.com")
     client.post(f"/doctor-onboarding/{raw}", json=_submission())
@@ -235,13 +254,10 @@ def test_admin_reject_blocks_login_with_reason(
     assert body["onboardingStatus"] == "rejected"
     assert body["active"] is False
 
-    # Login refused with account_rejected.
-    r = client.post(
-        "/auth/login",
-        json={"username": "asha.silva", "password": "MyNewSecure-Password-123"},
-    )
-    assert r.status_code == 403
-    assert r.json()["detail"]["error"] == "account_rejected"
+    # Sign-in refused: the Kratos identity is gone, and the gate gives
+    # the reason.
+    assert identity.by_email("asha.silva@example.com") is None
+    assert _login_gate("asha.silva") == "account_rejected"
 
 
 def test_approve_after_reject_is_blocked(
@@ -306,7 +322,7 @@ def test_doctor_account_email_always_uses_invite_email(
     body = _submission()
     body["email"] = "different@example.com"  # ignored by server
     r = client.post(f"/doctor-onboarding/{raw}", json=body)
-    assert r.status_code == 204, r.text
+    assert r.status_code == 200, r.text
 
     r = admin_client.get("/doctors")
     # The username derives from the invite's email, not the sneaked one.

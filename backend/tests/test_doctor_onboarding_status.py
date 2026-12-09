@@ -3,16 +3,22 @@
   - List endpoint returns "awaiting_setup" for a doctor with a live
     invite, "active" otherwise.
   - Detail endpoint mirrors the list endpoint.
-  - Consuming the invite flips status → "active".
+  - Every create-doctor returns "awaiting_setup": the doctor gets a setup
+    code, recorded as a live rotation invite, and chooses a password with
+    it in Kratos (D28).
+  - Completing setup flips status → "active".
   - Re-issue brings it back to "awaiting_setup".
-  - Manual-password create-doctor returns "active" immediately.
+
+Setup completes in Kratos, and the Kratos webhook (#222) marks the invite
+consumed. Until that lands, `_finish_setup` stands in for it.
 """
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timezone
 
 from app.database import SessionLocal
-from app.services import doctor_invites
+from app.models import DoctorInvite
 
 
 # 1×1 PNG, used to satisfy the rubber-stamp field on create.
@@ -46,7 +52,33 @@ def _doctor_payload(**overrides) -> dict:
     return base
 
 
-def test_create_with_invite_returns_awaiting_setup(
+def _create(admin_client, **overrides) -> int:
+    r = admin_client.post(
+        "/doctors", json=_doctor_payload(**overrides), headers=_csrf(admin_client),
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def _finish_setup(doctor_id: int) -> None:
+    """The doctor redeemed their setup code and chose a password: what the
+    Kratos webhook (#222) records, by consuming the live invite."""
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(DoctorInvite)
+            .filter_by(doctor_id=doctor_id, consumed_at=None)
+            .all()
+        )
+        assert rows, "no live invite to complete"
+        for row in rows:
+            row.consumed_at = datetime.now(timezone.utc)
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_create_returns_awaiting_setup(
     admin_client, email_env, captured_emails,
 ):
     r = admin_client.post(
@@ -57,37 +89,13 @@ def test_create_with_invite_returns_awaiting_setup(
     assert body["onboardingStatus"] == "awaiting_setup"
 
 
-def test_create_with_manual_password_returns_active(
-    admin_client, email_env, captured_emails,
-):
-    r = admin_client.post(
-        "/doctors",
-        json=_doctor_payload(password="manually-set-password"),
-        headers=_csrf(admin_client),
-    )
-    assert r.status_code == 201, r.text
-    assert r.json()["onboardingStatus"] == "active"
-
-
 def test_list_endpoint_reports_status_per_doctor(
     admin_client, email_env, captured_emails,
 ):
-    # Doctor 1 — invite mode
-    r = admin_client.post(
-        "/doctors", json=_doctor_payload(email="dr_a@example.com"),
-        headers=_csrf(admin_client),
-    )
-    assert r.status_code == 201
-
-    # Doctor 2 — manual mode
-    r = admin_client.post(
-        "/doctors",
-        json=_doctor_payload(
-            email="dr_b@example.com", password="manual-password-1",
-        ),
-        headers=_csrf(admin_client),
-    )
-    assert r.status_code == 201
+    # Doctor 1 — still awaiting setup
+    _create(admin_client, email="dr_a@example.com")
+    # Doctor 2 — has set a password
+    _finish_setup(_create(admin_client, email="dr_b@example.com"))
 
     r = admin_client.get("/doctors")
     assert r.status_code == 200
@@ -96,30 +104,11 @@ def test_list_endpoint_reports_status_per_doctor(
     assert by_username["dr_b"]["onboardingStatus"] == "active"
 
 
-def test_consuming_invite_flips_status_to_active(
-    admin_client, email_env, captured_emails, client,
+def test_finishing_setup_flips_status_to_active(
+    admin_client, email_env, captured_emails,
 ):
-    # Create with invite
-    r = admin_client.post(
-        "/doctors", json=_doctor_payload(), headers=_csrf(admin_client),
-    )
-    assert r.status_code == 201
-    doctor_id = r.json()["id"]
-
-    # Grab the raw token via the service (the test bypasses the email-delivery
-    # side, but the issue() result is what the email would carry).
-    db = SessionLocal()
-    try:
-        invite, raw = doctor_invites.issue(db, doctor_id=doctor_id)
-    finally:
-        db.close()
-
-    # Consume via the public onboarding endpoint
-    r = client.post(
-        f"/doctor-onboarding/{raw}",
-        json={"password": "doctor-chosen-password-12345"},
-    )
-    assert r.status_code == 204, r.text
+    doctor_id = _create(admin_client)
+    _finish_setup(doctor_id)
 
     # GET /doctors/{id} now reports active
     r = admin_client.get(f"/doctors/{doctor_id}")
@@ -128,28 +117,17 @@ def test_consuming_invite_flips_status_to_active(
 
 
 def test_reissue_invite_brings_status_back_to_awaiting_setup(
-    admin_client, email_env, captured_emails, client,
+    admin_client, email_env, captured_emails,
 ):
-    # Create + onboard
-    r = admin_client.post(
-        "/doctors", json=_doctor_payload(), headers=_csrf(admin_client),
-    )
-    doctor_id = r.json()["id"]
-    db = SessionLocal()
-    try:
-        _, raw = doctor_invites.issue(db, doctor_id=doctor_id)
-    finally:
-        db.close()
-    client.post(
-        f"/doctor-onboarding/{raw}",
-        json={"password": "first-password-12345"},
-    )
+    # Create + finish setup
+    doctor_id = _create(admin_client)
+    _finish_setup(doctor_id)
 
     # Admin re-issues
     r = admin_client.post(
         f"/doctors/{doctor_id}/invites", headers=_csrf(admin_client),
     )
-    assert r.status_code == 204
+    assert r.status_code == 200, r.text
 
     # Detail endpoint now shows awaiting_setup again
     r = admin_client.get(f"/doctors/{doctor_id}")
@@ -163,17 +141,13 @@ def test_status_uses_single_query_for_list(
     """Sanity check that the helper produces correct results for N>1
     doctors without each one querying separately. We can't easily count
     DB queries from the test without instrumenting SQLAlchemy events, so
-    instead we assert that all four states are reported correctly in one
-    list call — exercising the batched IN-clause path."""
+    instead we assert that every doctor's state is reported correctly in
+    one list call — exercising the batched IN-clause path."""
     # Three doctors: two awaiting, one active.
-    for i, (username, password) in enumerate([
-        ("dr_w1", None), ("dr_w2", None), ("dr_w3", "manual-password-1"),
-    ]):
-        body = _doctor_payload(email=f"{username}@example.com")
-        if password:
-            body["password"] = password
-        r = admin_client.post("/doctors", json=body, headers=_csrf(admin_client))
-        assert r.status_code == 201, r.text
+    for username in ("dr_w1", "dr_w2", "dr_w3"):
+        doctor_id = _create(admin_client, email=f"{username}@example.com")
+        if username == "dr_w3":
+            _finish_setup(doctor_id)
 
     r = admin_client.get("/doctors")
     assert r.status_code == 200

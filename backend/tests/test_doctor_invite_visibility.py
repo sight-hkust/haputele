@@ -35,7 +35,6 @@ def _csrf(client) -> dict[str, str]:
 
 def _submission(**overrides) -> dict:
     base = {
-        "password": "MyNewSecure-Password-123",
         "givenName": "Asha",
         "familyName": "Silva",
         "contact": "+94 11 555 0100",
@@ -139,7 +138,7 @@ def test_consumed_invite_drops_from_open_list(
     awaiting_approval instead)."""
     _, raw = _issue(admin_client, captured_emails, "onboards@example.com")
     r = admin_client.post(f"/doctor-onboarding/{raw}", json=_submission())
-    assert r.status_code == 204, r.text
+    assert r.status_code == 200, r.text
 
     emails = {i["email"] for i in admin_client.get("/doctors/invites").json()}
     assert "onboards@example.com" not in emails
