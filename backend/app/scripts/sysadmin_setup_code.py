@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import timedelta
 
 from fastapi import HTTPException
 
+from app.config import settings
 from app.database import SessionLocal
 from app.observability import configure_logging
 from app.services import auth_events, first_run, setup_codes
@@ -41,7 +43,8 @@ def run(email: str | None, *, idp: IdentityProvider | None = None) -> int:
 def _run(email: str | None, idp: IdentityProvider) -> int:
     db = SessionLocal()
     try:
-        if load_system_config(db).state == "unclaimed":
+        state = load_system_config(db).state
+        if state == "unclaimed":
             print(
                 "Setup hasn't been claimed: open the setup wizard (/setup) with the "
                 "setup token from the api log.", file=sys.stderr,
@@ -61,8 +64,22 @@ def _run(email: str | None, idp: IdentityProvider) -> int:
             return 2
         try:
             # An identity under the email that no account holds, such as
-            # one a timed-out run left, is deleted first.
-            first_run.clear_leftover_identity(db, idp, email, keep=account.kratos_identity_id)
+            # one a timed-out run left, is deleted first. Once setup is
+            # complete, accounts are created without the setup lock, so
+            # only one older than reconcile's orphan grace counts.
+            grace = timedelta(minutes=settings.IDENTITY_RECONCILE_ORPHAN_GRACE_MINUTES)
+            first_run.clear_leftover_identity(
+                db, idp, email, keep=account.kratos_identity_id,
+                min_age=grace if state == "ready" else None,
+            )
+        except first_run.LeftoverTooNew:
+            print(
+                f"Kratos has a new identity for {email} that no account holds yet. If "
+                f"no account is being created with that email, run the command again in "
+                f"{settings.IDENTITY_RECONCILE_ORPHAN_GRACE_MINUTES} minutes.",
+                file=sys.stderr,
+            )
+            return 2
         except first_run.EmailHeld:
             print(f"Another account already uses {email}.", file=sys.stderr)
             return 2
@@ -72,7 +89,8 @@ def _run(email: str | None, idp: IdentityProvider) -> int:
         try:
             setup_codes.reset_credentials(db, idp, account, actor=auth_events.ACTOR_CLI)
         except EmailTaken:
-            print(f"Another account already uses {account.email}.", file=sys.stderr)
+            # The rollback reloaded account.email; name the one asked for.
+            print(f"Another account, or a Kratos identity, already uses {email}.", file=sys.stderr)
             return 2
         code = setup_codes.issue(db, idp, account, actor=auth_events.ACTOR_CLI)
         print(

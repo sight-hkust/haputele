@@ -578,6 +578,85 @@ def test_emergency_command_asks_for_an_email_if_there_is_none(
     assert sysadmin_setup_code.run("it@clinic.example", idp=identity) == 0
 
 
+def test_emergency_command_leaves_a_new_identity_alone_once_ready(
+    client, seeded_setup_token, identity, capsys,
+):
+    """Once setup is complete, accounts are created without the setup
+    lock: an identity with the email and no account may be one a create
+    is about to commit. Only one older than the orphan grace is removed."""
+    from datetime import timedelta
+
+    from app.scripts import sysadmin_setup_code
+
+    sysadmin_signed_in(client, seeded_setup_token)
+    pending = identity.create("it@clinic.example")
+    before = identity_of("ops")
+    assert sysadmin_setup_code.run("it@clinic.example", idp=identity) == 2
+    assert "no account holds yet" in capsys.readouterr().err
+    assert pending in identity.identities
+    assert identity_of("ops") == before
+    assert _account().email == SYSADMIN_EMAIL
+
+    identity.identities[pending].created_at -= timedelta(hours=2)
+    assert sysadmin_setup_code.run("it@clinic.example", idp=identity) == 0
+    assert pending not in identity.identities
+    assert _account().email == "it@clinic.example"
+
+
+def test_a_later_sign_in_opens_the_gate_if_the_reload_failed(client, seeded_setup_token):
+    """Setup completed in the database, but the reload after it failed, so
+    this process still gates: the sys-admin's next sign-in reloads."""
+    from app.services import first_run
+    from app.services.system_config import get_system_config
+
+    claim(client, seeded_setup_token)
+    db = SessionLocal()
+    try:
+        db.execute(text("UPDATE system_config SET setup_completed_at = NOW() WHERE id = 1"))
+        db.commit()
+        assert get_system_config().state == "claimed"
+        account = db.get(Account, "ops")
+        assert first_run.complete_on_sign_in(
+            db, account,
+            subject=str(account.kratos_identity_id), session_version=account.session_version,
+        )
+        db.commit()
+        first_run.after_completion(db)
+    finally:
+        db.close()
+    assert get_system_config().state == "ready"
+
+
+def test_reissue_reports_an_email_another_account_took(
+    client, seeded_setup_token, monkeypatch,
+):
+    """The corrected email lost a race on the app's own index: 422
+    setup_email_taken, not Kratos's setup_busy."""
+    from app.routers import setup as setup_router
+    from app.services.accounts import EmailTaken
+
+    claim(client, seeded_setup_token)
+
+    def raced(db, idp, account, *, actor):
+        other = SessionLocal()
+        try:
+            other.execute(text(
+                "INSERT INTO accounts (username, role, email) "
+                "VALUES ('rival', 'admin', 'it@clinic.example')"
+            ))
+            other.commit()
+        finally:
+            other.close()
+        raise EmailTaken
+
+    monkeypatch.setattr(setup_router.setup_codes, "reset_credentials", raced)
+    r = client.post(
+        "/setup/reissue", json={"token": seeded_setup_token, "email": "it@clinic.example"},
+    )
+    assert r.status_code == 422
+    assert _error_code(r) == "setup_email_taken"
+
+
 def test_emergency_command_validates_the_email(capsys):
     from app.scripts import sysadmin_setup_code
 

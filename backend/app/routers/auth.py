@@ -327,8 +327,13 @@ def callback(
     )
     db.commit()
     if completed_setup:
-        first_run.after_completion(db)
-        _logger.info("first-run setup complete: %s signed in", account.username)
+        try:
+            first_run.after_completion(db)
+            _logger.info("first-run setup complete: %s signed in", account.username)
+        except Exception:
+            # Setup is complete in the database; the gate here opens at the
+            # next sys-admin sign-in, or a restart.
+            _logger.exception("first-run setup complete, but the config reload failed")
     response = RedirectResponse(oidc.app_url(next_path), status_code=303)
     set_session_cookies(
         response,

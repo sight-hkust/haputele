@@ -21,7 +21,7 @@ import hashlib
 import logging
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
@@ -51,6 +51,11 @@ SETUP_LOCK_KEY = 223_000_001
 
 class EmailHeld(Exception):
     """Another account's identity signs in with this email."""
+
+
+class LeftoverTooNew(EmailHeld):
+    """No account holds the identity with this email yet, but it's too new
+    to call left over: a request may be about to commit one."""
 
 
 class SignInVoided(Exception):
@@ -99,17 +104,29 @@ def sysadmins(db: Session) -> list[Account]:
 
 
 def clear_leftover_identity(
-    db: Session, idp: IdentityProvider, email: str, *, keep: uuid.UUID | None = None,
+    db: Session,
+    idp: IdentityProvider,
+    email: str,
+    *,
+    keep: uuid.UUID | None = None,
+    min_age: timedelta | None = None,
 ) -> None:
     """Make room in Kratos for `email`.
 
     Registration is off, so only the backend creates identities. One with
-    this email that no account holds is left over from a claim that failed
-    part way: its sessions end and it's deleted, which takes any setup code
-    it was given with it. Deleting rather than adopting it is how a reset
-    works too (#220): Kratos can't revoke a code.
+    this email that no account holds is left over from a claim or reset
+    that failed part way: its sessions end and it's deleted, which takes
+    any setup code it was given with it. Deleting rather than adopting it
+    is how a reset works too (#220): Kratos can't revoke a code.
 
-    Raises `EmailHeld` if an account holds it, unless it's `keep`.
+    "No account holds it" means left over only while nothing else can be
+    creating identities: before setup completes, when the gate and the
+    setup lock leave only the caller. After, pass `min_age` (reconcile's
+    orphan grace): an account create commits after its identity, so a
+    younger one may be about to be held.
+
+    Raises `EmailHeld` if an account holds it, unless it's `keep`, and
+    `LeftoverTooNew` if it's younger than `min_age`.
     """
     found = idp.find_by_email(email)
     if found is None or found.id == keep:
@@ -117,6 +134,10 @@ def clear_leftover_identity(
     holder = db.scalar(select(Account.username).where(Account.kratos_identity_id == found.id))
     if holder is not None:
         raise EmailHeld(email)
+    if min_age is not None and (
+        found.created_at is None or datetime.now(timezone.utc) - found.created_at < min_age
+    ):
+        raise LeftoverTooNew(email)
     _logger.warning("deleting leftover identity %s that holds the sys-admin's email", found.id)
     idp.revoke_sessions(found.id)
     idp.delete(found.id)
@@ -135,13 +156,19 @@ def complete_on_sign_in(
     has a new identity and a new `session_version`, so this sign-in,
     through the old identity with the old version (`subject`,
     `session_version`), raises `SignInVoided` and setup stays claimed.
+
+    Also True, changing nothing, if setup is complete in the database but
+    not in this process (an earlier `after_completion` failed), so the
+    caller reloads it.
     """
     if account.role != SYSADMIN_ROLE or get_system_config().state == "ready":
         return False
     db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SETUP_LOCK_KEY})
     cfg = db.get(SystemConfig, 1, populate_existing=True)
-    if cfg is None or cfg.initialized_at is None or cfg.setup_completed_at is not None:
+    if cfg is None or cfg.initialized_at is None:
         return False
+    if cfg.setup_completed_at is not None:
+        return True
     current = db.execute(
         select(Account.session_version, Account.kratos_identity_id)
         .where(Account.username == account.username)

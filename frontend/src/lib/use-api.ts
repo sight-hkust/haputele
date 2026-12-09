@@ -1200,8 +1200,11 @@ export function useClaimSetup() {
     mutationFn: (body: ClaimSetupRequest) =>
       api<SysAdminSetupResponse>("/setup/claim", { method: "POST", body, skipAuthRedirect: true }),
     // On failure too: a 409 means another tab claimed, or setup completed,
-    // and the wizard follows the status.
-    onSettled: () => qc.invalidateQueries({ queryKey: ["setup", "status"] }),
+    // and the wizard follows the status. Not awaited: the code, shown once,
+    // goes on screen without waiting for the refetch.
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["setup", "status"] });
+    },
   });
 }
 
@@ -1218,7 +1221,9 @@ export function useReissueSetupCode() {
         skipAuthRedirect: true,
       }),
     // A 409 can mean setup completed meanwhile; the wizard follows the status.
-    onError: () => qc.invalidateQueries({ queryKey: ["setup", "status"] }),
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: ["setup", "status"] });
+    },
   });
 }
 

@@ -268,8 +268,11 @@ def _reissue(db: Session, idp: IdentityProvider, body: ReissueIn) -> SysAdminSet
     try:
         setup_codes.reset_credentials(db, idp, account, actor=ACTOR)
     except EmailTaken:
-        # Kratos has the email under an identity made since _make_room:
-        # not by a setup request (they wait for the lock).
+        # The app's email index (another account committed the email), or
+        # Kratos: an identity made since _make_room, not by a setup
+        # request (they wait for the lock).
+        if email_in_use(db, email, username=account.username):
+            raise unprocessable("setup_email_taken")
         raise conflict("setup_busy")
     code = setup_codes.issue(db, idp, account, actor=ACTOR)
     _logger.info("setup code re-issued for sys-admin %s", account.username)
