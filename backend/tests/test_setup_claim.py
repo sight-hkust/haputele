@@ -4,6 +4,7 @@ token lasting until the sys-admin's first sign-in and no longer, and the
 emergency command. `test_setup_flow.py` walks the happy path.
 """
 import pytest
+from sqlalchemy import text
 
 from app.database import SessionLocal
 from app.models import Account, SetupToken
@@ -277,8 +278,6 @@ def test_reissue_after_setup_completes_is_refused_even_if_the_cache_lags(
     """The first sign-in can commit while a re-issue is under way. The
     re-issue checks again under the system_config lock, so it can't reset
     the sys-admin once setup is complete."""
-    from sqlalchemy import text
-
     claim(client, seeded_setup_token)
     before = identity_of("ops")
     db = SessionLocal()
@@ -295,28 +294,113 @@ def test_reissue_after_setup_completes_is_refused_even_if_the_cache_lags(
 
 
 def test_a_sign_in_a_reissue_voided_does_not_complete_setup(client, seeded_setup_token):
-    """A re-issue ends the sys-admin's sessions before the lock goes, so a
-    sign-in minted before it doesn't complete setup."""
+    """A sign-in through the identity a re-issue replaced, or minted with
+    the session_version it bumped, is void: setup stays claimed."""
     from app.services import first_run
 
     claim(client, seeded_setup_token)
-    minted = _account().session_version
+    before = _account()
+    old_subject, minted = str(before.kratos_identity_id), before.session_version
     r = client.post("/setup/reissue", json={"token": seeded_setup_token})
     assert r.status_code == 200, r.text
+    after = _account()
     db = SessionLocal()
     try:
         account = db.get(Account, "ops")
-        assert not first_run.complete_on_sign_in(db, account, minted)
-        db.rollback()
+        for subject, version in [
+            (old_subject, minted),
+            (old_subject, after.session_version),  # read after the reset's first commit
+            (str(after.kratos_identity_id), minted),
+        ]:
+            with pytest.raises(first_run.SignInVoided):
+                first_run.complete_on_sign_in(
+                    db, account, subject=subject, session_version=version,
+                )
+            db.rollback()
     finally:
         db.close()
     assert client.get("/setup/status").json()["state"] == "claimed"
     assert _live_tokens() == 1
 
 
-def test_concurrent_reissues_answer_busy(client, seeded_setup_token, identity, monkeypatch):
-    """Two re-issues can replace the identity at once; the one that loses
-    Kratos's email conflict answers 409 rather than 500."""
+def test_the_first_sign_in_waits_for_a_reissue_in_progress(client, seeded_setup_token):
+    """Completing setup takes the setup lock a re-issue holds throughout,
+    on another connection, so it runs after the re-issue, never during."""
+    import threading
+
+    from app.services import first_run
+
+    claim(client, seeded_setup_token)
+    account = _account()
+    outcome: list[object] = []
+
+    def sign_in():
+        db = SessionLocal()
+        try:
+            acct = db.get(Account, "ops")
+            try:
+                outcome.append(first_run.complete_on_sign_in(
+                    db, acct,
+                    subject=str(account.kratos_identity_id),
+                    session_version=account.session_version,
+                ))
+                db.commit()
+            except first_run.SignInVoided as exc:
+                db.rollback()
+                outcome.append(exc)
+        finally:
+            db.close()
+
+    with first_run.setup_lock():
+        waiting = threading.Thread(target=sign_in)
+        waiting.start()
+        waiting.join(0.5)
+        assert waiting.is_alive(), "completing setup didn't wait for the setup lock"
+        # What a re-issue commits before releasing the lock.
+        db = SessionLocal()
+        try:
+            db.execute(
+                text("UPDATE accounts SET session_version = session_version + 1 WHERE username = 'ops'")
+            )
+            db.commit()
+        finally:
+            db.close()
+    waiting.join(10)
+    assert not waiting.is_alive()
+    assert len(outcome) == 1 and isinstance(outcome[0], first_run.SignInVoided)
+    assert client.get("/setup/status").json()["state"] == "claimed"
+
+
+def test_a_reissue_that_timed_out_in_kratos_converges(
+    client, seeded_setup_token, identity, monkeypatch,
+):
+    """Kratos created the replacement identity, but the reply never came:
+    no account holds it. The next re-issue deletes it and goes on."""
+    from app.services.identity import IdentityUnavailable
+
+    claim(client, seeded_setup_token)
+    real_create = identity.create
+
+    def created_then_timed_out(email, *, active=True):
+        real_create(email, active=active)
+        raise IdentityUnavailable("timed out")
+
+    monkeypatch.setattr(identity, "create", created_then_timed_out)
+    r = client.post("/setup/reissue", json={"token": seeded_setup_token})
+    assert r.status_code == 503, r.text
+    assert _account().kratos_identity_id is None
+    assert len(identity.identities) == 1  # the orphan
+    monkeypatch.setattr(identity, "create", real_create)
+
+    r = client.post("/setup/reissue", json={"token": seeded_setup_token})
+    assert r.status_code == 200, r.text
+    assert len(identity.identities) == 1
+    assert identity_of("ops") is not None
+
+
+def test_reissue_answers_busy_on_a_kratos_conflict(client, seeded_setup_token, identity, monkeypatch):
+    """Kratos has the email under an identity made outside setup since the
+    leftover check: 409 rather than 500. (Re-issues themselves take turns.)"""
     from app.services.identity import IdentityConflict
 
     claim(client, seeded_setup_token)
@@ -478,8 +562,6 @@ def test_emergency_command_asks_for_an_email_if_there_is_none(
 ):
     """A sys-admin from before 0020 can have no login email; the new
     identity needs one."""
-    from sqlalchemy import text
-
     from app.scripts import sysadmin_setup_code
 
     sysadmin_signed_in(client, seeded_setup_token)

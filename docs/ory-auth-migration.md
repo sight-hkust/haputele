@@ -280,7 +280,7 @@ There's no distributed transaction between Kratos and the app.
 | Reject | `sv++` + tombstone + email and identity ID set to NULL, commit → Kratos delete → revoke | Reconcile |
 | Deactivate | `sv++` + flag, commit → Kratos inactive → revoke | Reconcile |
 | Purge | DB delete commit → Kratos delete → revoke → S3 | Reconcile and log |
-| First-run claim | Kratos create (or adopt a leftover) → DB tx → setup code | DB fails → delete the identity; if that fails too, a retried claim adopts it (§3.8) |
+| First-run claim | Kratos create (replacing a leftover) → DB tx → setup code | DB fails → delete the identity; if that fails too, a retried claim replaces it (§3.8) |
 
 ### 3.5 Mail
 
@@ -358,6 +358,7 @@ only /setup is open                          the token can still re-issue the co
    - `/setup/verify-token` only checks the token, so the wizard fails fast before the long form. There is no setup JWT: the wizard keeps the token in memory and sends it with each setup call.
    - `POST /setup/claim` takes the token, the institute settings, the timezones, the consent version and the sys-admin's email, with no password. The backend creates a password-less identity, commits the sys-admin account and `system_config` in one transaction (deleting the identity if that fails), and issues a setup code (24h). The wizard shows the code once and continues to Kratos's recovery page. It's never emailed (D25).
    - **A retried claim is safe.** Registration is off, so only the backend creates identities. One with the sys-admin's email and no account is a leftover from a failed claim: the backend ends its sessions and deletes it, then creates a fresh one. Deleting rather than adopting it takes any password or setup code it held with it, since Kratos can't revoke a code (§3.3). One that belongs to an account gets 422 `setup_email_taken`. If the code can't be issued after the claim commits, the claim stands and the wizard offers a re-issue. [code, #223]
+   - **One change to the sys-admin's identity at a time.** The claim, a re-issue and the emergency command hold a Postgres advisory lock (the setup lock) from start to finish, across their commits. The sys-admin's first sign-in takes the same lock before it writes anything, then completes setup only if its session is still current: the account still has the identity it signed in through, at the `session_version` it was minted with. Otherwise the sign-in fails as expired and setup stays claimed. A re-issue first deletes any identity under the email that no account holds, so one a timed-out Kratos call left doesn't block the next try. [code, #223]
    - **The token stays valid until the first sign-in,** not just until the claim. Otherwise a mistyped email or a closed tab would need shell access to fix. While the system is claimed, `POST /setup/reissue` (the token, and optionally a corrected email) issues a new code. It first ends the identity's sessions and invalidates any password set with the old code, as a reset does (§3.3).
 3. **First sign-in:**
    - The callback, signing in the sys-admin while `setup_completed_at` is null, sets it, consumes the token and deletes the file.
@@ -631,7 +632,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
     - `test_auth_token_errors.py`: tampered or expired cookies, a missing `sv`, and an `oidc_tx` token used as a session → 401;
     - `test_safe_next.py`: `//evil`, `/\evil`, control characters, absolute URLs;
     - `test_setup_codes.py`: every path issues one, admin accounts' codes are never emailed, a reset ends sessions and invalidates the old password;
-    - `test_setup_claim.py`: the gate in each state, the readiness check, a retried claim adopting a leftover identity, re-issue and email correction, the token lasting until the sys-admin's first sign-in and no longer, and the emergency command;
+    - `test_setup_claim.py`: the gate in each state, the readiness check, a retried claim replacing a leftover identity, re-issue racing the first sign-in under the setup lock, a re-issue after a Kratos timeout, re-issue and email correction, the token lasting until the sys-admin's first sign-in and no longer, and the emergency command;
     - `test_courier_delivery.py`: placeholder and suppressed addresses dropped, messages logged;
     - a reject → reapply test with the same email;
     - a capture-session delete test → 409.

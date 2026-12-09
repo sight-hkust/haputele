@@ -90,7 +90,8 @@ export default function SetupPage() {
 type Stage =
   | { kind: "token" }
   | { kind: "configure"; token: string }
-  | { kind: "claimed" }
+  // The token, if this tab has verified it: the re-issue form starts with it.
+  | { kind: "claimed"; token?: string }
   | { kind: "issued"; result: SysAdminSetupResponse; token: string };
 
 // Readiness is polled until Kratos and the OIDC client answer: on a fresh
@@ -112,13 +113,16 @@ function SetupWizard() {
   useEffect(() => setPolling(state !== "ready" && !ready), [state, ready]);
 
   // Completed setup: sign in. Claimed: the sys-admin exists, so the wizard
-  // offers signing in, or a new code. A code just issued stays on screen
-  // whatever the status says.
+  // offers signing in, or a new code; a tab that lost a claim to another
+  // lands here too. A code just issued stays on screen whatever the status
+  // says.
   useEffect(() => {
     if (stage.kind === "issued") return;
     if (state === "ready") router.replace("/login");
-    else if (state === "claimed" && stage.kind !== "claimed") setStage({ kind: "claimed" });
-  }, [state, stage.kind, router]);
+    else if (state === "claimed" && stage.kind !== "claimed") {
+      setStage({ kind: "claimed", token: stage.kind === "configure" ? stage.token : undefined });
+    }
+  }, [state, stage, router]);
 
   const copy = STAGE_COPY[stage.kind];
 
@@ -156,7 +160,9 @@ function SetupWizard() {
               onVerified={(token, state) =>
                 // Claimed already (the status query is stale or failed):
                 // sign in, or a new code, rather than the claim form.
-                setStage(state === "claimed" ? { kind: "claimed" } : { kind: "configure", token })
+                setStage(
+                  state === "claimed" ? { kind: "claimed", token } : { kind: "configure", token },
+                )
               }
             />
           )}
@@ -170,6 +176,7 @@ function SetupWizard() {
           )}
           {stage.kind === "claimed" && (
             <ClaimedStage
+              knownToken={stage.token}
               onIssued={(result, token) => setStage({ kind: "issued", result, token })}
             />
           )}
@@ -326,6 +333,7 @@ function TokenField({
 const BACKEND_ERROR_TO_FIELD: Record<string, string> = {
   email_taken: "email",
   setup_email_taken: "email",
+  setup_email_required: "email",
   email_invalid: "email",
   email_too_long: "email",
   email_required: "email",
@@ -672,13 +680,15 @@ function NoCodeYet({
 // ── Claimed: sign in, or a new code ──────────────────────────────────
 
 function ClaimedStage({
+  knownToken,
   onIssued,
 }: {
+  knownToken?: string;
   onIssued: (result: SysAdminSetupResponse, token: string) => void;
 }) {
   const reissue = useReissueSetupCode();
   const [open, setOpen] = useState(false);
-  const [token, setToken] = useState("");
+  const [token, setToken] = useState(knownToken ?? "");
   const [email, setEmail] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
 

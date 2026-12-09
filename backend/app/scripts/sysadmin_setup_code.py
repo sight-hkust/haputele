@@ -23,7 +23,7 @@ from fastapi import HTTPException
 from app.database import SessionLocal
 from app.observability import configure_logging
 from app.services import auth_events, first_run, setup_codes
-from app.services.accounts import EmailRequired, EmailTaken, change_email, email_in_use
+from app.services.accounts import EmailTaken, change_email, email_in_use
 from app.services.credentials import validate_new_email
 from app.services.identity import IdentityError, IdentityProvider, get_identity_provider
 from app.services.system_config import load_system_config
@@ -31,6 +31,14 @@ from app.services.system_config import load_system_config
 
 def run(email: str | None, *, idp: IdentityProvider | None = None) -> int:
     idp = idp or get_identity_provider()
+    # Like a re-issue: one change to the sys-admin's identity at a time,
+    # and a first sign-in through the identity it replaces doesn't
+    # complete setup.
+    with first_run.setup_lock():
+        return _run(email, idp)
+
+
+def _run(email: str | None, idp: IdentityProvider) -> int:
     db = SessionLocal()
     try:
         if load_system_config(db).state == "unclaimed":
@@ -44,22 +52,25 @@ def run(email: str | None, *, idp: IdentityProvider | None = None) -> int:
             print("There's no sys-admin account.", file=sys.stderr)
             return 2
         account = found[0]
-        if email is not None and email != account.email:
-            if email_in_use(db, email, username=account.username):
-                print(f"Another account already uses {email}.", file=sys.stderr)
-                return 2
-            try:
-                first_run.clear_leftover_identity(db, idp, email, keep=account.kratos_identity_id)
-            except first_run.EmailHeld:
-                print(f"Another account already uses {email}.", file=sys.stderr)
-                return 2
+        email = email or account.email
+        if email is None:
+            print("The sys-admin has no login email: run again with --email.", file=sys.stderr)
+            return 2
+        if email != account.email and email_in_use(db, email, username=account.username):
+            print(f"Another account already uses {email}.", file=sys.stderr)
+            return 2
+        try:
+            # An identity under the email that no account holds, such as
+            # one a timed-out run left, is deleted first.
+            first_run.clear_leftover_identity(db, idp, email, keep=account.kratos_identity_id)
+        except first_run.EmailHeld:
+            print(f"Another account already uses {email}.", file=sys.stderr)
+            return 2
+        if email != account.email:
             # Committed with the reset's first commit, which ends their sessions.
             change_email(db, account, email)
         try:
             setup_codes.reset_credentials(db, idp, account, actor=auth_events.ACTOR_CLI)
-        except EmailRequired:
-            print("The sys-admin has no login email: run again with --email.", file=sys.stderr)
-            return 2
         except EmailTaken:
             print(f"Another account already uses {account.email}.", file=sys.stderr)
             return 2

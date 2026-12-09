@@ -27,10 +27,10 @@ type ClaimSetupClaimPostResponses = {
  * settings, deleting the identity if that fails (§3.4); then a setup
  * code. A retried claim finds the identity a failed one left and
  * replaces it. The token stays valid until the sys-admin first signs in.
- * The `system_config` row is locked from the start, through the Kratos
- * calls, so claims run one at a time: a second one waits, then finds
- * the system claimed. Otherwise it could take the first one's new
- * identity, not yet held by an account, for a leftover and delete it.
+ * It holds the setup lock (`first_run.setup_lock`) throughout, so claims
+ * run one at a time: a second one waits, then finds the system claimed.
+ * Otherwise it could take the first one's new identity, not yet held by
+ * an account, for a leftover and delete it.
  * @summary Claim
  */
 export function claimSetupClaimPost<ThrowOnError extends boolean = true>(options: Options<({

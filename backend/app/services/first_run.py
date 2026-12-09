@@ -20,16 +20,19 @@ from __future__ import annotations
 import hashlib
 import logging
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from ..database import engine
 from ..models import Account, SetupToken, SystemConfig
 from . import auth_events
 from .identity import IdentityProvider
-from .system_config import reload_system_config
+from .system_config import get_system_config, reload_system_config
 
 
 _logger = logging.getLogger("haputele.first_run")
@@ -39,9 +42,37 @@ SYSADMIN_ROLE = "sys-admin"
 # as to the log. Only its hash is in the database.
 SETUP_TOKEN_FILE = Path("/data/setup-token")
 
+# Postgres advisory lock: one change to the sys-admin's identity at a time
+# (the claim, a re-issue, the emergency command), and setup completes only
+# between them. A row lock wouldn't do: a reset commits part way, which
+# would release it while the old identity can still sign in.
+SETUP_LOCK_KEY = 223_000_001
+
 
 class EmailHeld(Exception):
     """Another account's identity signs in with this email."""
+
+
+class SignInVoided(Exception):
+    """The sys-admin was reset (a re-issue, or the emergency command) while
+    they were signing in: the session this sign-in minted is already void."""
+
+
+@contextmanager
+def setup_lock() -> Iterator[None]:
+    """Hold the setup lock for the block, across its commits: on its own
+    connection, at session level. Waits for a holder to finish."""
+    with engine.connect() as lock:
+        lock.execute(text("SELECT pg_advisory_lock(:k)"), {"k": SETUP_LOCK_KEY})
+        try:
+            yield
+        finally:
+            try:
+                lock.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": SETUP_LOCK_KEY})
+            except Exception:
+                # Closing the connection releases the lock; don't pool it.
+                lock.invalidate()
+                raise
 
 
 def token_hash(token: str) -> str:
@@ -91,26 +122,32 @@ def clear_leftover_identity(
     idp.delete(found.id)
 
 
-def complete_on_sign_in(db: Session, account: Account, session_version: int) -> bool:
+def complete_on_sign_in(
+    db: Session, account: Account, *, subject: str, session_version: int,
+) -> bool:
     """End first-run setup if this is the sys-admin signing in while the
     system is claimed: `setup_completed_at` is set and the token consumed,
     in the caller's transaction. True if it did; call `after_completion`
     once that commits.
 
-    `session_version` is the one the new session was minted with. A
-    re-issue that ran meanwhile (`POST /setup/reissue`) holds the row lock
-    until it has ended the sys-admin's sessions; if it has, this sign-in
-    is already void and setup stays claimed.
+    It waits for the setup lock (until the transaction ends), so it runs
+    before or after a re-issue, never during one. After one, the account
+    has a new identity and a new `session_version`, so this sign-in,
+    through the old identity with the old version (`subject`,
+    `session_version`), raises `SignInVoided` and setup stays claimed.
     """
-    if account.role != SYSADMIN_ROLE:
+    if account.role != SYSADMIN_ROLE or get_system_config().state == "ready":
         return False
-    cfg = db.get(SystemConfig, 1, with_for_update=True, populate_existing=True)
+    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SETUP_LOCK_KEY})
+    cfg = db.get(SystemConfig, 1, populate_existing=True)
     if cfg is None or cfg.initialized_at is None or cfg.setup_completed_at is not None:
         return False
-    current = db.scalar(select(Account.session_version).where(Account.username == account.username))
-    if current != session_version:
-        _logger.warning("sys-admin %s was reset during their sign-in; setup stays claimed", account.username)
-        return False
+    current = db.execute(
+        select(Account.session_version, Account.kratos_identity_id)
+        .where(Account.username == account.username)
+    ).one()
+    if current.session_version != session_version or str(current.kratos_identity_id) != subject:
+        raise SignInVoided
     now = datetime.now(timezone.utc)
     cfg.setup_completed_at = now
     cfg.updated_at = now

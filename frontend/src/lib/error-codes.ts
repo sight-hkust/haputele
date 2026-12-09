@@ -66,7 +66,8 @@ const MESSAGES: Record<string, string> = {
   setup_token_invalid:
     "That setup token isn't valid. Check the api container logs for the current banner.",
   setup_email_taken: "Another account already uses that email address.",
-  setup_busy: "Another setup request changed the sys-admin at the same moment. Try again.",
+  setup_busy: "Kratos already has an identity with that email. Try again in a moment.",
+  setup_email_required: "Enter the sys-admin's sign-in email.",
   setup_sysadmin_missing:
     "The sys-admin account is missing. Run the emergency setup-code command on the server.",
   setup_timezone_invalid: "That timezone isn't recognised. Pick one from the list.",

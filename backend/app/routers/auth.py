@@ -308,13 +308,23 @@ def callback(
         _logger.warning("sign-in by %s: Kratos session too old (auth_time)", account.username)
         return fail(SIGN_IN_EXPIRED, subject, account)
 
+    # The sys-admin's first sign-in ends first-run setup (§3.8). Before any
+    # write: it waits for the setup lock, and a re-issue holding that lock
+    # may need this account's row (an undetectable deadlock, as the lock is
+    # on another connection).
+    try:
+        completed_setup = first_run.complete_on_sign_in(
+            db, account, subject=subject, session_version=minted_version,
+        )
+    except first_run.SignInVoided:
+        db.rollback()
+        _logger.warning("sign-in by %s voided by a setup-code re-issue", account.username)
+        return fail(SIGN_IN_EXPIRED, subject, account)
     amr = claims.get("amr")
     auth_events.record(
         db, auth_events.SIGNED_IN, account=account, actor=account.username,
         detail={"amr": amr} if isinstance(amr, list) else None,
     )
-    # The sys-admin's first sign-in ends first-run setup (§3.8).
-    completed_setup = first_run.complete_on_sign_in(db, account, minted_version)
     db.commit()
     if completed_setup:
         first_run.after_completion(db)

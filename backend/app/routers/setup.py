@@ -150,10 +150,10 @@ def claim(
     code. A retried claim finds the identity a failed one left and
     replaces it. The token stays valid until the sys-admin first signs in.
 
-    The `system_config` row is locked from the start, through the Kratos
-    calls, so claims run one at a time: a second one waits, then finds
-    the system claimed. Otherwise it could take the first one's new
-    identity, not yet held by an account, for a leftover and delete it.
+    It holds the setup lock (`first_run.setup_lock`) throughout, so claims
+    run one at a time: a second one waits, then finds the system claimed.
+    Otherwise it could take the first one's new identity, not yet held by
+    an account, for a leftover and delete it.
     """
     if get_system_config().state != "unclaimed":
         raise conflict("setup_already_claimed")
@@ -168,7 +168,14 @@ def claim(
         raise unprocessable("setup_institute_phone_required")
     for zone in (body.appTimezone, body.exportTimezone):
         _require_timezone(zone)
+    with first_run.setup_lock():
+        return _claim(db, idp, body, address_lines)
 
+
+def _claim(
+    db: Session, idp: IdentityProvider, body: ClaimIn, address_lines: list[str],
+) -> SysAdminSetupOut:
+    institute = body.instituteIdentity
     cfg = db.get(SystemConfig, 1, with_for_update=True, populate_existing=True)
     if cfg is None:
         # 0006 inserts id=1; defensive against a hand-edited database.
@@ -218,20 +225,25 @@ def reissue(
     does any password chosen with them: the identity is replaced, as in a
     reset (§3.3).
 
-    The `system_config` row is locked and the state and token checked
-    again under it, so a re-issue can't start once the sys-admin's first
-    sign-in has completed setup. The lock lasts until the reset's first
-    commit, which ends the sys-admin's sessions (and saves a corrected
-    email), so a sign-in racing it doesn't complete setup either
+    It holds the setup lock throughout and checks the state and token
+    again under it, so it runs before or after the sys-admin's first
+    sign-in completes setup, never during it, and one at a time. A
+    sign-in through the identity it replaced doesn't complete setup
     (`first_run.complete_on_sign_in`).
 
-    If Kratos fails part way, the request fails and a retry converges; a
-    corrected email the app saved meanwhile reaches Kratos with the
-    replacement identity, or reconcile's email restore (#222).
+    If Kratos fails part way, the request fails and a retry converges: it
+    first clears an identity under the sys-admin's email that no account
+    holds, such as one a timed-out create left.
     """
     if get_system_config().state != "claimed":
         raise conflict("setup_not_claimed")
-    cfg = db.get(SystemConfig, 1, with_for_update=True, populate_existing=True)
+    _require_token(db, body.token)
+    with first_run.setup_lock():
+        return _reissue(db, idp, body)
+
+
+def _reissue(db: Session, idp: IdentityProvider, body: ReissueIn) -> SysAdminSetupOut:
+    cfg = db.get(SystemConfig, 1, populate_existing=True)
     if cfg is None or cfg.initialized_at is None:
         raise conflict("setup_not_claimed")
     if cfg.setup_completed_at is not None:
@@ -243,17 +255,21 @@ def reissue(
         _logger.error("claimed system with %d sys-admin accounts", len(candidates))
         raise conflict("setup_sysadmin_missing")
     account = candidates[0]
-    if body.email is not None and body.email != account.email:
-        if email_in_use(db, body.email, username=account.username):
-            raise unprocessable("setup_email_taken")
-        _make_room(db, idp, body.email, keep=account.kratos_identity_id)
+    email = body.email or account.email
+    if email is None:
+        raise unprocessable("setup_email_required")
+    if email != account.email and email_in_use(db, email, username=account.username):
+        raise unprocessable("setup_email_taken")
+    _make_room(db, idp, email, keep=account.kratos_identity_id)
+    if email != account.email:
         # The app's copy, committed with the reset's first commit; the
         # identity is replaced next, with this email.
-        change_email(db, account, body.email)
+        change_email(db, account, email)
     try:
         setup_codes.reset_credentials(db, idp, account, actor=ACTOR)
     except EmailTaken:
-        # Another re-issue replaced the identity at the same moment.
+        # Kratos has the email under an identity made since _make_room:
+        # not by a setup request (they wait for the lock).
         raise conflict("setup_busy")
     code = setup_codes.issue(db, idp, account, actor=ACTOR)
     _logger.info("setup code re-issued for sys-admin %s", account.username)

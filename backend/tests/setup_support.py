@@ -43,7 +43,10 @@ def complete_setup(username: str) -> None:
     try:
         account = db.get(Account, username)
         assert account is not None
-        assert first_run.complete_on_sign_in(db, account, account.session_version)
+        assert first_run.complete_on_sign_in(
+            db, account,
+            subject=str(account.kratos_identity_id), session_version=account.session_version,
+        )
         db.commit()
         first_run.after_completion(db)
     finally:

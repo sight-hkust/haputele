@@ -1199,7 +1199,9 @@ export function useClaimSetup() {
   return useMutation({
     mutationFn: (body: ClaimSetupRequest) =>
       api<SysAdminSetupResponse>("/setup/claim", { method: "POST", body, skipAuthRedirect: true }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["setup", "status"] }),
+    // On failure too: a 409 means another tab claimed, or setup completed,
+    // and the wizard follows the status.
+    onSettled: () => qc.invalidateQueries({ queryKey: ["setup", "status"] }),
   });
 }
 
@@ -1207,6 +1209,7 @@ export function useClaimSetup() {
  *  corrected email. Earlier codes, and any password chosen with one, stop
  *  working. */
 export function useReissueSetupCode() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: ReissueSetupCodeRequest) =>
       api<SysAdminSetupResponse>("/setup/reissue", {
@@ -1214,6 +1217,8 @@ export function useReissueSetupCode() {
         body,
         skipAuthRedirect: true,
       }),
+    // A 409 can mean setup completed meanwhile; the wizard follows the status.
+    onError: () => qc.invalidateQueries({ queryKey: ["setup", "status"] }),
   });
 }
 
