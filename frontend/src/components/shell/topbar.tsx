@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { LogOut } from "lucide-react";
+import { LogOut, ShieldCheck } from "lucide-react";
 
 import { BrandLogo } from "@/components/brand/brand-logo";
-import { Button } from "@/components/primitives/button";
+import { Button, buttonVariants } from "@/components/primitives/button";
 import { RoleBadge } from "@/components/shell/role-badge";
 import { ROLE_HOMES, useAuth } from "@/lib/auth";
+import { cn } from "@/lib/cn";
 import { confirmPendingChanges } from "@/lib/use-unsaved-changes";
 
 export function Topbar() {
@@ -30,6 +31,15 @@ export function Topbar() {
           <span className="hidden text-sm text-[var(--muted-foreground)] md:inline">
             {session.username}
           </span>
+          {/* Password changes live in Kratos's settings flow (/settings), outside the app shell. */}
+          <Link
+            href="/settings"
+            aria-label="Account security"
+            className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "min-h-11 min-w-11")}
+          >
+            <ShieldCheck className="h-4 w-4" aria-hidden />
+            <span className="hidden sm:inline">Account security</span>
+          </Link>
           <Button
             variant="ghost"
             size="sm"
