@@ -206,7 +206,7 @@ def test_sysadmin_cannot_reset_own_password_here(client, seeded_setup_token):
     # Still signed in, and the password still works.
     assert client.get("/auth/me").status_code == 200
     r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 204
+    assert r.status_code == 200
     _login_ops(client)
 
 

@@ -47,6 +47,11 @@ type ApiOptions = Omit<RequestInit, "body"> & {
   // returned by /setup/verify-token. Coexists with the cookie-based
   // session — the server picks the one its endpoint expects.
   auth?: string;
+  // Send to this origin's /api (the Next rewrite, or Caddy in prod) even
+  // when NEXT_PUBLIC_API_URL points elsewhere. For routes whose cookies
+  // are scoped to /api/auth/ (the ID token logout hands to Hydra), which a
+  // request to another origin's /auth/ would never carry.
+  sameOrigin?: boolean;
 };
 
 // Read a cookie by name from document.cookie. Returns null on the server
@@ -65,7 +70,7 @@ export function readCookie(name: string): string | null {
 }
 
 export async function api<T = unknown>(path: string, options: ApiOptions = {}): Promise<T> {
-  const { body, headers, skipAuthRedirect, auth, ...rest } = options;
+  const { body, headers, skipAuthRedirect, auth, sameOrigin, ...rest } = options;
   const method = (rest.method ?? "GET").toUpperCase();
 
   const finalHeaders: Record<string, string> = {
@@ -105,7 +110,7 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
   // response"; the react-query retry policy treats it as transient.
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, init);
+    res = await fetch(`${sameOrigin ? "/api" : API_URL}${path}`, init);
   } catch {
     throw new ApiError(0, "network_error");
   }

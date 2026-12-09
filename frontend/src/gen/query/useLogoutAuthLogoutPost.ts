@@ -5,6 +5,7 @@
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
 import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { LogoutOut } from '../types/LogoutOut'
 import { logoutAuthLogoutPost } from '../clients/logoutAuthLogoutPost'
 import { mutationOptions } from '@tanstack/react-query'
 
@@ -12,7 +13,7 @@ export const logoutAuthLogoutPostMutationKey = () => [{ url: '/auth/logout' }] a
 
 export function logoutAuthLogoutPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
         const mutationKey = logoutAuthLogoutPostMutationKey()
-        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+        return mutationOptions<LogoutOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
     body?: never | undefined;
     path?: never | undefined;
     query?: never | undefined;

@@ -11,6 +11,7 @@ import { IdentityLoading, IdentityScreen, QuietLink } from "@/components/ory/ide
 import { Button, buttonVariants } from "@/components/primitives/button";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { ApiError } from "@/lib/api";
+import { endAppSession } from "@/lib/auth";
 import { explainError } from "@/lib/error-codes";
 import {
   endKratosSession,
@@ -235,6 +236,9 @@ function SignedIn({ onSignedOut }: { onSignedOut: () => void }) {
           setLeaving(true);
           setError(null);
           try {
+            // Both sessions: an app session left behind would still open the
+            // other person's dashboard from this computer.
+            await endAppSession();
             await endKratosSession();
             onSignedOut();
           } catch (err) {

@@ -1,4 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { LoginFlowToJSON, type LoginFlow } from "@ory/client-fetch";
+import { http, HttpResponse, type RequestHandler } from "msw";
+import { userEvent, within } from "storybook/test";
+import * as flows from "../ory/flows";
 import { Screen } from "../screen";
 import { scenario } from "../scenario";
 
@@ -12,22 +16,75 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+// Sign-in (#221) is Kratos's login flow for Hydra's challenge: /login?flow=…
+// fetches it from Kratos's public API, which MSW answers on the same-origin
+// path Storybook forces (.storybook/main.ts). A right password continues to
+// Hydra and the API's callback, which would leave the preview, so these stop
+// short of it. The callback's refusals arrive as /login?error=….
+const K = flows.KRATOS;
+function signInScreen(path: string, handlers: RequestHandler[] = []) {
+  const base = scenario({ role: null, path });
+  return { ...base, msw: { handlers: [...handlers, ...base.msw.handlers] } };
+}
+const loginFlow = (flow: LoginFlow) =>
+  http.get(`${K}/self-service/login/flows`, () => HttpResponse.json(LoginFlowToJSON(flow)));
+
 export const RoleEntry: Story = { args: { path: "/" }, parameters: scenario() };
 export const Login: Story = {
-  args: { path: "/login" },
-  parameters: scenario({ role: null, path: "/login" }),
+  args: { path: `/login?flow=${flows.signIn.id}` },
+  parameters: signInScreen("/login", [loginFlow(flows.signIn)]),
 };
-export const InvalidCredentials: Story = {
-  args: { path: "/login" },
-  parameters: scenario({ role: null, path: "/login", loginError: "invalid_credentials" }),
+export const WrongPassword: Story = {
+  args: { path: `/login?flow=${flows.signIn.id}` },
+  parameters: signInScreen("/login", [
+    loginFlow(flows.signIn),
+    http.post(`${K}/self-service/login`, () =>
+      HttpResponse.json(LoginFlowToJSON(flows.signInWrongPassword), { status: 400 }),
+    ),
+  ]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByLabelText("Email"), flows.EMAIL);
+    await userEvent.type(canvas.getByLabelText("Password", { exact: true }), "not-my-password");
+    await userEvent.click(canvas.getByRole("button", { name: /^Sign in$/ }));
+    await canvas.findByText("Incorrect email or password. Try again.");
+  },
+};
+export const ConfirmItsYouAfterSetupCode: Story = {
+  args: { path: `/login?flow=${flows.signInConfirm.id}` },
+  parameters: signInScreen("/login", [loginFlow(flows.signInConfirm)]),
+};
+export const AccountDisabledAtSignIn: Story = {
+  args: { path: `/login?flow=${flows.signIn.id}` },
+  parameters: signInScreen("/login", [
+    loginFlow(flows.signIn),
+    http.post(`${K}/self-service/login`, () =>
+      HttpResponse.json(flows.identityDisabled, { status: 401 }),
+    ),
+  ]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByLabelText("Email"), flows.EMAIL);
+    await userEvent.type(canvas.getByLabelText("Password", { exact: true }), "a-long-passphrase");
+    await userEvent.click(canvas.getByRole("button", { name: /^Sign in$/ }));
+    await canvas.findByText(/This account has been disabled/);
+  },
 };
 export const DoctorAwaitingApproval: Story = {
-  args: { path: "/login" },
-  parameters: scenario({ role: null, path: "/login", loginError: "account_pending_approval" }),
+  args: { path: "/login?error=account_pending_approval" },
+  parameters: signInScreen("/login"),
 };
 export const DoctorRejected: Story = {
-  args: { path: "/login" },
-  parameters: scenario({ role: null, path: "/login", loginError: "account_rejected" }),
+  args: { path: "/login?error=account_rejected" },
+  parameters: signInScreen("/login"),
+};
+export const SignInExpired: Story = {
+  args: { path: "/login?error=sign_in_expired" },
+  parameters: signInScreen("/login"),
+};
+export const SignInServiceDown: Story = {
+  args: { path: "/login?error=identity_unavailable" },
+  parameters: signInScreen("/login"),
 };
 export const FirstRunSetup: Story = {
   args: { path: "/setup" },

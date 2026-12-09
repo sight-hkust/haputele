@@ -28,7 +28,6 @@ export type ScenarioOptions = {
   initialized?: boolean;
   sessionConsent?: boolean;
   livekitUnavailable?: boolean;
-  loginError?: string;
   captureExpired?: boolean;
 };
 
@@ -257,24 +256,15 @@ export function createHandlers(options: ScenarioOptions = {}) {
         return role
           ? json({ username: `demo.${role.replace("-", "")}`, role })
           : errorResponse("unauthorized", 401);
-      if (path === "/auth/login" && method === "POST") {
-        if (options.loginError)
-          return errorResponse(
-            options.loginError,
-            options.loginError === "invalid_credentials" ? 401 : 403,
-          );
-        const input = await body();
-        role = options.role ?? "healthworker";
-        return json({
-          username: input.username,
-          role,
-          expiresAt: new Date(Date.now() + 28800000).toISOString(),
-        });
-      }
+      // Sign-in goes through Kratos and Hydra (#221), outside the preview; see
+      // the login stories. Logout has no Hydra ID token to hand back here,
+      // so the app ends the Kratos session through the API instead.
       if (path === "/auth/logout" && method === "POST") {
         role = null;
-        return new HttpResponse(null, { status: 204 });
+        return json({ redirectTo: null });
       }
+      if (path === "/auth/kratos/sign-out" && method === "POST")
+        return new HttpResponse(null, { status: 204 });
 
       if (path === "/patients" && method === "GET") {
         const search = (url.searchParams.get("search") ?? "").toLowerCase();

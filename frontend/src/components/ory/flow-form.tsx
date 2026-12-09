@@ -174,6 +174,10 @@ function FlowField({
   const messagesId = `${id}-messages`;
   const invalid = node.messages.some((m) => m.type === "error");
   const isCode = attributes.name === "code";
+  // The login identifier is the email address, though Kratos sends a text
+  // input without autocomplete [verified-live]: let password managers and
+  // phone keyboards treat it as one.
+  const isIdentifier = attributes.name === "identifier";
   const props = {
     id,
     name: attributes.name,
@@ -186,10 +190,17 @@ function FlowField({
     autoFocus,
     // Recovery and setup codes are six digits: bring up the number pad, and let
     // the OS offer a code it just received.
-    inputMode: isCode ? ("numeric" as const) : undefined,
+    inputMode: isCode ? ("numeric" as const) : isIdentifier ? ("email" as const) : undefined,
+    autoCapitalize: isIdentifier ? "none" : undefined,
     autoComplete:
       attributes.autocomplete ??
-      (isCode ? "one-time-code" : attributes.type === "email" ? "email" : "off"),
+      (isCode
+        ? "one-time-code"
+        : isIdentifier
+          ? "username"
+          : attributes.type === "email"
+            ? "email"
+            : "off"),
     "aria-invalid": invalid || undefined,
     "aria-describedby": node.messages.length > 0 ? messagesId : undefined,
   };

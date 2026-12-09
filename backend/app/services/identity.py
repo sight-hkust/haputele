@@ -329,9 +329,9 @@ class OryIdentityProvider:
             self._kratos, "DELETE", f"/admin/identities/{identity_id}/sessions",
             ok=(204, 404),
         )
-        # Hydra's login sessions ("remember me" at the authorization step).
-        # The app doesn't persist them today; this keeps a revocation
-        # complete if that ever changes.
+        # Hydra's login sessions: Hydra remembers Kratos-driven logins and
+        # would otherwise sign the person in again without asking
+        # [verified-live, #221].
         self._call(
             self._hydra, "DELETE", "/admin/oauth2/auth/sessions/login",
             ok=(204, 404), params={"subject": str(identity_id)},

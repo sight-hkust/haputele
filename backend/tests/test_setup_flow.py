@@ -149,7 +149,7 @@ def test_full_setup_flow(client, seeded_setup_token):
 
     # Logout clears both cookies (the unsafe verb takes the CSRF header).
     r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 204
+    assert r.status_code == 200
     assert not client.cookies.get("session"), "session cookie should be cleared"
     # A protected route now refuses us.
     r = client.get("/auth/me")

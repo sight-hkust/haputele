@@ -419,7 +419,7 @@ def test_logout_works_for_a_revoked_session(client, healthworker_account, login_
     _set_account(username, disabled_at=datetime.now(timezone.utc))
 
     r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 204, r.text
+    assert r.status_code == 200, r.text
     assert client.cookies.get("session") is None
 
 

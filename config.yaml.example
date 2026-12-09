@@ -28,6 +28,20 @@ COOKIE_DOMAIN: ""
 # empty when frontend and API share an origin via the Next /api rewrite.
 CORS_ALLOW_ORIGINS: ""
 
+# --- Signing in through Ory Hydra (docs/ory-auth-migration.md §5.1) ---
+# The issuer and URIs are what the browser sees; the token endpoint and JWKS
+# are fetched over HYDRA_PUBLIC_INTERNAL_URL. Prod uses the same-origin
+# sub-path, e.g. https://<domain>/.ory/hydra/.
+OIDC_ISSUER: http://localhost:4444/
+HYDRA_PUBLIC_INTERNAL_URL: http://hydra:4444
+HYDRA_ADMIN_URL: http://hydra:4445
+KRATOS_ADMIN_URL: http://kratos:4434
+OIDC_CLIENT_ID: haputele-web
+OIDC_CLIENT_SECRET: change-me
+OIDC_REDIRECT_URI: http://localhost:3000/api/auth/callback
+OIDC_POST_LOGOUT_REDIRECT_URI: http://localhost:3000/login
+KRATOS_SESSION_LIFESPAN_MIN: 480
+
 # --- First-run seed defaults ---
 # Only consulted by the /setup wizard and seed.py; runtime reads from the
 # system_config DB row after /setup/initialize succeeds.
