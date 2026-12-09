@@ -82,7 +82,10 @@ IDENTITY_UNAVAILABLE = "identity_unavailable"  # Hydra or Kratos didn't answer
 ACCOUNT_NOT_FOUND = "account_not_found"  # a Kratos identity with no account
 
 # A session shorter than this isn't worth minting: the Kratos sign-in it
-# would come from is about to end (see the callback).
+# would come from is about to end (see the callback). A login Hydra
+# remembers can't carry an auth_time older than the lifespan: Kratos
+# v26.2.0 accepts Hydra logins with RememberFor = its session lifespan
+# (upstream hydra/hydra.go:94), so the remembered login ends with it.
 _MIN_SESSION_SECONDS = 60
 
 

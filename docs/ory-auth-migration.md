@@ -78,7 +78,7 @@
   - **Hydra does remember Kratos-driven logins** (`remember=true` rows in `hydra_oauth2_authentication_session`, linked to the Kratos session) [verified-live, #221; Phase 0 saw the table empty]. With a remembered login, Hydra asks with `skip=true` and Kratos accepts at once. Without one, Kratos still has its session but forces a refresh: a password prompt with the identifier hidden (message 1010003), which `/login` shows as "Welcome back".
     - So a revocation must end Hydra's login sessions as well as Kratos's; `IdentityProvider.revoke_sessions` does both.
     - If Hydra remembers person A in a browser whose Kratos session is gone, the next person B is asked for a password twice: Hydra restarts the login when the subject changes, and Kratos then asks B to confirm [verified-live, #221]. Ending only the Kratos session (Kratos's own logout, or the admin API) leaves Hydra's.
-    - Keep the `auth_time` cap: a remembered login can outlive one Kratos session [inferred].
+    - A remembered login doesn't outlive its `auth_time` plus the Kratos lifespan: Kratos v26.2.0 accepts Hydra logins with `remember_for` set to its session lifespan (upstream `hydra/hydra.go:94`) [code]. The `auth_time` cap stays as a backstop, for a `KRATOS_SESSION_LIFESPAN_MIN` shorter than Kratos's.
 - **Revocation: `accounts.session_version`,** carried as the `sv` claim and checked in `current_user` with one primary-key read.
   - **What bumps it:** admin disable, reset, delete and "sign out everywhere"; doctor reject, deactivate and purge; Kratos webhooks after a settings password change or a recovery.
   - **A token without `sv` is invalid.** Deploying Phase 1 therefore signs everyone out once.
