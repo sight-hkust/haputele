@@ -99,6 +99,28 @@
         enabled: true
         state: started
 
+    # The compose `edge` network has IPv6 (#236), so Docker turns IPv6
+    # forwarding on. With forwarding on, Linux ignores IPv6 router
+    # advertisements unless accept_ra is 2, so a VM that learns its IPv6
+    # route from them would lose it when the route expired. 2 accepts them
+    # either way, and changes nothing while forwarding is off.
+    - name: Keep accepting IPv6 router advertisements once Docker forwards IPv6
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/60-haputele-ipv6-ra.conf
+        mode: "0644"
+        content: |
+          # Managed by Ansible (deployment/ansible/playbook.yml), #236.
+          net.ipv6.conf.default.accept_ra = 2
+          net.ipv6.conf.{{ ipv6_iface }}.accept_ra = 2
+      vars:
+        ipv6_iface: "{{ (ansible_default_ipv6 | default({})).interface | default(ansible_default_ipv4.interface) }}"
+      register: ipv6_ra
+
+    - name: Apply the router-advertisement setting now
+      ansible.builtin.command: sysctl -p /etc/sysctl.d/60-haputele-ipv6-ra.conf
+      when: ipv6_ra.changed
+      changed_when: true
+
     - name: Create app + data directories
       ansible.builtin.file:
         path: "{{ item }}"
