@@ -10,7 +10,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
-from ..observability import request_id_var
+from ..observability import client_ip_var, request_id_var
 
 
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -46,6 +46,7 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
         request_id = _normalize(request.headers.get(REQUEST_ID_HEADER))
         request.state.request_id = request_id
         token = request_id_var.set(request_id)
+        ip_token = client_ip_var.set(request.client.host if request.client else None)
         start = time.perf_counter()
         try:
             try:
@@ -68,3 +69,4 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
             # Reset only after the access log line, so the line itself is
             # still tagged with this request's id.
             request_id_var.reset(token)
+            client_ip_var.reset(ip_token)
