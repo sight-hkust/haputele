@@ -109,3 +109,26 @@ def test_refuses_an_empty_secret(hydra, monkeypatch):
     monkeypatch.setattr(settings, "OIDC_CLIENT_SECRET", "")
     with pytest.raises(RuntimeError):
         script.ensure(admin, public)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        httpx.Response(400, json=["invalid_grant"]),
+        httpx.Response(400, json="invalid_grant"),
+        httpx.Response(502, text="<html>Bad gateway</html>"),
+    ],
+    ids=["json-array", "json-string", "not-json"],
+)
+def test_a_token_endpoint_reply_that_is_not_an_error_object_means_rewrite(hydra, reply):
+    """It says nothing about the secret: the script rewrites the client
+    with the secret it has instead of crashing."""
+    fake, admin, public = hydra
+    assert script.ensure(admin, public) == "created"
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return reply if request.url.path == "/oauth2/token" else fake.handle(request)
+
+    odd_public = httpx.Client(base_url="http://hydra", transport=httpx.MockTransport(handle))
+    assert script.secret_works(odd_public) is False
+    assert script.ensure(admin, odd_public) == "updated (client_secret)"

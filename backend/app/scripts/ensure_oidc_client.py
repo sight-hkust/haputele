@@ -87,10 +87,13 @@ def secret_works(public: httpx.Client) -> bool:
         headers={"Authorization": "Basic " + base64.b64encode(credentials.encode()).decode()},
     )
     try:
-        error = response.json().get("error")
+        body = response.json()
     except ValueError:
-        error = None
-    return error == "invalid_grant"
+        body = None
+    # Anything but Hydra's error object (a proxy's page, a JSON array) says
+    # nothing about the secret, so it counts as not working: the client is
+    # rewritten with the secret, which is safe.
+    return isinstance(body, dict) and body.get("error") == "invalid_grant"
 
 
 def ensure(admin: httpx.Client, public: httpx.Client) -> str:
