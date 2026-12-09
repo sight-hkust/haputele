@@ -10,6 +10,7 @@ import { FlowForm, type FlowFormValues } from "@/components/ory/flow-form";
 import { IdentityLoading, IdentityScreen, QuietLink } from "@/components/ory/identity-screen";
 import { Button, buttonVariants } from "@/components/primitives/button";
 import { ErrorBanner } from "@/components/primitives/error-banner";
+import { endAppSession } from "@/lib/auth";
 import { explainError } from "@/lib/error-codes";
 import {
   followKratosRedirect,
@@ -230,6 +231,9 @@ function SignedIn({ email }: { email: string | null }) {
           setLeaving(true);
           setError(null);
           try {
+            // Both sessions: an app session left behind would still open the
+            // other person's dashboard from this computer.
+            await endAppSession();
             await signOutOfKratos(`${window.location.origin}/recovery`);
           } catch {
             setError(explainError("network_error"));

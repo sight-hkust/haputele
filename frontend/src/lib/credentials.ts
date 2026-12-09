@@ -85,30 +85,3 @@ export function passwordLengthError(value: string): string | null {
 export function newPasswordError(value: string): string | null {
   return passwordError(value) ?? passwordLengthError(value);
 }
-
-/**
- * Diagnostic hint shown only AFTER a failed sign-in.
- *
- * Login submits verbatim and the backend deliberately returns the same
- * `invalid_credentials` for every failure mode, so it can never tell us that
- * whitespace was the cause. We inspect what was typed and offer the most
- * likely explanation — which the user cannot do themselves for a password,
- * because the field is masked.
- *
- * The two fields differ in how certain we can be:
- *  - username: no stored username can contain whitespace (derived usernames
- *    are `[a-z0-9._-]`, and a DB constraint covers every new or updated
- *    row), so whitespace here is definitely wrong.
- *  - password: edge whitespace is only *probably* wrong — an account created
- *    before this policy may genuinely have it stored. Worded as a possibility
- *    so it doesn't mislead the very users it exists to help.
- */
-export function loginWhitespaceHint(username: string, password: string): string | null {
-  if (/\s/.test(username)) {
-    return "Your username contains a space. Usernames never do — remove it and try again.";
-  }
-  if (password !== password.trim()) {
-    return "Your password starts or ends with a space. If that wasn't deliberate, remove it and try again.";
-  }
-  return null;
-}

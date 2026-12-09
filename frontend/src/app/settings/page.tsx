@@ -10,7 +10,7 @@ import { FlowForm, FlowMessages, type FlowFormValues } from "@/components/ory/fl
 import { IdentityLoading, IdentityScreen, QuietLink } from "@/components/ory/identity-screen";
 import { Button, buttonVariants } from "@/components/primitives/button";
 import { ErrorBanner } from "@/components/primitives/error-banner";
-import { ROLE_HOMES, useAuth } from "@/lib/auth";
+import { ROLE_HOMES, endAppSession, useAuth } from "@/lib/auth";
 import { explainError } from "@/lib/error-codes";
 import {
   followKratosRedirect,
@@ -32,10 +32,11 @@ import {
 //   - /settings        : the topbar link. Create a flow with an AJAX call rather
 //     than a navigation: settings needs a session, so the "valid session
 //     detected" trap of §3.6 can't happen, and a signed-out visitor gets a 401
-//     here instead of a redirect into a Kratos login flow that /login can't
-//     render until #221.
+//     here and a "Sign in" button rather than a bare redirect.
 // Kratos enforces privileged_session_max_age (5 minutes): a password change on
-// an older session gets 403 session_refresh_required.
+// an older session gets 403 session_refresh_required, with Kratos's refresh
+// login to follow. /login renders it ("Confirm it's you") and Kratos comes back
+// here afterwards.
 
 type State =
   | { kind: "loading" }
@@ -78,6 +79,16 @@ function Settings() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The id of the flow on screen, so writing it into the URL doesn't refetch it.
   const held = useRef<string | null>(null);
+  const { session } = useAuth();
+
+  // A code signs its owner in to Kratos, but this browser may still hold
+  // someone else's app session (shared clinic computers). End it, so nothing
+  // here (the logo, a bookmark) opens their dashboard; signing in afterwards
+  // gets the code owner's own.
+  const viaCode = state.kind === "flow" && state.viaCode;
+  useEffect(() => {
+    if (viaCode && session) void endAppSession();
+  }, [viaCode, session]);
 
   const show = useCallback(
     (flow: SettingsFlow, notice?: UiText) => {
@@ -160,10 +171,14 @@ function Settings() {
       const { status, body } = await kratosFailure(err);
       const id = kratosErrorId(body);
       if (status === 400 && isKratosFlow(body)) return show(body as SettingsFlow);
-      // #221: follow kratosRedirect(body) (Kratos's refresh login, which comes
-      // back here) once /login renders Kratos login flows.
-      if (status === 403 && id === "session_refresh_required")
+      if (status === 403 && id === "session_refresh_required") {
+        // Kratos's refresh login, rendered by /login, which comes back here.
+        // Not for someone who came with a code: they have no password to
+        // confirm, so they start over with a new code instead.
+        const refresh = kratosRedirect(body);
+        if (refresh && !state.viaCode) return followKratosRedirect(refresh);
         return setState({ kind: "refresh-required" });
+      }
       if (status === 401) return setState({ kind: "signed-out" });
       if (status === 422 && kratosRedirect(body))
         return followKratosRedirect(kratosRedirect(body) as string);
@@ -261,9 +276,10 @@ function SignedOut() {
 }
 
 // The 5-minute privileged window (kratos.yml) closed before the password was
-// saved. Someone who came here with a setup code has no password to sign in
-// with: they start over with a code, which needs this session gone first
-// (Kratos won't start a recovery while one is alive).
+// saved, for someone who came here with a setup code (anyone else confirms
+// their password on /login instead). They have no password to sign in with:
+// they start over with a code, which needs this session gone first (Kratos
+// won't start a recovery while one is alive).
 function RefreshRequired() {
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -290,6 +306,7 @@ function RefreshRequired() {
             setLeaving(true);
             setError(null);
             try {
+              await endAppSession();
               await signOutOfKratos(`${window.location.origin}/recovery`);
             } catch {
               setError(explainError("network_error"));

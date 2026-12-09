@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import "./unsaved-navigation";
 
+import type { LogoutOut } from "@/gen/types";
 import { ApiError, api } from "./api";
 
 export type Role = "admin" | "doctor" | "healthworker" | "sys-admin";
@@ -85,23 +86,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [attempt]);
 
   const login = useCallback((s: Session) => {
-    // Called by the login form after a 200 from /auth/login. The cookies
-    // are already set by the browser; we just mirror the returned user
-    // info into React state for the UI.
+    // Called by the setup wizard once it has signed the first sys-admin in.
+    // The cookies are already set by the browser; we just mirror the
+    // returned user info into React state for the UI. (Sign-in through
+    // Hydra lands on a fresh document, which the bootstrap above reads.)
     setSession(s);
   }, []);
 
   const logout = useCallback(async () => {
-    try {
-      await api("/auth/logout", { method: "POST", skipAuthRedirect: true });
-    } catch {
-      // Best-effort: leave this document even if the session already expired
-      // or the backend is unavailable. Auth bootstrap will recheck any cookie.
-    }
+    const redirectTo = await endAppSession();
     // Keep the React session intact until this document unloads. Clearing it
     // first lets the still-mounted protected layout turn the old pathname into
     // `/login?next=...`, causing the next same-role login to resume that route.
     // Replacing the document also discards every in-memory cached query.
+    if (redirectTo) {
+      // Hydra's logout (plan §2.4) ends the Kratos session too, then lands on
+      // /login. Without that, /login would sign the same person straight back
+      // in through the live Kratos session.
+      window.location.replace(redirectTo);
+      return;
+    }
+    // No ID token to hand Hydra (a session from the setup wizard, or none at
+    // all, as on /login's "Not you?"): end this browser's Kratos session, if
+    // there is one, through the API. The browser never calls Kratos's own
+    // logout endpoints: they aren't on the production allowlist (plan §8.5).
+    await endKratosSession();
     window.location.replace("/login");
   }, []);
 
@@ -125,6 +134,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Clear this browser's app session cookies (POST /auth/logout, which needs no
+ * valid session). Returns Hydra's logout URL when the session came from Hydra,
+ * else null. Never throws: if the session already expired or the backend is
+ * unavailable, there's nothing more to do here, and the auth bootstrap will
+ * recheck any cookie left behind.
+ *
+ * On its own this leaves the Kratos session alive. Pages that sign someone out
+ * of a shared computer end that too (`logout` below, `endKratosSession`).
+ */
+export async function endAppSession(): Promise<string | null> {
+  try {
+    const { redirectTo } = await api<LogoutOut>("/auth/logout", {
+      method: "POST",
+      skipAuthRedirect: true,
+    });
+    return redirectTo;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * End the Kratos session this browser's cookie names, through the API
+ * (`POST /auth/kratos/sign-out`, #220), which uses Kratos's admin API. Never
+ * throws: with no Kratos session there's nothing to end.
+ */
+export async function endKratosSession(): Promise<void> {
+  try {
+    await api("/auth/kratos/sign-out", { method: "POST", skipAuthRedirect: true });
+  } catch {
+    // Nothing to end, or the API is unreachable: /login shows what's left.
+  }
+}
+
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within <AuthProvider>");
@@ -139,28 +183,12 @@ export const ROLE_HOMES: Record<Role, string> = {
 };
 
 // First URL segment → role. The sys-admin role uses the "sysadmin" segment
-// (no hyphen) because Next route folders can't contain hyphens. Single source
-// of truth for the (app) layout guard and the login redirect.
+// (no hyphen) because Next route folders can't contain hyphens. The (app)
+// layout guard uses it to send a wrong-role path to the role's home, e.g. a
+// doctor's stale `?next=/doctor/…` that a health worker then signed in with.
 export const SEGMENT_TO_ROLE: Record<string, Role> = {
   admin: "admin",
   doctor: "doctor",
   healthworker: "healthworker",
   sysadmin: "sys-admin",
 };
-
-// Does this path live in the given role's section? Every protected page lives
-// under a role segment, so a path that doesn't match the user's role is one
-// they don't belong on.
-export function pathMatchesRole(pathname: string, role: Role): boolean {
-  if (!pathname.startsWith("/") || pathname.startsWith("//")) return false;
-  const segment = pathname.split("/").filter(Boolean)[0];
-  return segment !== undefined && SEGMENT_TO_ROLE[segment] === role;
-}
-
-// Where to send a user after sign-in: honour an explicit `?next=` only when it
-// belongs to their own role, otherwise fall back to their home. This stops a
-// stale or cross-role `next` (e.g. a doctor's 401 left `?next=/doctor`, then a
-// health worker signs in) from bouncing them through another role's page.
-export function resolveLoginRedirect(nextParam: string | null, role: Role): string {
-  return nextParam && pathMatchesRole(nextParam, role) ? nextParam : ROLE_HOMES[role];
-}
