@@ -357,6 +357,9 @@ services:
     logging: *journal
     image: caddy:2-alpine
     restart: unless-stopped
+    # The Caddyfile's checksum (env.j2): recreated when it changes.
+    labels:
+      haputele.config-checksum: ${CADDY_CONFIG_CHECKSUM}
     volumes:
       - /opt/haputele/Caddyfile:/etc/caddy/Caddyfile:ro
       - /opt/caddy/data:/data
@@ -371,6 +374,8 @@ services:
       - api
       - frontend
       - livekit
+      - kratos
+      - hydra
 
 volumes:
   api_data:

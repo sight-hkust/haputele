@@ -19,6 +19,15 @@ Start Caddy with low limits, and run the probe at most once a minute:
       --profile ory -f docker-compose.yml -f ory/spikes/subpath/compose.yml up -d --wait kratos hydra caddy
     python3 ory/spikes/subpath/probe.py
 
+The production Caddyfile (deployment/ansible/templates/Caddyfile.j2, #239)
+is probed the same way. Point it there with ORIGIN (an https origin uses
+SSL_CERT_FILE's CA), the limits it was rendered with, and SECOND_CLIENT, a
+container on another address that can reach SECOND_ORIGIN:
+
+    ORIGIN=https://haputele.internal LOGIN_EVENTS=5 RECOVERY_EVENTS=3 \\
+      RECOVERY_GLOBAL_EVENTS=5 SECOND_CLIENT=rh-tool \\
+      SECOND_ORIGIN=https://haputele.internal python3 probe.py
+
 Standard library only. Exits non-zero on any failure.
 """
 import http.client
@@ -28,16 +37,26 @@ import re
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.cookiejar import CookieJar
 from typing import Any
 
-HOST, PORT = "localhost", 8080
-ORIGIN = f"http://{HOST}:{PORT}"
+ORIGIN = os.environ.get("ORIGIN", "http://localhost:8080")
+_origin = urllib.parse.urlsplit(ORIGIN)
+HTTPS, HOST = _origin.scheme == "https", _origin.hostname
+PORT = _origin.port or (443 if HTTPS else 80)
 K, H = "/.ory/kratos/public", "/.ory/hydra"
-LIMIT = 5  # LOGIN_EVENTS the stack was started with
-RECOVERY_LIMIT, RECOVERY_GLOBAL = 3, 5  # RECOVERY_EVENTS, RECOVERY_GLOBAL_EVENTS
-CADDY = f"{os.environ.get('COMPOSE_PROJECT_NAME', 'haputele-spike')}-caddy-1"
+# The limits Caddy was started with.
+LIMIT = int(os.environ.get("LOGIN_EVENTS", "5"))
+RECOVERY_LIMIT = int(os.environ.get("RECOVERY_EVENTS", "3"))
+RECOVERY_GLOBAL = int(os.environ.get("RECOVERY_GLOBAL_EVENTS", "5"))
+# A container on another client address, and the origin as it reaches it:
+# by default Caddy's own container, on its plain-HTTP listener.
+SECOND_CLIENT = os.environ.get(
+    "SECOND_CLIENT", f"{os.environ.get('COMPOSE_PROJECT_NAME', 'haputele-spike')}-caddy-1"
+)
+SECOND_ORIGIN = os.environ.get("SECOND_ORIGIN", f"http://127.0.0.1:{PORT}")
 failures = 0
 
 
@@ -49,7 +68,7 @@ def check(label, ok, detail=""):
 
 def raw_status(method, path, headers=None):
     """Send `path` byte for byte (urllib would normalise it)."""
-    conn = http.client.HTTPConnection(HOST, PORT, timeout=10)
+    conn = (http.client.HTTPSConnection if HTTPS else http.client.HTTPConnection)(HOST, PORT, timeout=10)
     conn.putrequest(method, path, skip_accept_encoding=True)
     for name, value in {"Accept": "application/json", **(headers or {})}.items():
         conn.putheader(name, value)
@@ -154,19 +173,20 @@ status, _, _ = call("POST", rpath, {"method": "code", "email": "nobody@example.o
 check("a cross-site recovery POST is refused", status == 404, f"status {status}")
 
 
-def from_caddy():
-    """A recovery POST from inside Caddy's container: another client address."""
-    out = subprocess.run(["docker", "exec", CADDY, "wget", "-S", "-q", "-O", "/dev/null",
+def from_second_client():
+    """A recovery POST from SECOND_CLIENT's container: another client address."""
+    out = subprocess.run(["docker", "exec", SECOND_CLIENT, "wget", "-S", "-q", "-O", "/dev/null",
+                          "--no-check-certificate",
                           "--header", "Content-Type: application/json", "--header", "Accept: application/json",
                           "--post-data", json.dumps({"method": "code", "email": "nobody@example.org"}),
-                          f"http://127.0.0.1:{PORT}{rpath}"], capture_output=True, text=True)
+                          f"{SECOND_ORIGIN}{rpath}"], capture_output=True, text=True)
     found = re.findall(r"HTTP/1\.1 (\d{3})", out.stderr)
     return int(found[-1]) if found else None
 
 
 host = [call("POST", rpath, {"method": "code", "email": "nobody@example.org", "csrf_token": rtoken})[0]
         for _ in range(RECOVERY_LIMIT - 1)]  # the refused cross-site POST counted too
-other = [from_caddy() for _ in range(RECOVERY_LIMIT)]
+other = [from_second_client() for _ in range(RECOVERY_LIMIT)]
 check(f"the host stays under its own limit of {RECOVERY_LIMIT}", 429 not in host, f"{host}")
 check(f"a second address is cut off by the global cap of {RECOVERY_GLOBAL} before its own limit",
       429 not in other[:RECOVERY_GLOBAL - RECOVERY_LIMIT] and other[-1] == 429, f"{other}")

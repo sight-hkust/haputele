@@ -284,3 +284,67 @@ def test_every_production_container_logs_to_the_journal(compose):
         }, name
     reconcile = prod["services"]["identity-reconcile"]["environment"]
     assert reconcile["AUTH_EVENTS_RETENTION_DAYS"] == "${AUTH_EVENTS_RETENTION_DAYS:-365}"
+
+
+def _caddy_directives(text: str) -> str:
+    """The Caddyfile without its comments."""
+    return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+
+
+def _matcher_paths(text: str, name: str) -> set[str]:
+    block = text[text.index(f"@{name} {{") : text.index("}", text.index(f"@{name} {{"))]
+    return {p for line in block.splitlines() if line.strip().startswith("path ") for p in line.split()[1:]}
+
+
+def _zones(text: str) -> dict[str, tuple[str, str]]:
+    """zone name -> (path it limits, key)."""
+    zones = {}
+    for name, body in re.findall(r"zone (\w+) \{(.*?)\n\t\t\}", text, re.DOTALL):
+        path = re.search(r"path (\S+)", body).group(1)
+        key = re.search(r"key (\S+)", body).group(1)
+        zones[name] = (path, key)
+    return zones
+
+
+def test_caddy_serves_ory_exactly_as_phase_0_verified():
+    """Production's Caddyfile (#239) proxies the same paths, with the same
+    cross-site check and rate-limit zones, as the spike that probe.py and
+    smoke.py verified (ory/spikes/subpath/Caddyfile, plan §8.5)."""
+    import yaml as _yaml
+
+    group_vars = _yaml.safe_load((DEPLOY / "ansible/group_vars/all.yml").read_text())
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
+    prod = _caddy_directives(
+        env.from_string((TEMPLATES / "Caddyfile.j2").read_text()).render(
+            domain="haputele.example", FRONTEND_BASE_URL=APP,
+            caddy_rate_limits=group_vars["caddy_rate_limits"],
+        )
+    )
+    spike = _caddy_directives((ROOT / "ory/spikes/subpath/Caddyfile").read_text())
+
+    for name in ("kratos", "hydra"):
+        assert _matcher_paths(prod, name) == _matcher_paths(spike, name), name
+    # Writes only from this origin's own pages (plan §2.5).
+    checks = re.findall(r"expression `(.*)`", prod)
+    assert checks == [c.replace("http://localhost:8080", APP) for c in re.findall(r"expression `(.*)`", spike)]
+    assert len(checks) == 2
+    assert _zones(prod) == _zones(spike)
+    for zone, events in (
+        ("kratos_login", "login"), ("kratos_recovery_ip", "recovery"),
+        ("kratos_recovery_all", "recovery_all"), ("kratos_settings", "settings"),
+    ):
+        block = prod[prod.index(f"zone {zone} {{") :]
+        assert re.search(r"events (\d+)", block).group(1) == str(group_vars["caddy_rate_limits"][events])
+    assert "order rate_limit before handle" in prod
+    assert "handle /.ory/* {\n\t\trespond 404" in prod
+    assert "wrap json" in prod
+    # The api's internal listener (Kratos's webhook and courier) stays
+    # unreachable from outside.
+    assert "8001" not in prod
+
+
+def test_caddy_is_recreated_when_its_config_changes(compose):
+    _, prod = compose
+    assert prod["services"]["caddy"]["labels"] == {
+        "haputele.config-checksum": "${CADDY_CONFIG_CHECKSUM}"
+    }

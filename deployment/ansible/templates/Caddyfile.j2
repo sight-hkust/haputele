@@ -5,26 +5,145 @@
 # point at this VM's public IP and ports 80+443 reachable. Upstreams use the
 # docker compose service names (not 127.0.0.1) since Caddy resolves them over
 # the compose network.
+#
+# Needs the Caddy build with the rate-limit module (deployment/caddy/, #235);
+# stock Caddy refuses `rate_limit`.
+{
+	# Nothing reloads Caddy through its API: the playbook recreates the
+	# container when this file changes.
+	admin off
+	order rate_limit before handle
+}
+
 {{ domain }} {
-    # Strip /livekit so the signaling WS (e.g. /livekit/rtc) reaches the server
-    # at /rtc. handle_path must match subpaths, not just bare /livekit.
-    handle_path /livekit/* {
-        reverse_proxy livekit:7880
-    }
+	# JSON access logs, to the host's journal (#240): every request, so a
+	# 429 and the client it refused are on record (plan §8.7). Caddy already
+	# leaves out cookies and Authorization; the one-time codes and verifiers
+	# of the OAuth2 round trip, in URLs and redirects, are left out too.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>uri query {
+				replace code REDACTED
+				replace login_verifier REDACTED
+				replace consent_verifier REDACTED
+				replace logout_verifier REDACTED
+			}
+			resp_headers>Location query {
+				replace code REDACTED
+				replace login_verifier REDACTED
+				replace consent_verifier REDACTED
+				replace logout_verifier REDACTED
+			}
+		}
+	}
 
-    # Backend routers are mounted without an /api prefix (auth lives at /auth,
-    # etc.), mirroring the next.config.mjs rewrite that strips /api in dev.
-    # handle_path strips the prefix; a plain handle would forward /api/* verbatim
-    # and 404 at the backend.
-    #
-    # Only api:8000. Never add a route to api:8001: that is the api's internal
-    # listener for Kratos's webhook and courier (plan §2.7), and the public app
-    # on 8000 has no /internal routes, so nothing here can reach them.
-    handle_path /api/* {
-        reverse_proxy api:8000
-    }
+	# Kratos and Hydra are served on this origin, under /.ory/ (plan §2.7),
+	# as Phase 0 verified (ory/spikes/subpath/). Kratos has no rate limits
+	# of its own (plan §3.7), so they're here. Caddy is the edge and sees
+	# each client's own address (#236), IPv6 included. Clinic staff often
+	# share one public IP, so the per-IP limits are generous. The limits run
+	# before routing, so refused requests count too.
+	rate_limit {
+		# Password guessing.
+		zone kratos_login {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/login
+			}
+			key {remote_host}
+			events {{ caddy_rate_limits.login }}
+			window 1m
+		}
+		# A recovery POST either mails a code or checks one (6 digits). Per
+		# IP, and across all IPs, so an attacker spread over many addresses
+		# can neither guess codes nor flood a mailbox. While the global cap
+		# is hit, recovery and setup codes wait for everyone (plan §3.7);
+		# sign-in doesn't.
+		zone kratos_recovery_ip {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/recovery
+			}
+			key {remote_host}
+			events {{ caddy_rate_limits.recovery }}
+			window 1m
+		}
+		zone kratos_recovery_all {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/recovery
+			}
+			key recovery
+			events {{ caddy_rate_limits.recovery_all }}
+			window 1m
+		}
+		# Password changes need a session already; per IP is enough.
+		zone kratos_settings {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/settings
+			}
+			key {remote_host}
+			events {{ caddy_rate_limits.settings }}
+			window 1m
+		}
+	}
 
-    handle {
-        reverse_proxy frontend:3000
-    }
+	# Only the paths a browser needs (plan §8.5, D1): Kratos's login,
+	# recovery and settings flows and its error page. Everything else under
+	# /.ory/ is a 404, so a bug in an endpoint we don't use isn't reachable;
+	# server-to-server calls (Hydra's token endpoint and JWKS, the admin
+	# APIs) go over the compose networks instead. A write must come from
+	# this origin's own pages (plan §2.5): no cross-site or same-site
+	# Sec-Fetch-Site, and no foreign Origin. Kratos's own CSRF check stays.
+	@kratos {
+		path /.ory/kratos/public/self-service/login/browser /.ory/kratos/public/self-service/login/flows /.ory/kratos/public/self-service/login
+		path /.ory/kratos/public/self-service/recovery/browser /.ory/kratos/public/self-service/recovery/flows /.ory/kratos/public/self-service/recovery
+		path /.ory/kratos/public/self-service/settings/browser /.ory/kratos/public/self-service/settings/flows /.ory/kratos/public/self-service/settings
+		path /.ory/kratos/public/self-service/errors
+		expression `{method} in ["GET", "HEAD"] || ({header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "{{ FRONTEND_BASE_URL }}"])`
+	}
+	handle @kratos {
+		uri strip_prefix /.ory/kratos/public
+		reverse_proxy kratos:4433
+	}
+
+	# Hydra's authorization endpoint (the login and consent round trips) and
+	# RP-initiated logout, which also ends the Kratos session.
+	@hydra {
+		path /.ory/hydra/oauth2/auth /.ory/hydra/oauth2/sessions/logout
+		expression `{method} in ["GET", "HEAD"] || ({header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "{{ FRONTEND_BASE_URL }}"])`
+	}
+	handle @hydra {
+		uri strip_prefix /.ory/hydra
+		reverse_proxy hydra:4444
+	}
+
+	handle /.ory/* {
+		respond 404
+	}
+
+	# Strip /livekit so the signaling WS (e.g. /livekit/rtc) reaches the server
+	# at /rtc. handle_path must match subpaths, not just bare /livekit.
+	handle_path /livekit/* {
+		reverse_proxy livekit:7880
+	}
+
+	# Backend routers are mounted without an /api prefix (auth lives at /auth,
+	# etc.), mirroring the next.config.mjs rewrite that strips /api in dev.
+	# handle_path strips the prefix; a plain handle would forward /api/* verbatim
+	# and 404 at the backend.
+	#
+	# Only api:8000. Never add a route to api:8001: that is the api's internal
+	# listener for Kratos's webhook and courier (plan §2.7), and the public app
+	# on 8000 has no /internal routes, so nothing here can reach them.
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
 }

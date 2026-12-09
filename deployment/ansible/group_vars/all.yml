@@ -63,6 +63,16 @@ AUTH_EVENTS_RETENTION_DAYS: "365"
 # by size so it can't fill the disk.
 journald_max_retention: 90day
 journald_max_use: 2G
+
+# Caddy's limits on Kratos's POSTs, per minute (Caddyfile.j2, plan §3.7,
+# #239). Per client address, except recovery_all, which caps recovery
+# across all of them: past it, recovery and setup codes wait for everyone.
+caddy_rate_limits:
+  login: 30
+  recovery: 10
+  recovery_all: 30
+  settings: 10
+
 # The playbook migrates a fresh Ory database itself but stops before an
 # upgrade's migrations. After backing up the kratos and hydra databases,
 # rerun it with -e ory_migrate_upgrade=true.

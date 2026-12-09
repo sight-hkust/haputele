@@ -222,9 +222,24 @@
             - courier.jsonnet
           register: kratos_files
 
-        # The checksums become labels on the kratos and hydra containers, so
-        # `up` recreates one exactly when its config changed: it notices a
-        # change in a container's definition, not in a file it mounts.
+        # Checked with the image that will serve it before it replaces the
+        # live file: stock Caddy lacks the rate-limit module (#235), and a
+        # Caddyfile it refuses would take the site down when `up` recreates
+        # Caddy. The deploy stops here instead, with the old Caddy serving.
+        - name: Render Caddyfile
+          ansible.builtin.template:
+            src: Caddyfile.j2
+            dest: "{{ app_dir }}/Caddyfile"
+            mode: "0644"
+            validate: >-
+              docker run --rm --network none -v %s:/etc/caddy/Caddyfile:ro {{ docker_image_caddy }}
+              caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          register: caddyfile
+
+        # The checksums become labels on the kratos, hydra and caddy
+        # containers, so `up` recreates one exactly when its config changed:
+        # it notices a change in a container's definition, not in a file it
+        # mounts.
         - name: Render .env
           ansible.builtin.template:
             src: env.j2
@@ -236,12 +251,7 @@
                   + kratos_files.results | map(attribute='checksum') | list) | join(',') | hash('sha1') }}
             hydra_config_checksum: >-
               {{ ory_config.results | selectattr('item.name', 'equalto', 'hydra') | map(attribute='checksum') | first }}
-
-        - name: Render Caddyfile
-          ansible.builtin.template:
-            src: Caddyfile.j2
-            dest: "{{ app_dir }}/Caddyfile"
-            mode: "0644"
+            caddy_config_checksum: "{{ caddyfile.checksum }}"
 
         - name: Copy the database init script
           ansible.builtin.copy:
