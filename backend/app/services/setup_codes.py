@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..models import Account, Doctor
 from ..schemas import SetupCodeOut
-from .accounts import commit, ensure_identity
+from .accounts import EmailRequired, commit, ensure_identity
 from .credentials import is_placeholder_email
 from .email import is_configured as email_configured, send_templated
 from .identity import IdentityProvider, SetupCode
@@ -68,7 +68,12 @@ def reset_credentials(db: Session, idp: IdentityProvider, account: Account) -> N
     until the replacement is committed; the caller's retry creates it. The
     replacement starts inactive if the account is disabled or its doctor
     deactivated, as the old identity was. Follow with `issue`.
+
+    Raises `EmailRequired` before changing anything if the account has no
+    login email (a row from before 0020): the replacement needs one.
     """
+    if not account.email:
+        raise EmailRequired
     revoke_sessions(account)
     # An account from before #220 may still have a local password, which
     # the local login (until #224) would go on accepting.

@@ -87,6 +87,7 @@ export type { QueueEntryOut, QueueEntryOutPriorityEnumKey, QueueEntryOutSourceEn
 export type { QueueEntryUpdate, QueueEntryUpdatePriorityKey } from './QueueEntryUpdate'
 export type { ReConsentIn } from './ReConsentIn'
 export type { ReferralEntry } from './ReferralEntry'
+export type { ReissueSetupCodeIn } from './ReissueSetupCodeIn'
 export type { RequeueOnCancel, RequeueOnCancelPriorityEnumKey, RequeueOnCancelSourceEnumKey } from './RequeueOnCancel'
 export type { RevokeConsentIn } from './RevokeConsentIn'
 export type { SessionConsentIn } from './SessionConsentIn'

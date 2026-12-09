@@ -86,6 +86,12 @@ class SetupCodeIn(BaseModel):
     emailSetupCode: bool = False
 
 
+class ReissueSetupCodeIn(SetupCodeIn):
+    """A doctor's new setup code is emailed unless the request says not
+    to, with or without a body."""
+    emailSetupCode: bool = True
+
+
 class SetupCodeOut(BaseModel):
     """A setup code: a Kratos recovery code the user redeems to choose a
     password (D28). Shown once; the app keeps no copy."""

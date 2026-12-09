@@ -236,11 +236,23 @@ def test_resetting_an_account_from_before_kratos_gives_it_an_identity(client, sy
     assert r.status_code == 401
 
 
-def test_an_account_without_an_email_cannot_be_reset(sysadmin):
+def test_an_account_without_an_email_cannot_be_reset(client, sysadmin, identity):
     _seed("no_email", "healthworker", password="Old-Password-1234")
-    r = sysadmin.post("/accounts/no_email/reset-password", headers=_csrf(sysadmin))
+    before = _account("no_email")
+    ops = dict(client.cookies)
+    their_session = sign_in(client, "no_email")
+    use_cookies(client, ops)
+
+    r = client.post("/accounts/no_email/reset-password", headers=_csrf(client))
     assert r.status_code == 422
     assert r.json()["detail"]["error"] == "email_required"
+    # Refused before anything changed: not signed out, password intact.
+    after = _account("no_email")
+    assert after.password == before.password
+    assert after.session_version == before.session_version
+    assert identity.calls == []
+    use_cookies(client, their_session)
+    assert client.get("/auth/me").status_code == 200
 
 
 def test_the_sysadmin_changes_their_own_password_in_kratos_not_here(sysadmin):
@@ -298,6 +310,14 @@ def test_a_legacy_doctor_create_shows_a_code_and_awaits_setup(sysadmin, identity
     assert invite.consumed_at is None
 
 
+def test_creating_a_doctor_issues_a_code_for_the_identity_it_just_made(sysadmin, identity):
+    r = sysadmin.post("/doctors", json=_doctor_body("al@clinic.example"), headers=_csrf(sysadmin))
+    assert r.status_code == 201, r.text
+    # Nothing to replace yet: no revoke or delete, so creating a doctor
+    # doesn't depend on Hydra either.
+    assert [c for c, _ in identity.calls] == ["create", "issue_setup_code"]
+
+
 def test_a_legacy_doctor_create_can_email_the_code(sysadmin, email_env, captured_emails):
     r = sysadmin.post(
         "/doctors", json=_doctor_body("ben@clinic.example", emailSetupCode=True),
@@ -337,6 +357,17 @@ def test_reissuing_ends_the_earlier_codes_and_supersedes_the_old_invite(sysadmin
     ]
     first, second = _invites(doctor["id"])
     assert first.consumed_at is not None and second.consumed_at is None
+
+
+def test_a_reissue_with_an_empty_body_is_still_emailed(sysadmin, email_env, captured_emails):
+    doctor = sysadmin.post("/doctors", json=_doctor_body("cz@clinic.example"), headers=_csrf(sysadmin)).json()
+    r = sysadmin.post(f"/doctors/{doctor['id']}/invites", json={}, headers=_csrf(sysadmin))
+    assert r.status_code == 200, r.text
+    assert r.json()["delivery"] == "emailed"
+    r = sysadmin.post(
+        f"/doctors/{doctor['id']}/invites", json={"emailSetupCode": False}, headers=_csrf(sysadmin),
+    )
+    assert r.json()["delivery"] == "shown"
 
 
 def test_resetting_a_doctor_signs_them_out_and_kills_the_password(client, sysadmin, identity):
@@ -419,6 +450,25 @@ def test_onboarding_returns_a_code_to_the_browser(client, sysadmin, identity):
     # Still in the approval queue: the code doesn't make it "awaiting setup".
     r = sysadmin.get(f"/doctors/{doctor_id}")
     assert r.json()["onboardingStatus"] == "awaiting_approval"
+
+
+def test_resetting_an_unapproved_doctor_keeps_them_in_the_approval_queue(client, sysadmin):
+    raw = _invite_new_doctor(client, "fay@clinic.example")
+    client.post(f"/doctor-onboarding/{raw}", json=_onboarding_body())
+    db = SessionLocal()
+    try:
+        doctor_id = db.scalar(select(Doctor.doctor_id).where(Doctor.email == "fay@clinic.example"))
+    finally:
+        db.close()
+
+    r = sysadmin.post(f"/doctors/{doctor_id}/reset-password", headers=_csrf(sysadmin))
+    assert r.status_code == 200, r.text
+    # The reset records a live rotation invite, but approval comes first:
+    # Approve/Reject show only for awaiting_approval.
+    assert len([i for i in _invites(doctor_id) if i.consumed_at is None]) == 1
+    assert sysadmin.get(f"/doctors/{doctor_id}").json()["onboardingStatus"] == "awaiting_approval"
+    pending = sysadmin.get("/doctors", params={"status": "awaiting_approval"}).json()
+    assert doctor_id in [d["id"] for d in pending]
 
 
 def test_a_rotation_invite_has_no_onboarding_page(client, sysadmin):
