@@ -36,6 +36,7 @@ from .routers import (
     sysadmin,
 )
 from .services.accounts import EmailRequired, EmailTaken
+from .services import oidc
 from .services.health_probe import STATUS_ERROR, run_full_probe
 from .services.identity import IdentityConflict, IdentityUnavailable
 from .services.storage import ensure_bucket
@@ -63,6 +64,7 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
     ensure_bucket()
+    oidc.warn_about_dev_redirect()
     yield
 
 

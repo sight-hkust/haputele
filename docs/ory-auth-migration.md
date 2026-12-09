@@ -107,7 +107,7 @@
 
 - **The app API keeps double-submit.** The callback mints the `csrf_token` cookie.
   - There's no name clash: Kratos's cookie is `csrf_token_<hash>`, while `readCookie` matches the exact prefix `csrf_token=` (`frontend/src/lib/api.ts:57-60`).
-  - **Origin and Sec-Fetch-Site** (#221, `deps.py`): an unsafe request is refused with 403 `csrf_failed` when it carries `Sec-Fetch-Site: cross-site`, or an `Origin` that is neither the app's (from `OIDC_REDIRECT_URI`) nor in `CORS_ALLOW_ORIGINS`. `same-site` passes, since dev serves the frontend and API on different ports.
+  - **Origin and Sec-Fetch-Site** (#221, `deps.py`): on an unsafe request, a present `Origin` decides. It passes if it is the app's (from `FRONTEND_BASE_URL` or `OIDC_REDIRECT_URI`) or in `CORS_ALLOW_ORIGINS`, whatever `Sec-Fetch-Site` says, and anything else gets 403 `csrf_failed`. Without an `Origin`, `Sec-Fetch-Site: cross-site` is refused; `same-site` passes, since dev serves the frontend and API on different ports.
   - D19 keeps Kratos and Hydra on the app's origin, so no sibling host can set the CSRF cookie. If they ever move to an `auth.` subdomain, bind the token to the session with an HMAC.
 - **The OIDC leg** is protected by `state`, PKCE and `nonce`.
 - **Kratos and Hydra protect their own flows.** Kratos uses its anti-CSRF cookie plus the `csrf_token` UI node, which our screens must submit. The token is per cookie, not per flow: one taken from a login flow is accepted on a recovery flow [verified-live, Phase 0].
@@ -477,6 +477,8 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 | `KRATOS_SESSION_LIFESPAN_MIN` | `480` |
 | `PLACEHOLDER_EMAIL_DOMAIN` | `haputele.local` (D24) |
 
+**Prod (Phase 3):** `deployment/ansible/files/docker-compose.prod.yml` sets none of the `OIDC_*` settings yet, and their defaults are dev's `localhost` URLs. Prod needs `OIDC_ISSUER` (Hydra's public sub-path, §2.7), `OIDC_CLIENT_SECRET` (a secret, §8.3), `OIDC_REDIRECT_URI` and `OIDC_POST_LOGOUT_REDIRECT_URI` on the real origin, `OIDC_EXTRA_REDIRECT_URIS` set to empty, `HYDRA_PUBLIC_INTERNAL_URL`, `HYDRA_ADMIN_URL`, `KRATOS_ADMIN_URL` and `KRATOS_PUBLIC_URL` on the internal network, and `KRATOS_SESSION_LIFESPAN_MIN` matching Kratos's `session.lifespan`. `api` logs a warning at startup while `COOKIE_SECURE` is on and `OIDC_REDIRECT_URI` is still `localhost`. The CSRF origin check already accepts `FRONTEND_BASE_URL`'s origin, which prod does set (§2.5).
+
 **Frontend build:** `NEXT_PUBLIC_KRATOS_PUBLIC_URL` is inlined at build time, but `frontend/Dockerfile:18-21` and `docker.yml:334-339` pass only the API URL and timezone. Default it to the relative `/.ory/kratos/public`, and add a build arg for dev.
 
 ### 5.2 Backend, file by file
@@ -651,7 +653,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 | 0 | **Done** (#212). Dev compose stack, smoke test, and the spikes in Appendix C: sub-paths, the allowlist and the cross-site block behind Caddy, a pinned Caddy build with per-IP and global limits, the admin network, recovery and setup codes in Kratos, webhook failure, cookies through the Next rewrite, and the flow renderer. | 2–3 |
 | 1 | **Done** (#211, PR #213). Groundwork with no Ory dependency, shipped to production on its own: `session_version`, the `typ` claim and the `current_user` check; `sv++` at every revoking site (disable, reset, delete, reject, deactivate, purge); `post_login_gate` with D4; logout without `current_user`; `login_as`; Alembic `0019`; the Appendix B bugs. | 3–4 |
 | 2 | The switch, released as one unit (§7.2): `accounts.email` and the identity service; OIDC endpoints with `safe_next`; consent and logout handlers; setup codes everywhere a password was taken; the internal listener, Kratos webhook, courier delivery and reconcile job; `auth_events`; Kratos UI pages; account, setup and doctor screens with emails and derived usernames; the setup claim, getting-started checklist and emergency command (§3.8); email templates; client bootstrap; deleting the local login and `accounts.password`; Alembic `0020`. | 11–15 |
-| 3 | Prod infrastructure: secrets delivery, backups (app → kratos → hydra), Caddy route allowlists and rate limits (a custom Caddy image built and pinned in CI), prod compose and Ansible for Ory (the `ory_admin` network, separate DB roles, no `--dev`, no Mailpit), and `uvicorn` trusting Caddy's forwarded client IP. | 7–11 |
+| 3 | Prod infrastructure: secrets delivery, backups (app → kratos → hydra), Caddy route allowlists and rate limits (a custom Caddy image built and pinned in CI), prod compose and Ansible for Ory (the `ory_admin` network, separate DB roles, no `--dev`, no Mailpit) and `api`'s `OIDC_*` settings (§5.1), and `uvicorn` trusting Caddy's forwarded client IP. | 7–11 |
 | 4 | CI contract job, Playwright, cutover runbook and comms. | 4–6 |
 | **Core total** | | **27–39** |
 | SSO-1 | OIDC providers in Kratos OSS: institutions registry and admin UI, discovery and picker, linking from settings, `sso_required` check, mock IdP in CI, onboarding runbook. | 5–8 |

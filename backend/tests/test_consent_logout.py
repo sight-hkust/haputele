@@ -219,15 +219,21 @@ def test_logout_needs_the_csrf_header(client, initialized_system, fake_hydra):
 @pytest.mark.parametrize(
     "headers,status",
     [
+        # No Origin: Sec-Fetch-Site decides.
         ({"Sec-Fetch-Site": "cross-site"}, 403),
-        ({"Origin": "https://evil.example"}, 403),
-        ({"Origin": "null"}, 403),
-        ({"Sec-Fetch-Site": "same-origin", "Origin": "http://testserver"}, 200),
         # Dev serves the API from another port of localhost.
         ({"Sec-Fetch-Site": "same-site"}, 200),
         ({}, 200),
+        # An Origin decides, whatever Sec-Fetch-Site says.
+        ({"Origin": "https://evil.example"}, 403),
+        ({"Origin": "null"}, 403),
+        ({"Sec-Fetch-Site": "same-origin", "Origin": "https://evil.example"}, 403),
+        ({"Sec-Fetch-Site": "same-origin", "Origin": "http://testserver"}, 200),
     ],
-    ids=["cross-site", "foreign-origin", "null-origin", "same-origin", "same-site", "no-headers"],
+    ids=[
+        "cross-site", "same-site", "no-headers",
+        "foreign-origin", "null-origin", "foreign-origin-claiming-same-origin", "same-origin",
+    ],
 )
 def test_unsafe_requests_from_another_site_are_refused(
     client, initialized_system, fake_hydra, headers, status
@@ -239,10 +245,55 @@ def test_unsafe_requests_from_another_site_are_refused(
         assert r.json()["detail"]["error"] == "csrf_failed"
 
 
-def test_cors_origins_may_write(client, initialized_system, fake_hydra, monkeypatch):
+def test_cors_origins_may_write_from_another_site(
+    client, initialized_system, fake_hydra, monkeypatch
+):
+    """A frontend listed for CORS is cross-site by design: its Origin is
+    what counts."""
     from app.config import settings
 
-    monkeypatch.setattr(settings, "CORS_ALLOW_ORIGINS", "http://localhost:3000")
+    monkeypatch.setattr(settings, "CORS_ALLOW_ORIGINS", "https://frontend.example")
     sign_in(client, fake_hydra, str(_seed("nimal.hw")))
-    r = client.post("/auth/logout", headers={**_csrf(client), "Origin": "http://localhost:3000"})
-    assert r.status_code == 200
+    r = client.post("/auth/logout", headers={
+        **_csrf(client), "Origin": "https://frontend.example", "Sec-Fetch-Site": "cross-site",
+    })
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("base_url", ["https://clinic.example", "https://clinic.example/"])
+def test_the_frontend_base_urls_origin_may_write(
+    client, initialized_system, fake_hydra, monkeypatch, base_url
+):
+    """Prod sets FRONTEND_BASE_URL to the real origin and serves the API
+    under /api on it, with no CORS origins and OIDC_REDIRECT_URI possibly
+    still at its default."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "FRONTEND_BASE_URL", base_url)
+    sign_in(client, fake_hydra, str(_seed("nimal.hw")))
+    r = client.post("/auth/logout", headers={
+        **_csrf(client), "Origin": "https://clinic.example", "Sec-Fetch-Site": "same-origin",
+    })
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize(
+    "secure,redirect_uri,warns",
+    [
+        (True, "http://localhost:3000/api/auth/callback", True),
+        (True, "http://127.0.0.1:3000/api/auth/callback", True),
+        (True, "https://clinic.example/api/auth/callback", False),
+        (False, "http://localhost:3000/api/auth/callback", False),
+    ],
+)
+def test_startup_warns_about_a_localhost_callback_behind_secure_cookies(
+    monkeypatch, caplog, secure, redirect_uri, warns
+):
+    from app.config import settings
+    from app.services import oidc
+
+    monkeypatch.setattr(settings, "COOKIE_SECURE", secure)
+    monkeypatch.setattr(settings, "OIDC_REDIRECT_URI", redirect_uri)
+    with caplog.at_level("WARNING", logger="haputele.oidc"):
+        assert oidc.warn_about_dev_redirect() is warns
+    assert ("OIDC_REDIRECT_URI" in caplog.text) is warns

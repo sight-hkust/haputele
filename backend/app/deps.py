@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from typing import Annotated
+from urllib.parse import urlsplit
 
 import jwt
 from fastapi import Depends, Header, Request, Security
@@ -39,26 +40,37 @@ class CurrentUser:
     role: str  # 'admin' | 'doctor' | 'healthworker' | 'sys-admin'
 
 
+def _origin_of(url: str) -> str | None:
+    parts = urlsplit(url.strip())
+    return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else None
+
+
 def _allowed_origins() -> set[str]:
-    """Origins whose pages may write to the API: the app's own (the OIDC
-    callback's, where its cookies live) and any configured for CORS."""
+    """Origins whose pages may write to the API: the app's own, taken from
+    both FRONTEND_BASE_URL (what prod sets) and the OIDC callback (where
+    sign-in puts the cookies), and any configured for CORS."""
     origins = {o.strip().rstrip("/") for o in settings.CORS_ALLOW_ORIGINS.split(",") if o.strip()}
     origins.add(app_origin())
+    frontend = _origin_of(settings.FRONTEND_BASE_URL)
+    if frontend:
+        origins.add(frontend)
     return origins
 
 
 def _from_another_site(request: Request) -> bool:
     """Plan §2.5: a browser says where an unsafe request comes from.
 
-    `Sec-Fetch-Site: cross-site` is refused outright. `same-site` isn't,
-    because dev serves the API from another port of localhost. A present
-    `Origin` must be one of `_allowed_origins`. Requests with neither
-    header (curl, the tests, older browsers) rely on the token check.
+    A present `Origin` decides: one of `_allowed_origins` passes, whatever
+    `Sec-Fetch-Site` says (a frontend listed for CORS is cross-site by
+    design), and any other is refused. Without an `Origin`, `Sec-Fetch-Site:
+    cross-site` is refused; `same-site` isn't, because dev serves the API
+    from another port of localhost. Requests with neither header (curl,
+    the tests, older browsers) rely on the token check.
     """
-    if request.headers.get("sec-fetch-site") == "cross-site":
-        return True
     origin = request.headers.get("origin")
-    return origin is not None and origin.rstrip("/") not in _allowed_origins()
+    if origin is not None:
+        return origin.rstrip("/") not in _allowed_origins()
+    return request.headers.get("sec-fetch-site") == "cross-site"
 
 
 def _verify_csrf_for_unsafe(request: Request, header_value: str | None) -> None:

@@ -153,6 +153,25 @@ def app_origin() -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def warn_about_dev_redirect() -> bool:
+    """Log a warning, and say so, when secure cookies (a real deployment)
+    meet an OIDC_REDIRECT_URI still on localhost: sign-in would send every
+    browser to localhost. Called at startup."""
+    host = urlsplit(settings.OIDC_REDIRECT_URI).hostname or ""
+    if not settings.COOKIE_SECURE or host not in _LOOPBACK_HOSTS:
+        return False
+    _logger.warning(
+        "COOKIE_SECURE is on but OIDC_REDIRECT_URI is %s: set OIDC_REDIRECT_URI, "
+        "OIDC_POST_LOGOUT_REDIRECT_URI and OIDC_ISSUER to the real origin, "
+        "or sign-in will send browsers to localhost",
+        settings.OIDC_REDIRECT_URI,
+    )
+    return True
+
+
 def app_url(path: str) -> str:
     """An absolute URL on the app, for a path `safe_next` returned or a
     fixed one like `/login?error=…`."""
