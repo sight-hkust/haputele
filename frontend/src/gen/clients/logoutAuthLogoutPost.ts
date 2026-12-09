@@ -5,10 +5,11 @@
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
 import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { LogoutOut } from '../types/LogoutOut'
 import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 
 type LogoutAuthLogoutPostResponses = {
-  '204': unknown;
+  '200': LogoutOut;
   '400': ApiErrorResponse;
   '401': ApiErrorResponse;
   '403': ApiErrorResponse;
@@ -20,6 +21,12 @@ type LogoutAuthLogoutPostResponses = {
 
 /**
  * `POST /auth/logout`
+ * @description Clear the app's cookies and return Hydra's logout URL (§2.4).
+ * The CSRF check keeps a cross-site attacker from forcibly signing the
+ * user out. A valid session is deliberately NOT required: a revoked one
+ * still has to be able to sign out. Otherwise it would get a 401, the
+ * frontend would go to /login, and the live Kratos session would sign
+ * the user straight back in.
  * @summary Logout
  */
 export function logoutAuthLogoutPost<ThrowOnError extends boolean = true>(options: Options<({
