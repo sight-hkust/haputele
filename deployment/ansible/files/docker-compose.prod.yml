@@ -200,6 +200,8 @@ services:
       haputele.config-checksum: ${KRATOS_CONFIG_CHECKSUM}
     environment:
       DSN: ${KRATOS_DSN}
+      # Without --dev, Ory sends usage reports to sqa.ory.sh by default.
+      SQA_OPT_OUT: "true"
     # --watch-courier runs the mail sender in-process (it must be a
     # singleton). No --dev: Ory's production guide says never to.
     command: ["serve", "--config", "/etc/config/kratos/kratos.yml", "--watch-courier"]
@@ -229,6 +231,7 @@ services:
       haputele.config-checksum: ${HYDRA_CONFIG_CHECKSUM}
     environment:
       DSN: ${HYDRA_DSN}
+      SQA_OPT_OUT: "true"
     command: ["serve", "all", "--config", "/etc/config/hydra/hydra.yml"]
     volumes:
       - /opt/haputele/ory/hydra:/etc/config/hydra:ro
@@ -247,10 +250,13 @@ services:
       db:
         condition: service_healthy
 
-  # Registers the app's OAuth2 client with Hydra on every `up` (plan §2.6):
-  # creates it, or updates it when a setting or the secret changed. One-shot;
-  # `api` doesn't wait for it.
+  # Registers the app's OAuth2 client with Hydra (plan §2.6): creates it, or
+  # updates it when a setting or the secret changed. The playbook runs it
+  # after every `up` and stops on its exit code, so a client Hydra refused
+  # fails the deploy instead of every sign-in; hence the `setup` profile
+  # rather than a one-shot nothing waits for. `api` doesn't wait for it.
   hydra-client:
+    profiles: [setup]
     image: ${DOCKER_IMAGE_BACKEND}
     entrypoint: ["python", "-m", "app.scripts.ensure_oidc_client"]
     command: []

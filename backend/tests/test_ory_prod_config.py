@@ -205,8 +205,10 @@ def test_ory_runs_without_dev_mode_and_migrates_only_from_the_playbook(compose):
         }, name
     for name, port in (("kratos", "4433"), ("hydra", "4444")):
         assert f"127.0.0.1:{port}/health/ready" in " ".join(services[name]["healthcheck"]["test"])
-    for name in ("db-init", "kratos-migrate", "hydra-migrate"):
+    for name in ("db-init", "kratos-migrate", "hydra-migrate", "hydra-client"):
         assert services[name]["profiles"] == ["setup"], name
+    for name in ("kratos", "hydra"):
+        assert services[name]["environment"]["SQA_OPT_OUT"] == "true", name
     assert "mailpit" not in services
     assert "kratos" not in services["api"].get("depends_on", {})
     assert "hydra" not in services["api"].get("depends_on", {})

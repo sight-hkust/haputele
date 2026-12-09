@@ -6,8 +6,10 @@
 # effect on the next run.
 #
 # Kratos and Hydra each get a login role that owns its own database and is
-# not a superuser, and no other role may connect to their databases: the
-# app's role can't read Kratos's password hashes. Connects as the superuser
+# not a superuser, and no other ordinary role may connect to their
+# databases. A superuser still can, and the app connects as one until it
+# gets its own role (#238); only then can't it read Kratos's password
+# hashes. Connects as the superuser
 # (PG* from the environment); the passwords come from the environment too,
 # read with \getenv so they never appear in a command line.
 set -eu

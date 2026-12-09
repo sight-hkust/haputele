@@ -736,7 +736,7 @@ Switching to UUIDs or emails would rewrite 7 columns on clinical tables and abou
 
 As in `docker-compose.yml`, with exact tags pinned:
 - **`ory-db-init`:** creates the `kratos` and `hydra` databases if missing.
-- **`kratos-migrate` and `hydra-migrate`:** `migrate sql --read-from-env --yes`. Dev runs them on every `up`. Prod never does (#237): they're in a `setup` profile with `db-init`, which only the playbook runs. It reads `migrate sql status` and migrates a fresh database itself, but stops before an upgrade's migrations (some applied, more pending) until the operator has backed up and reruns it with `-e ory_migrate_upgrade=true`.
+- **`kratos-migrate` and `hydra-migrate`:** `migrate sql --read-from-env --yes`. Dev runs them on every `up`. Prod never does (#237): they're in a `setup` profile with `db-init` and `hydra-client`, which only the playbook runs; it stops the deploy if `hydra-client` fails. It reads `migrate sql status` and migrates a fresh database itself, but stops before an upgrade's migrations (some applied, more pending) until the operator has backed up and reruns it with `-e ory_migrate_upgrade=true`.
 - **`kratos`:** `serve --watch-courier`. **`hydra`:** `serve all`. Both have health checks on `/health/ready`.
 - **Mailpit** in dev and CI only.
 - **Prod differs from dev:**

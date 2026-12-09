@@ -261,7 +261,8 @@
         # applied, more pending, after an Ory image bump) change data that
         # holds every login, so they wait for an operator: back up the
         # kratos and hydra databases, then rerun with
-        # -e ory_migrate_upgrade=true (plan §8.1, §8.5).
+        # -e ory_migrate_upgrade=true (plan §8.1, §8.5). A first migration
+        # that stopped partway looks the same and is resumed the same way.
         - name: Check the migration status was read
           ansible.builtin.assert:
             that: applied | int + pending | int > 0
@@ -281,9 +282,9 @@
           ansible.builtin.fail:
             msg: >-
               {{ item.item }} has {{ pending }} pending migrations on a database
-              with {{ applied }} applied: an Ory upgrade. Back up the kratos and
-              hydra databases, then rerun the playbook with
-              -e ory_migrate_upgrade=true.
+              with {{ applied }} applied: an Ory upgrade, or a first migration
+              that stopped partway. Back up the kratos and hydra databases, then
+              rerun the playbook with -e ory_migrate_upgrade=true.
           loop: "{{ ory_migrations.results }}"
           loop_control: *migration_label
           vars: *migration_counts
@@ -307,6 +308,15 @@
             chdir: "{{ app_dir }}"
           register: compose_up
           changed_when: true
+
+        # Waits for Hydra to be healthy, then creates or updates the app's
+        # OAuth2 client; exits 1 if Hydra refuses it.
+        - name: Register the app's OAuth2 client with Hydra
+          ansible.builtin.command:
+            cmd: docker compose --env-file .env -f docker-compose.prod.yml run --rm hydra-client
+            chdir: "{{ app_dir }}"
+          register: oidc_client
+          changed_when: "': unchanged' not in oidc_client.stdout"
 
       always:
         - name: Remove staged vault from controller
