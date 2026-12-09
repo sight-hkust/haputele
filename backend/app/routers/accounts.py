@@ -58,7 +58,7 @@ from ..models import (
     QueueEntry,
 )
 from ..schemas import SetupCodeIn, SetupCodeOut
-from ..services import setup_codes
+from ..services import auth_events, setup_codes
 from ..services.accounts import (
     EmailTaken,
     add_account,
@@ -262,7 +262,9 @@ def create_account(
         username=account.username,
         email=payload.email,
         role=payload.role,
-        setup=_issue_setup_code(db, idp, account, payload, reset=False, created=True),
+        setup=_issue_setup_code(
+            db, idp, account, payload, reset=False, created=True, actor=user.username,
+        ),
     )
 
 
@@ -274,12 +276,13 @@ def _issue_setup_code(
     *,
     reset: bool,
     created: bool = False,
+    actor: str | None = None,
 ) -> SetupCodeOut | None:
     """Issue and hand over a setup code. On a create, a Kratos failure
     leaves the account without a code (None) rather than failing a request
     whose account already exists; elsewhere it's a 503."""
     try:
-        code = setup_codes.issue(db, idp, account)
+        code = setup_codes.issue(db, idp, account, actor=actor)
     except IdentityError:
         if not created:
             raise
@@ -417,8 +420,8 @@ def reset_password(
     Kratos failing part-way is a 503 `identity_unavailable`: the person is
     already signed out, and retrying is safe."""
     account = _manageable_account(db, username, user)
-    setup_codes.reset_credentials(db, idp, account)
-    setup = _issue_setup_code(db, idp, account, payload, reset=True)
+    setup_codes.reset_credentials(db, idp, account, actor=user.username)
+    setup = _issue_setup_code(db, idp, account, payload, reset=True, actor=user.username)
     assert setup is not None  # only a create returns None
     return setup
 
@@ -441,7 +444,8 @@ def disable_account(
     account = _manageable_account(db, username, user)
     if account.disabled_at is None:
         account.disabled_at = datetime.now(timezone.utc)
-        revoke_sessions(account)
+        revoke_sessions(account, reason=auth_events.ACCOUNT_DISABLED, actor=user.username)
+        auth_events.record(db, auth_events.ACCOUNT_DISABLED, account=account, actor=user.username)
         db.commit()
         db.refresh(account)
     _set_identity_active(idp, account, False)
@@ -459,6 +463,7 @@ def enable_account(
     account = _manageable_account(db, username, user)
     if account.disabled_at is not None:
         account.disabled_at = None
+        auth_events.record(db, auth_events.ACCOUNT_ENABLED, account=account, actor=user.username)
         db.commit()
         db.refresh(account)
     _set_identity_active(idp, account, True)
@@ -511,6 +516,10 @@ def delete_account(
     if _account_is_referenced(db, username):
         raise conflict("account_in_use")
     identity_id = account.kratos_identity_id
+    auth_events.record(
+        db, auth_events.ACCOUNT_DELETED, account=account, actor=user.username,
+        detail={"role": account.role},
+    )
     db.delete(account)
     db.commit()
     if identity_id is not None:

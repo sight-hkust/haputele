@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..models import Account, Doctor
 from ..schemas import SetupCodeOut
+from . import auth_events
 from .accounts import EmailRequired, commit, ensure_identity
 from .credentials import is_placeholder_email
 from .email import is_configured as email_configured, send_templated
@@ -38,23 +39,34 @@ def ttl() -> timedelta:
     return timedelta(hours=settings.SETUP_CODE_TTL_HOURS)
 
 
-def issue(db: Session, idp: IdentityProvider, account: Account) -> SetupCode:
+def issue(
+    db: Session, idp: IdentityProvider, account: Account, *, actor: str | None = None,
+) -> SetupCode:
     """A setup code for `account`, which then shows "awaiting setup".
 
     Creates the account's identity first if it has none. Doctors track
     "awaiting setup" with their `DoctorInvite` rows instead
-    (services/doctor_invites.issue_rotation). Commits.
+    (services/doctor_invites.issue_rotation). It ends when the person
+    chooses a password, as the Kratos webhook or the reconcile job reports
+    (services/kratos_events.py). `actor` is who asked for the code, for the
+    audit trail. Commits.
     """
     identity_id = ensure_identity(db, idp, account)
     code = idp.issue_setup_code(identity_id, ttl())
     if account.role != "doctor":
         account.setup_code_issued_at = datetime.now(timezone.utc)
         account.setup_code_expires_at = code.expires_at
-        commit(db)
+    auth_events.record(
+        db, auth_events.SETUP_CODE_ISSUED, account=account, actor=actor,
+        detail={"expires_at": code.expires_at.isoformat()},
+    )
+    commit(db)
     return code
 
 
-def reset_credentials(db: Session, idp: IdentityProvider, account: Account) -> None:
+def reset_credentials(
+    db: Session, idp: IdentityProvider, account: Account, *, actor: str | None = None,
+) -> None:
     """End everything that lets this person in, before a new setup code (§3.3).
 
     Kratos can't revoke a recovery code it has issued, and an earlier code
@@ -67,14 +79,16 @@ def reset_credentials(db: Session, idp: IdentityProvider, account: Account) -> N
     way leaves the person signed out. The account then holds no identity
     until the replacement is committed; the caller's retry creates it. The
     replacement starts inactive if the account is disabled or its doctor
-    deactivated, as the old identity was. Follow with `issue`.
+    deactivated, as the old identity was. Follow with `issue`. `actor` is
+    who asked, for the audit trail (§8.7).
 
     Raises `EmailRequired` before changing anything if the account has no
     login email (a row from before 0020): the replacement needs one.
     """
     if not account.email:
         raise EmailRequired
-    revoke_sessions(account)
+    revoke_sessions(account, reason=auth_events.PASSWORD_RESET, actor=actor)
+    auth_events.record(db, auth_events.PASSWORD_RESET, account=account, actor=actor)
     # An account from before #220 may still have a local password, which
     # the local login (until #224) would go on accepting.
     account.password = None

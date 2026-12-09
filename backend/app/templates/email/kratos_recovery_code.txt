@@ -1,0 +1,18 @@
+Hello,
+
+Someone asked to reset the password for the {{ institute_name | default("HapuTele") }}
+account that signs in with this email address.
+
+Enter this code on the password reset page:
+
+    {{ code }}
+
+The code expires in {{ expires_minutes }} minutes and works once. Then you
+choose a new password, and every device signed in to your account is
+signed out.
+
+If you didn't ask for this, you can ignore this email: your password stays
+as it is. Never share the code with anyone, including staff.
+
+--
+{{ institute_name | default("HapuTele") }}

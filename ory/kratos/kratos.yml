@@ -77,6 +77,29 @@ selfservice:
           hooks:
             # A password change signs out every other device.
             - hook: revoke_active_sessions
+            # Then tell the app, which ends its own sessions (sv++) and the
+            # account's "awaiting setup" (plan §5.1, §5.2(q)). Asynchronous
+            # and after the revocation, so a failing app can neither block
+            # the change nor skip the revocation [verified-live, Phase 0].
+            # Kratos tries 3 times within about 3 seconds; the reconcile job
+            # is the guarantee (D26). The endpoint is on the app's internal
+            # listener, which Caddy never routes (§2.7).
+            - hook: web_hook
+              config: &app_event
+                url: http://api:8001/internal/kratos/events
+                method: POST
+                # function(ctx) { event: "password_changed", identity_id: ctx.identity.id }
+                body: base64://ZnVuY3Rpb24oY3R4KSB7IGV2ZW50OiAicGFzc3dvcmRfY2hhbmdlZCIsIGlkZW50aXR5X2lkOiBjdHguaWRlbnRpdHkuaWQgfQ==
+                response:
+                  ignore: true
+                  parse: false
+                auth: &app_secret
+                  type: api_key
+                  config:
+                    name: X-Kratos-Webhook-Secret
+                    # Dev only; must match the api's KRATOS_WEBHOOK_SECRET.
+                    value: dev-only-kratos-webhook-secret-change-me
+                    in: header
     recovery:
       enabled: true
       use: code
@@ -85,6 +108,13 @@ selfservice:
       after:
         hooks:
           - hook: revoke_active_sessions
+          # Fires when the code is redeemed, before the password is chosen
+          # in the settings flow that follows [verified-live, #222].
+          - hook: web_hook
+            config:
+              <<: *app_event
+              # function(ctx) { event: "recovered", identity_id: ctx.identity.id }
+              body: base64://ZnVuY3Rpb24oY3R4KSB7IGV2ZW50OiAicmVjb3ZlcmVkIiwgaWRlbnRpdHlfaWQ6IGN0eC5pZGVudGl0eS5pZCB9
     # Emails are login identifiers and are never verified: staff in rural
     # clinics may not have a working mailbox.
     verification:
@@ -115,8 +145,30 @@ secrets:
   default:
     - dev-only-kratos-default-secret-change-me
 
-# Dev mail goes to Mailpit (UI at http://localhost:8025).
+# Kratos decides what to mail and when; the app delivers it (plan §3.5). The
+# HTTP courier posts each message (courier.jsonnet) to the app's internal
+# listener, which drops placeholder and suppressed addresses, renders its own
+# template, logs the message in notification_log and sends it through
+# Resend, or in dev through SMTP_URL to Mailpit [verified-live, #222].
 courier:
+  delivery_strategy: http
+  # A message whose delivery fails is retried about once a second (the
+  # worker's pull_wait) and then abandoned. The default, 5, loses recovery
+  # mail when the api restarts for longer than ~6 seconds [verified-live,
+  # #222]. 300, about 5 minutes, covers a restart, and outlasts the
+  # 2 minutes after which the api takes over a send that an api which died
+  # mid-send left claimed (backend/app/services/courier.py STALE_CLAIM).
+  message_retries: 300
+  http:
+    request_config:
+      url: http://api:8001/internal/kratos/courier
+      method: POST
+      body: file:///etc/config/kratos/courier.jsonnet
+      auth: *app_secret
+  # Not used while delivery_strategy is http. ory/smoke.py and the Phase 0
+  # spikes run Kratos without the app: start it with
+  # KRATOS_COURIER_DELIVERY=smtp (docker-compose.yml) and Kratos mails Mailpit
+  # itself (UI at http://localhost:8025).
   smtp:
     connection_uri: smtp://mailpit:1025/?disable_starttls=true
     from_address: no-reply@haputele.local

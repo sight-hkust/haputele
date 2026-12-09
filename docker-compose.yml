@@ -116,6 +116,10 @@ services:
     restart: unless-stopped
     environment:
       DSN: postgres://${POSTGRES_USER:-hapu}:${POSTGRES_PASSWORD:-hapu}@db:5432/kratos?sslmode=disable
+      # `http` hands recovery mail to the api to deliver (plan §3.5); set
+      # KRATOS_COURIER_DELIVERY=smtp to have Kratos mail Mailpit itself when
+      # the api isn't running (ory/smoke.py, the Phase 0 spikes).
+      COURIER_DELIVERY_STRATEGY: ${KRATOS_COURIER_DELIVERY:-http}
     # --dev allows plain-HTTP cookies on localhost; --watch-courier runs the
     # mail sender in-process (it must be a singleton).
     command: ["serve", "--config", "/etc/config/kratos/kratos.yml", "--dev", "--watch-courier"]
@@ -233,6 +237,14 @@ services:
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-}
       DOCTOR_INVITE_TTL_HOURS: ${DOCTOR_INVITE_TTL_HOURS:-72}
+      # Kratos's webhook and courier call the api on its internal listener
+      # (api:8001), sending this secret; it must match the value in
+      # ory/kratos/kratos.yml. Dev only.
+      KRATOS_WEBHOOK_SECRET: ${KRATOS_WEBHOOK_SECRET:-dev-only-kratos-webhook-secret-change-me}
+      # Dev with the `ory` profile: smtp://mailpit:1025 puts the app's mail,
+      # Kratos's recovery codes included, in Mailpit. Empty: no mail unless
+      # Resend is configured.
+      SMTP_URL: ${SMTP_URL:-}
       # Ory (plan §5.1). `api` reaches the admin APIs and Hydra's token
       # endpoint over the compose network, but doesn't depend on Kratos or
       # Hydra: it starts without them, and only sign-in waits (§2.6).
@@ -250,8 +262,37 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
+    # Only the public API. The internal listener on 8001 (Kratos's webhook
+    # and courier) is reachable on the compose network alone: never publish
+    # it (plan §2.7).
     ports:
       - "${API_PORT:-8000}:8000"
+
+  # Converges Kratos and the app every 5 minutes (plan §5.2(r), D26): ends
+  # the sessions of anyone whose password changed without the webhook
+  # reaching the api, puts Kratos's state and email back in line with the
+  # app, and deletes identities left with no account. Runs the api image;
+  # the api's entrypoint runs the migrations, so the first pass may fail
+  # until it has and is retried at the next interval.
+  identity-reconcile:
+    profiles: [ory]
+    build:
+      context: ./backend
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "app.scripts.identity_reconcile", "--loop"]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-hapu}:${POSTGRES_PASSWORD:-hapu}@db:5432/${POSTGRES_DB:-haputele}
+      KRATOS_ADMIN_URL: http://kratos:4434
+      HYDRA_ADMIN_URL: http://hydra:4445
+      IDENTITY_RECONCILE_INTERVAL_SECONDS: ${IDENTITY_RECONCILE_INTERVAL_SECONDS:-300}
+      TZ: ${APP_TIMEZONE:-Asia/Colombo}
+    depends_on:
+      db:
+        condition: service_healthy
+      kratos:
+        condition: service_healthy
+      api:
+        condition: service_started
 
   frontend:
     build:

@@ -30,7 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import Account, Doctor
-from .identity import IdentityConflict, IdentityError, IdentityProvider
+from .identity import IdentityConflict, IdentityError, IdentityProvider, IdentityRecord
 
 
 _logger = logging.getLogger("haputele.accounts")
@@ -181,8 +181,17 @@ def change_email(db: Session, account: Account, email: str) -> None:
 
 def commit(db: Session) -> None:
     """Commit, turning a race lost on an email index into `EmailTaken`."""
+    _email_race_lost(db.commit, db)
+
+
+def flush(db: Session) -> None:
+    """Flush, turning a race lost on an email index into `EmailTaken`."""
+    _email_race_lost(db.flush, db)
+
+
+def _email_race_lost(write: Callable[[], None], db: Session) -> None:
     try:
-        db.commit()
+        write()
     except IntegrityError as exc:
         db.rollback()
         if _constraint(exc) in _EMAIL_INDEXES:
@@ -244,32 +253,80 @@ def login_email_change(
     """Change the login email in Kratos and in the app; the block commits.
 
     Kratos first, so a taken address fails before anything changes here.
-    If the block raises, the identity gets its old address back. Raises
+    The write moves the password's `updated_at`, so it goes through
+    `kratos_events.write_email`, which keeps the reconcile job (#222) from
+    taking it for a password. A password change it finds on the way is
+    applied with the block's commit (D26). The account's row stays locked
+    from before the write to that commit, so the job waits for it.
+
+    If the block raises, the identity gets its old address back, and that
+    is recorded in a commit of its own, since the block's is lost. Raises
     `EmailTaken`.
     """
+    # Imported here: kratos_events → doctor_invites → this module.
+    from . import auth_events
+    from .kratos_events import write_email
+
     if email == account.email:
         yield
         return
     old = account.email
     change_email(db, account, email)
     identity_id = account.kratos_identity_id
+    before: IdentityRecord | None = None
     if identity_id is not None:
+        # write_email locks the row, flushing first: a race lost on the
+        # address shows here, before Kratos is written.
+        flush(db)
         try:
-            idp.set_email(identity_id, email)
+            # A password change found here was made in Kratos, discovered
+            # on reading it: recorded as Kratos's, like the webhook's.
+            before = write_email(db, idp, account, email, actor=auth_events.ACTOR_KRATOS).before
         except IdentityConflict as exc:
             raise EmailTaken from exc
     try:
         yield
     except BaseException:
-        if identity_id is not None and old is not None:
-            try:
-                idp.set_email(identity_id, old)
-            except IdentityError:
-                _logger.exception(
-                    "identity %s kept %r although the app rolled back to %r",
-                    identity_id, email, old,
-                )
+        if identity_id is not None:
+            _put_email_back(db, idp, account, identity_id, old, before)
         raise
+
+
+def _put_email_back(
+    db: Session, idp: IdentityProvider, account: Account, identity_id: uuid.UUID,
+    old: str | None, before: IdentityRecord | None,
+) -> None:
+    """The block of `login_email_change` raised after Kratos took the new
+    address. Give the identity its old address back, and record, in a
+    commit of its own, what the block's lost commit would have: that both
+    writes were the app's own, and any password change found before them.
+    Otherwise the reconcile job would take the writes for a password."""
+    from . import auth_events
+    from .kratos_events import apply_password_change, lock_account, note_own_write
+
+    db.rollback()
+    # Held again from before this write to the commit that records it,
+    # as in write_email, so the reconcile job waits for both.
+    try:
+        lock_account(db, account.username)
+    except Exception:
+        db.rollback()
+        _logger.exception("couldn't lock the account of identity %s to put its old address back", identity_id)
+    if old is not None:
+        try:
+            idp.set_email(identity_id, old)
+        except IdentityError:
+            _logger.exception(
+                "identity %s kept the new address although the app rolled back", identity_id,
+            )
+    try:
+        if before is not None:
+            apply_password_change(db, account, before, actor=auth_events.ACTOR_KRATOS)
+        note_own_write(idp, account)
+        db.commit()
+    except Exception:
+        db.rollback()
+        _logger.exception("couldn't record the app's own writes to identity %s", identity_id)
 
 
 def after_commit(what: str, action: Callable[[], None]) -> bool:

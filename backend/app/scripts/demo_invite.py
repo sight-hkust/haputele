@@ -33,6 +33,7 @@ from app.models import Account, Doctor
 from app.services import doctor_invites as invites
 from app.services import setup_codes
 from app.services.accounts import add_account, commit, new_identity
+from app.services.auth_events import ACTOR_CLI
 from app.services.email import is_configured
 from app.services.identity import IdentityError, get_identity_provider
 from app.services.storage import object_key, put_bytes
@@ -102,14 +103,14 @@ def main(argv: list[str] | None = None) -> int:
 
         print("Seeding demo accounts:")
         admin = _ensure_account(db, idp, email=_DEMO_ADMIN_EMAIL, role="admin")
-        admin_code = setup_codes.issue(db, idp, admin)
+        admin_code = setup_codes.issue(db, idp, admin, actor=ACTOR_CLI)
         doctor_account = _ensure_account(db, idp, email=email, role="doctor")
         doctor = db.scalar(select(Doctor).where(Doctor.username == doctor_account.username))
         assert doctor is not None
 
         print()
         print("Issuing the doctor's setup code + sending email…")
-        _, code = invites.issue_rotation(db, idp, doctor_id=doctor.doctor_id)
+        _, code = invites.issue_rotation(db, idp, doctor_id=doctor.doctor_id, actor=ACTOR_CLI)
         out = setup_codes.deliver(
             db, code,
             role="doctor", to=doctor.email, want_email=True,

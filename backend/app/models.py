@@ -4,6 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Date,
     DateTime,
@@ -66,6 +67,23 @@ class Account(Base):
         # Matches migration 0019, for rows inserted without the ORM.
         server_default=text("(floor(random() * 1073741824)::int)"),
     )
+    # Every password change up to this moment has been accounted for: the
+    # last `session_version` bump (0022). The reconcile job (D26) bumps
+    # again when Kratos reports a newer `credentials.password.updated_at`.
+    # New rows start at their creation; NULL (rows from before 0022)
+    # counts as never. clock_timestamp(), not NOW(): the insert follows
+    # the identity's creation in Kratos, but its transaction may have
+    # begun before it.
+    sessions_revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+    # Kratos's `credentials.password.updated_at` as the app's own last
+    # write to the identity left it (0022). The app writes no password,
+    # but changing the email moves it: the email is the password's
+    # identifier [verified-live, #222]. Only a newer `updated_at` is
+    # someone choosing a password (services/kratos_events.py). An older
+    # identity's value is harmless: a reset's new identity is younger.
+    own_password_write_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Doctor(Base):
@@ -499,5 +517,49 @@ class NotificationLog(Base):
         DateTime(timezone=True), nullable=False, server_default=text("NOW()")
     )
     resend_msg_id: Mapped[str | None] = mapped_column(Text)
+    # What became of it (0022): `sending` while claimed, `sent`, or why
+    # nothing went out (`placeholder`, `suppressed`, `not_configured`,
+    # `unsupported`). NULL on rows from before 0022.
+    status: Mapped[str | None] = mapped_column(Text)
+    # When the attempt that holds a `sending` row claimed it (0022): set
+    # by the claim and again by a takeover (services/courier.py). NULL on
+    # rows written by other senders.
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuthEvent(Base):
+    """The app's half of the auth audit trail (plan §8.7).
+
+    One row per sign-in, refusal, sign-out, `session_version` bump (with
+    its reason), reset, disable, enable, delete, setup code issued or used,
+    and first-run setup step. Kratos logs failed logins itself.
+
+    `username` and `kratos_identity_id` name the account acted on and carry
+    no foreign key, so the trail outlives a deleted account. `actor` is the
+    username of whoever acted, or `kratos` (a webhook), `reconcile` (the
+    job) or `cli` (a server command); NULL when the person acted on their
+    own account without a session, as in doctor onboarding.
+
+    Written through services/auth_events.py, inside the transaction of the
+    change it records.
+    """
+    __tablename__ = "auth_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+    event: Mapped[str] = mapped_column(String(64), nullable=False)
+    username: Mapped[str | None] = mapped_column(String(255))
+    kratos_identity_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    actor: Mapped[str | None] = mapped_column(String(255))
+    # Why, in a word: the cause of a `sessions_revoked`, the code of a
+    # refused sign-in.
+    reason: Mapped[str | None] = mapped_column(String(64))
+    detail: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    ip: Mapped[str | None] = mapped_column(String(64))
+    request_id: Mapped[str | None] = mapped_column(String(64))
 
 

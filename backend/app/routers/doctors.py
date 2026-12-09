@@ -28,6 +28,7 @@ from ..schemas import (
     SetupCodeIn,
     SetupCodeOut,
 )
+from ..services import auth_events
 from ..services import doctor_invites as invites
 from ..services import setup_codes
 from ..services.accounts import (
@@ -207,6 +208,7 @@ def create_doctor(
         # replace (and nothing to make creation depend on Hydra for).
         setup = _issue_rotation(
             db, idp, doctor, payload.emailSetupCode, reset=False, replace_identity=False,
+            actor=user.username,
         )
     except IdentityError:
         _logger.exception("doctor %s created without a setup code", doctor.doctor_id)
@@ -219,12 +221,12 @@ def create_doctor(
     return out
 
 
-@router.post("/{doctor_id}/invites", response_model=SetupCodeOut,
-             dependencies=[Depends(require_role("admin", "sys-admin"))])
+@router.post("/{doctor_id}/invites", response_model=SetupCodeOut)
 def reissue_invite(
     doctor_id: int,
     payload: ReissueSetupCodeIn = Body(default_factory=ReissueSetupCodeIn),
     db: Session = Depends(db_dep),
+    user: CurrentUser = Depends(require_role("admin", "sys-admin")),
     idp: IdentityProvider = Depends(get_identity_provider),
 ) -> SetupCodeOut:
     """Issue a fresh setup code for an existing doctor, emailed by default.
@@ -237,15 +239,17 @@ def reissue_invite(
     doctor = db.get(Doctor, doctor_id)
     if doctor is None:
         raise not_found("doctor_not_found")
-    return _issue_rotation(db, idp, doctor, payload.emailSetupCode, reset=False)
+    return _issue_rotation(
+        db, idp, doctor, payload.emailSetupCode, reset=False, actor=user.username,
+    )
 
 
-@router.post("/{doctor_id}/reset-password", response_model=SetupCodeOut,
-             dependencies=[Depends(require_role("admin", "sys-admin"))])
+@router.post("/{doctor_id}/reset-password", response_model=SetupCodeOut)
 def reset_doctor_password(
     doctor_id: int,
     payload: SetupCodeIn = Body(default_factory=SetupCodeIn),
     db: Session = Depends(db_dep),
+    user: CurrentUser = Depends(require_role("admin", "sys-admin")),
     idp: IdentityProvider = Depends(get_identity_provider),
 ) -> SetupCodeOut:
     """Reset a doctor's password (plan §3.3): their sessions end and the
@@ -255,15 +259,23 @@ def reset_doctor_password(
     doctor = db.get(Doctor, doctor_id)
     if doctor is None:
         raise not_found("doctor_not_found")
-    return _issue_rotation(db, idp, doctor, payload.emailSetupCode, reset=True)
+    return _issue_rotation(
+        db, idp, doctor, payload.emailSetupCode, reset=True, actor=user.username,
+    )
 
 
 def _issue_rotation(
-    db: Session, idp: IdentityProvider, doctor: Doctor, want_email: bool, *, reset: bool,
+    db: Session,
+    idp: IdentityProvider,
+    doctor: Doctor,
+    want_email: bool,
+    *,
+    reset: bool,
     replace_identity: bool = True,
+    actor: str | None = None,
 ) -> SetupCodeOut:
     invite, code = invites.issue_rotation(
-        db, idp, doctor_id=doctor.doctor_id, replace_identity=replace_identity,
+        db, idp, doctor_id=doctor.doctor_id, replace_identity=replace_identity, actor=actor,
     )
     out = setup_codes.deliver(
         db,
@@ -511,10 +523,18 @@ def reject_doctor(
     # Kratos too (§3.4).
     account = db.get(Account, doctor.username)
     identity_id = account.kratos_identity_id if account is not None else None
+    # Ended while the account still names its identity, so the record of
+    # it does too.
+    revoke_sessions_of(
+        db, doctor.username, reason=auth_events.DOCTOR_REJECTED, actor=user.username,
+    )
     if account is not None:
         account.email = None
         account.kratos_identity_id = None
-    revoke_sessions_of(db, doctor.username)
+    auth_events.record(
+        db, auth_events.DOCTOR_REJECTED, username=doctor.username, identity_id=identity_id,
+        actor=user.username, detail={"doctor_id": doctor_id},
+    )
     db.commit()
     if identity_id is not None:
         _forget_identity(idp, identity_id, f"rejected doctor {doctor_id}")
@@ -814,12 +834,12 @@ def get_doctor(doctor_id: int, db: Session = Depends(db_dep)) -> DoctorDetailOut
     return _attach_status(out, doctor, has_live_invite=has_live)
 
 
-@router.patch("/{doctor_id}", response_model=DoctorOut,
-              dependencies=[Depends(require_role("admin", "sys-admin"))])
+@router.patch("/{doctor_id}", response_model=DoctorOut)
 def update_doctor(
     doctor_id: int,
     payload: DoctorUpdate,
     db: Session = Depends(db_dep),
+    user: CurrentUser = Depends(require_role("admin", "sys-admin")),
     idp: IdentityProvider = Depends(get_identity_provider),
 ) -> DoctorOut:
     doctor = db.get(Doctor, doctor_id)
@@ -867,10 +887,22 @@ def update_doctor(
             email_change = login_email_change(db, idp, account, email)
 
     # Deactivating ends the doctor's sessions with the commit; the identity
-    # goes inactive after it (D4).
+    # goes inactive after it (D4). Only a change is recorded: saving an
+    # inactive doctor as inactive again ends nothing new.
     active_change = data.get("active")
-    if active_change is False:
-        revoke_sessions_of(db, doctor.username)
+    if active_change is False and doctor.active:
+        revoke_sessions_of(
+            db, doctor.username, reason=auth_events.DOCTOR_DEACTIVATED, actor=user.username,
+        )
+        auth_events.record(
+            db, auth_events.DOCTOR_DEACTIVATED, username=doctor.username,
+            actor=user.username, detail={"doctor_id": doctor_id},
+        )
+    elif active_change is True and not doctor.active:
+        auth_events.record(
+            db, auth_events.DOCTOR_REACTIVATED, username=doctor.username,
+            actor=user.username, detail={"doctor_id": doctor_id},
+        )
 
     # clearDefaultSignature wins over a supplied image, same as update_me.
     clear_sig = data.pop("clearDefaultSignature", False)
@@ -908,11 +940,11 @@ def update_doctor(
     return _attach_status(out, doctor, has_live_invite=has_live)
 
 
-@router.delete("/{doctor_id}", status_code=status.HTTP_204_NO_CONTENT,
-               dependencies=[Depends(require_role("admin", "sys-admin"))])
+@router.delete("/{doctor_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_doctor(
     doctor_id: int,
     db: Session = Depends(db_dep),
+    user: CurrentUser = Depends(require_role("admin", "sys-admin")),
     idp: IdentityProvider = Depends(get_identity_provider),
 ):
     # Soft delete — preserve FK references on past appointments/consultations.
@@ -920,9 +952,18 @@ def delete_doctor(
     doctor = db.get(Doctor, doctor_id)
     if not doctor:
         raise not_found("doctor_not_found")
-    doctor.active = False
-    revoke_sessions_of(db, doctor.username)
-    db.commit()
+    if doctor.active:
+        # Deleting an inactive doctor again ends nothing new. Kratos's state
+        # is still set below, in case an earlier write of it failed.
+        doctor.active = False
+        revoke_sessions_of(
+            db, doctor.username, reason=auth_events.DOCTOR_DEACTIVATED, actor=user.username,
+        )
+        auth_events.record(
+            db, auth_events.DOCTOR_DEACTIVATED, username=doctor.username,
+            actor=user.username, detail={"doctor_id": doctor_id},
+        )
+        db.commit()
     account = db.get(Account, doctor.username)
     if account is not None:
         _set_doctor_identity_active(idp, account, False)
@@ -945,11 +986,11 @@ def _set_doctor_identity_active(idp: IdentityProvider, account: Account, active:
         )
 
 
-@router.delete("/{doctor_id}/purge", status_code=status.HTTP_204_NO_CONTENT,
-               dependencies=[Depends(require_role("admin", "sys-admin"))])
+@router.delete("/{doctor_id}/purge", status_code=status.HTTP_204_NO_CONTENT)
 def purge_doctor(
     doctor_id: int,
     db: Session = Depends(db_dep),
+    user: CurrentUser = Depends(require_role("admin", "sys-admin")),
     idp: IdentityProvider = Depends(get_identity_provider),
 ):
     """Hard-delete a *rejected* doctor record — the right-to-erasure path.
@@ -978,6 +1019,10 @@ def purge_doctor(
     # Rejecting already deleted the identity; one is only left here if
     # the doctor predates that.
     identity_id = account.kratos_identity_id if account is not None else None
+    auth_events.record(
+        db, auth_events.DOCTOR_PURGED, username=username, identity_id=identity_id,
+        actor=user.username, detail={"doctor_id": doctor_id},
+    )
     if account is not None:
         db.delete(account)
     else:

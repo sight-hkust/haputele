@@ -41,6 +41,8 @@ from ..schemas import LoginIn, LoginOut, LogoutOut, MeOut
 from ..security import (
     OIDC_IDT_COOKIE_NAME,
     OIDC_TX_TOKEN_TYPE,
+    SESSION_COOKIE_NAME,
+    SESSION_TOKEN_TYPE,
     clear_oidc_tx_cookie,
     clear_session_cookies,
     create_oidc_tx_token,
@@ -53,7 +55,7 @@ from ..security import (
     set_session_cookies,
     verify_password,
 )
-from ..services import oidc
+from ..services import auth_events, oidc
 from ..services.identity import IdentityError, IdentityProvider, get_identity_provider
 from ..services.oidc import (
     ChallengeAlreadyHandled,
@@ -191,6 +193,32 @@ def _account_for(db: Session, subject: Any) -> Optional[Account]:
     return db.scalar(select(Account).where(Account.kratos_identity_id == identity_id))
 
 
+def _record_refusal(
+    db: Session, code: str, subject: str, account: Optional[Account],
+) -> None:
+    """Record a refused sign-in in the audit trail (§8.7), with the code
+    the person was shown as its reason."""
+    try:
+        identity_id = uuid.UUID(str(subject))
+    except ValueError:
+        identity_id = None
+    _record_if_possible(
+        db, auth_events.SIGN_IN_REFUSED, account=account, identity_id=identity_id, reason=code,
+    )
+
+
+def _record_if_possible(db: Session, event: str, **kwargs: Any) -> None:
+    """Record and commit an auth event, logging a failure: the refusal or
+    the sign-out it records goes ahead regardless, since neither must
+    depend on the audit trail being writable."""
+    try:
+        auth_events.record(db, event, **kwargs)
+        db.commit()
+    except Exception:
+        db.rollback()
+        _logger.exception("couldn't record %s in the audit trail", event)
+
+
 def _end_identity_sessions(idp: IdentityProvider, subject: str) -> None:
     """End the Kratos (and Hydra) sessions behind a refused sign-in, so the
     next attempt asks for a password instead of signing the same person
@@ -218,8 +246,14 @@ def callback(
     tx = _sign_in_in_progress(request, state)
     next_path = tx["next"] if tx else "/"
 
-    def fail(code_: str, subject: Optional[str] = None) -> RedirectResponse:
+    def fail(
+        code_: str, subject: Optional[str] = None, account: Optional[Account] = None,
+    ) -> RedirectResponse:
         if subject is not None:
+            # Recorded only for a verified ID token, whose identity is
+            # known: the callback is a plain GET any site can trigger, and
+            # the rest only reach the log.
+            _record_refusal(db, code_, subject, account)
             _end_identity_sessions(idp, subject)
         # Signed out only if this browser started the sign-in; a verified
         # ID token (`subject`) implies that, since the exchange needs `tx`.
@@ -255,7 +289,7 @@ def callback(
         post_login_gate(db, account)
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {}
-        return fail(str(detail.get("error", "forbidden")), subject)
+        return fail(str(detail.get("error", "forbidden")), subject, account)
 
     # D9: the session never outlives the Kratos sign-in it came from.
     now = datetime.now(timezone.utc)
@@ -272,8 +306,14 @@ def callback(
         # lifespan. Ending the Kratos session makes the next attempt a
         # fresh sign-in, with a fresh auth_time, instead of a loop.
         _logger.warning("sign-in by %s: Kratos session too old (auth_time)", account.username)
-        return fail(SIGN_IN_EXPIRED, subject)
+        return fail(SIGN_IN_EXPIRED, subject, account)
 
+    amr = claims.get("amr")
+    auth_events.record(
+        db, auth_events.SIGNED_IN, account=account, actor=account.username,
+        detail={"amr": amr} if isinstance(amr, list) else None,
+    )
+    db.commit()
     response = RedirectResponse(oidc.app_url(next_path), status_code=303)
     set_session_cookies(
         response,
@@ -386,8 +426,22 @@ def login(
     # Checked AFTER password verification: an attacker who doesn't know the
     # password gets the generic invalid_credentials code either way, while
     # the legitimate owner sees why they can't get in.
-    post_login_gate(db, account)
+    try:
+        post_login_gate(db, account)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        auth_events.record(
+            db, auth_events.SIGN_IN_REFUSED, account=account,
+            reason=str(detail.get("error", "forbidden")), detail={"method": "local"},
+        )
+        db.commit()
+        raise
 
+    auth_events.record(
+        db, auth_events.SIGNED_IN, account=account, actor=account.username,
+        detail={"method": "local"},
+    )
+    db.commit()
     token, expires = create_token(account.username, account.role, account.session_version)
     set_session_cookies(
         response,
@@ -401,8 +455,21 @@ def login(
 # ── Signing out and the current session ─────────────────────────────────
 
 
+def _session_owner(request: Request) -> Optional[str]:
+    """The username in the request's session cookie, if it's a token the
+    app signed and it hasn't expired. Its `sv` isn't checked: a revoked
+    session still signs out."""
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not token:
+        return None
+    try:
+        return str(decode_token(token, typ=SESSION_TOKEN_TYPE)["sub"])
+    except jwt.PyJWTError:
+        return None
+
+
 @router.post("/logout", response_model=LogoutOut, dependencies=[Depends(require_csrf)])
-def logout(request: Request, response: Response) -> LogoutOut:
+def logout(request: Request, response: Response, db: Session = Depends(db_dep)) -> LogoutOut:
     """Clear the app's cookies and return Hydra's logout URL (§2.4).
 
     The CSRF check keeps a cross-site attacker from forcibly signing the
@@ -410,8 +477,15 @@ def logout(request: Request, response: Response) -> LogoutOut:
     still has to be able to sign out. Otherwise it would get a 401, the
     frontend would go to /login, and the live Kratos session would sign
     the user straight back in.
+
+    Recorded in the audit trail (§8.7) when the session cookie is the
+    app's own and unexpired, revoked or not: then whose it was is known.
+    A failure to record it is logged, and the sign-out goes ahead.
     """
     id_token = request.cookies.get(OIDC_IDT_COOKIE_NAME)
+    username = _session_owner(request)
+    if username is not None:
+        _record_if_possible(db, auth_events.SIGNED_OUT, username=username, actor=username)
     clear_session_cookies(response)
     redirect_to = (
         oidc.end_session_url(id_token, secrets.token_urlsafe(16)) if id_token else None

@@ -30,7 +30,10 @@ COPY alembic.ini ./alembic.ini
 COPY entrypoint.sh ./entrypoint.sh
 RUN chmod +x ./entrypoint.sh
 
+# 8000 is the public API. The same process also listens on 8001 for
+# Kratos's webhook and courier (app/serve.py); that port is internal only
+# and is never published or proxied (plan §2.7).
 EXPOSE 8000
 
 ENTRYPOINT ["./entrypoint.sh"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "app.serve", "--host", "0.0.0.0", "--port", "8000"]

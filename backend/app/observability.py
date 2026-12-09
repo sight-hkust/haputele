@@ -15,6 +15,10 @@ from contextvars import ContextVar
 
 
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
+# The client address of the request being served, for the auth audit trail
+# (services/auth_events.py). Behind Caddy it's Caddy's address until uvicorn
+# trusts its forwarded headers (plan §3.7, Phase 3).
+client_ip_var: ContextVar[str | None] = ContextVar("client_ip", default=None)
 
 
 class RequestIdFilter(logging.Filter):

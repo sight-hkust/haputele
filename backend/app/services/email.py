@@ -2,15 +2,19 @@
 
 Same shape as services/livekit.py: thin wrapper around the vendor SDK,
 fails loudly with a 422 when not configured so callers can branch on
-the standard error envelope. There is no fallback transport — if
+the standard error envelope. Resend is the only real transport — if
 RESEND_API_KEY is empty we treat the system as "email disabled" and
-let callers decide whether that's an error or a soft-skip.
+let callers decide whether that's an error or a soft-skip. Dev and CI
+can instead point SMTP_URL at Mailpit (#222), so mail is visible there.
 
 Configuration states:
 
-    RESEND_API_KEY="" → is_configured() == False.
+    RESEND_API_KEY="", SMTP_URL="" → is_configured() == False.
         send_email() raises 422 email_not_configured. Tests and dev
         environments without a Resend account hit this branch.
+
+    RESEND_API_KEY="", SMTP_URL=smtp://mailpit:1025 → dev and CI.
+        Mail goes to Mailpit over plain SMTP. Never in production.
 
     RESEND_API_KEY=set, RESEND_FROM=onboarding@resend.dev → dev mode.
         Resend will only deliver to the email registered on the
@@ -29,9 +33,13 @@ reset) should check the return value.
 from __future__ import annotations
 
 import logging
+import smtplib
 from datetime import datetime
+from email.message import EmailMessage
+from email.utils import make_msgid
 from pathlib import Path
 from typing import Iterable
+from urllib.parse import urlsplit
 
 import resend
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
@@ -61,8 +69,38 @@ _jinja = Environment(
 )
 
 
-def is_configured() -> bool:
+def _resend_configured() -> bool:
     return bool(settings.RESEND_API_KEY and settings.RESEND_FROM)
+
+
+def is_configured() -> bool:
+    """Whether mail can go out: through Resend, or in dev and CI over
+    SMTP to Mailpit (`SMTP_URL`)."""
+    return _resend_configured() or bool(settings.SMTP_URL)
+
+
+# The sender over SMTP when RESEND_FROM is empty. Dev and CI only.
+_SMTP_DEFAULT_FROM = "HapuTele <no-reply@haputele.local>"
+
+
+def _send_smtp(sendable: list[str], subject: str, html: str, text: str | None) -> str:
+    """Dev and CI only: plain SMTP to Mailpit, no TLS and no auth. Returns
+    the Message-ID."""
+    url = urlsplit(settings.SMTP_URL)
+    if url.scheme != "smtp" or not url.hostname:
+        raise RuntimeError(f"SMTP_URL must look like smtp://host:port, not {settings.SMTP_URL!r}")
+    msg = EmailMessage()
+    msg["From"] = settings.RESEND_FROM or _SMTP_DEFAULT_FROM
+    msg["To"] = ", ".join(sendable)
+    msg["Subject"] = subject
+    msg["Message-ID"] = make_msgid(domain="haputele.local")
+    if settings.RESEND_REPLY_TO:
+        msg["Reply-To"] = settings.RESEND_REPLY_TO
+    msg.set_content(text or "")
+    msg.add_alternative(html, subtype="html")
+    with smtplib.SMTP(url.hostname, url.port or 25, timeout=10) as smtp:
+        smtp.send_message(msg)
+    return msg["Message-ID"]
 
 
 def _normalize(addr: str) -> str:
@@ -143,6 +181,15 @@ def send_email(
     if not sendable:
         return None
 
+    if not _resend_configured():
+        # Dev and CI: Mailpit over SMTP. Resend's scheduling has no
+        # equivalent there, and nothing schedules mail today.
+        if scheduled_at is not None:
+            raise unprocessable("email_scheduling_not_supported")
+        msg_id = _send_smtp(sendable, subject, html, text)
+        _logger.info("smtp.sent id=%s to=%s subject=%r", msg_id, sendable, subject)
+        return msg_id
+
     resend.api_key = settings.RESEND_API_KEY
     params: dict = {
         "from": settings.RESEND_FROM,
@@ -198,7 +245,7 @@ def update_scheduled(*, msg_id: str, scheduled_at: "datetime") -> None:
     we get a 4xx; callers should wrap in try/except and treat that as
     "too late to change, oh well" since the email did go out.
     """
-    if not is_configured():
+    if not _resend_configured():
         raise unprocessable("email_not_configured")
     from datetime import timezone as _tz
     when = scheduled_at if scheduled_at.tzinfo else scheduled_at.replace(tzinfo=_tz.utc)
@@ -213,7 +260,7 @@ def cancel_scheduled(*, msg_id: str) -> None:
     Permanent — Resend won't let you un-cancel. Same already-sent error
     handling applies: cancel-after-send is best-effort.
     """
-    if not is_configured():
+    if not _resend_configured():
         raise unprocessable("email_not_configured")
     resend.api_key = settings.RESEND_API_KEY
     resend.Emails.cancel(msg_id)

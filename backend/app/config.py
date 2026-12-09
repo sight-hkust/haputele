@@ -138,6 +138,33 @@ class Settings(BaseSettings):
     # (§3.2).
     SETUP_CODE_TTL_HOURS: int = 24
 
+    # Kratos calls the app on the internal listener (port 8001, never
+    # routed by Caddy; plan §2.7, §5.2(q)): its password and recovery
+    # webhooks, and its courier, which hands over recovery mail for the app
+    # to deliver (§3.5). Both send this value in X-Kratos-Webhook-Secret,
+    # so it must match the one in Kratos's config. Empty refuses every
+    # call: fail closed.
+    KRATOS_WEBHOOK_SECRET: str = ""
+    # The internal listener, run next to the public API by `app.serve`.
+    # Bind it only where Kratos can reach it; never publish it.
+    INTERNAL_HOST: str = "0.0.0.0"
+    INTERNAL_PORT: int = 8001
+
+    # The reconcile job (scripts/identity_reconcile.py, D26): how often the
+    # loop runs, how old an identity with no account must be before it's
+    # deleted (a create makes the identity just before its commit), and
+    # how many such deletions one run may make before it refuses, in case
+    # the app and Kratos point at mismatched databases.
+    IDENTITY_RECONCILE_INTERVAL_SECONDS: int = 300
+    IDENTITY_RECONCILE_ORPHAN_GRACE_MINUTES: int = 60
+    IDENTITY_RECONCILE_MAX_ORPHAN_DELETES: int = 25
+
+    # Dev and CI only: deliver mail over plain SMTP (Mailpit,
+    # `smtp://mailpit:1025`) when Resend isn't configured, so recovery mail
+    # from Kratos's courier and the app's own mail land in Mailpit. Never
+    # set in production; Resend is the only real transport.
+    SMTP_URL: str = ""
+
     # Signing in through Hydra (plan §2.2–§2.6, §5.1). The app is the
     # confidential OIDC client `haputele-web`; ensure_oidc_client.py
     # registers it from these same values.

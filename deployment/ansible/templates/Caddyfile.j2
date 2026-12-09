@@ -16,6 +16,10 @@
     # etc.), mirroring the next.config.mjs rewrite that strips /api in dev.
     # handle_path strips the prefix; a plain handle would forward /api/* verbatim
     # and 404 at the backend.
+    #
+    # Only api:8000. Never add a route to api:8001: that is the api's internal
+    # listener for Kratos's webhook and courier (plan §2.7), and the public app
+    # on 8000 has no /internal routes, so nothing here can reach them.
     handle_path /api/* {
         reverse_proxy api:8000
     }

@@ -27,6 +27,9 @@ type LogoutAuthLogoutPostResponses = {
  * still has to be able to sign out. Otherwise it would get a 401, the
  * frontend would go to /login, and the live Kratos session would sign
  * the user straight back in.
+ * Recorded in the audit trail (§8.7) when the session cookie is the
+ * app's own and unexpired, revoked or not: then whose it was is known.
+ * A failure to record it is logged, and the sign-out goes ahead.
  * @summary Logout
  */
 export function logoutAuthLogoutPost<ThrowOnError extends boolean = true>(options: Options<({
