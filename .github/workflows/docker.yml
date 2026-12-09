@@ -177,7 +177,7 @@ jobs:
         # generate:api imports the FastAPI app to dump the spec, so the
         # backend venv is required even in this frontend-facing job.
         run: pip install -r backend/requirements-dev.txt
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
@@ -197,19 +197,19 @@ jobs:
             echo "drift=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Open regeneration PR
+        # git and the runner's own gh CLI, not a third-party action: this
+        # job's token can write to the repo and main has no branch
+        # protection, so a compromised action could push to it (#226).
         if: >-
           steps.drift.outputs.drift == 'true' &&
           github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: peter-evans/create-pull-request@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          branch: chore/regen-api-client
-          delete-branch: true
-          title: "chore(frontend): regenerate API client from backend spec"
-          commit-message: "chore(frontend): regenerate API client from backend spec"
-          labels: automated
-          body: |
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: chore/regen-api-client
+          TITLE: "chore(frontend): regenerate API client from backend spec"
+          BODY: |
             Automated follow-up to ${{ github.sha }}: `npm run generate:api`
             produced diffs against the committed `frontend/src/gen`. The
             drift gate self-heals on main by opening this PR instead of
@@ -219,6 +219,30 @@ jobs:
             Expected content: mechanical generator output under
             `frontend/src/gen` only. Anything else means the generator or
             its config changed unintentionally.
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Rebuilt from this main commit every time, so a branch left by an
+          # earlier drift is replaced rather than stacked on. Only the
+          # generated client is committed: openapi.json and kubb-lock.json
+          # are gitignored by-products of generate:api.
+          git switch -C "$BRANCH"
+          git add -- frontend/src/gen
+          git commit -q -m "$TITLE"
+          git push --force origin "$BRANCH"
+
+          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$pr" ]; then
+            # The force-push already moved its head; point the body at this commit.
+            gh pr edit "$pr" --body "$BODY"
+          else
+            url=$(gh pr create --base main --head "$BRANCH" --title "$TITLE" --body "$BODY")
+            pr=${url##*/}
+          fi
+          # Labelled after the fact, and only warned about, so a missing
+          # `automated` label can't fail the job once the PR exists.
+          gh pr edit "$pr" --add-label automated ||
+            echo "::warning::couldn't label PR #$pr as automated"
       - name: Fail on unhandled drift
         if: >-
           steps.drift.outputs.drift == 'true' &&
@@ -243,7 +267,7 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
