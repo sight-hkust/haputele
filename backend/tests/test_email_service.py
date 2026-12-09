@@ -111,16 +111,21 @@ def test_render_doctor_invite_rotation_mode():
         "doctor_invite",
         mode="rotation",
         family_name="Perera",
-        link="https://x.test/d/abc",
-        expires_hours=72,
+        code="482913",
+        link="https://x.test/recovery?flow=abc",
+        expires_hours=24,
+        reset=False,
     )
-    # Rotation copy must include the password language and the family name
-    # in the greeting; new-doctor language must not.
+    # Rotation copy carries the setup code and its /recovery link, the
+    # password language and the family name in the greeting; new-doctor
+    # language must not appear.
     assert "Perera" in html and "Perera" in text
-    assert "Set your password" in html
+    assert "Choose your password" in html
     assert "An account has been created" in text
+    assert "482913" in html and "482913" in text
+    assert "https://x.test/recovery?flow=abc" in text
     assert "provide your information" not in text.lower()
-    assert "72" in text
+    assert "24" in text
 
 
 def test_render_doctor_invite_new_mode_no_family_name():
