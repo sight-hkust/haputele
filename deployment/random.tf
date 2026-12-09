@@ -13,10 +13,21 @@ resource "random_password" "postgres" {
 }
 
 # The app's own database role (#238). Alphanumeric, so DATABASE_URL needs no
-# escaping. Rotating it is safe: init-databases.sh sets it on every deploy.
+# escaping. init-databases.sh sets it on every deploy, so the database
+# follows a rotation; but like any secret here, rotating it replaces the VM
+# until secrets reach the VM through Ansible alone (#234).
 resource "random_password" "app_db" {
   length  = 32
   special = false
+
+  lifecycle {
+    # init-databases.sh would otherwise demote the superuser, or hand the
+    # app's database to Kratos or Hydra.
+    precondition {
+      condition     = var.app_db_user != var.postgres_user
+      error_message = "app_db_user must differ from postgres_user: the app's role isn't a superuser."
+    }
+  }
 }
 
 resource "random_password" "jwt_secret" {

@@ -26,6 +26,11 @@ variable "app_db_user" {
   description = "The app's own PostgreSQL role: owns the app database, not a superuser (#238, plan §8.2). DATABASE_URL connects as it."
   type        = string
   default     = "haputele_app"
+
+  validation {
+    condition     = can(regex("^[a-z_][a-z0-9_]*$", var.app_db_user)) && !contains(["postgres", "kratos", "hydra"], var.app_db_user)
+    error_message = "app_db_user must be a lowercase identifier other than postgres, kratos or hydra, which are other services' roles."
+  }
 }
 
 variable "postgres_password" {

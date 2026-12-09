@@ -17,6 +17,14 @@
 set -eu
 
 psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+-- The first run takes each app table's lock to change its owner while the
+-- running api still uses it. Waiting for a long transaction would stall
+-- the deploy and queue every query behind it, so give up instead: the
+-- playbook fails, nothing has changed hands (the transfer below is one
+-- transaction), and a rerun tries again. Later runs change nothing and
+-- take no table locks.
+SET lock_timeout = '30s';
+
 \getenv app_user APP_DB_USER
 \getenv app_password APP_DB_PASSWORD
 \getenv kratos_password KRATOS_DB_PASSWORD
