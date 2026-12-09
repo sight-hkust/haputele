@@ -523,12 +523,14 @@ def reject_doctor(
     # Kratos too (§3.4).
     account = db.get(Account, doctor.username)
     identity_id = account.kratos_identity_id if account is not None else None
-    if account is not None:
-        account.email = None
-        account.kratos_identity_id = None
+    # Ended while the account still names its identity, so the record of
+    # it does too.
     revoke_sessions_of(
         db, doctor.username, reason=auth_events.DOCTOR_REJECTED, actor=user.username,
     )
+    if account is not None:
+        account.email = None
+        account.kratos_identity_id = None
     auth_events.record(
         db, auth_events.DOCTOR_REJECTED, username=doctor.username, identity_id=identity_id,
         actor=user.username, detail={"doctor_id": doctor_id},

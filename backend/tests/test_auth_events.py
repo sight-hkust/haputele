@@ -141,6 +141,28 @@ def test_deleting_an_active_doctor_is_recorded(admin, identity, auth_trail):
     ]
 
 
+def test_rejecting_a_doctor_records_the_identity_whose_sessions_ended(admin, identity, auth_trail):
+    from app.models import Doctor
+
+    identity_id, doctor_id = add_doctor(identity, "dr_perera")
+    db = SessionLocal()
+    try:
+        pending = db.get(Doctor, doctor_id)
+        assert pending is not None
+        pending.approved_at = None
+        db.commit()
+    finally:
+        db.close()
+
+    r = admin.post(f"/doctors/{doctor_id}/reject", json={"reason": "blurry stamp"}, headers=_csrf(admin))
+
+    assert r.status_code == 200, r.text
+    assert [(e.event, e.actor, e.reason, e.kratos_identity_id) for e in auth_trail("dr_perera")] == [
+        ("sessions_revoked", "ops", "doctor_rejected", identity_id),
+        ("doctor_rejected", "ops", None, identity_id),
+    ]
+
+
 def test_reissuing_a_doctors_code_records_the_admin(admin, identity, auth_trail):
     _, doctor_id = add_doctor(identity, "dr_perera")
     r = admin.post(f"/doctors/{doctor_id}/invites", json={"emailSetupCode": False}, headers=_csrf(admin))
