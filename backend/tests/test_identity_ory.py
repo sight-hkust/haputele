@@ -1,0 +1,188 @@
+"""OryIdentityProvider: the calls it makes, and how it reports failures.
+
+Runs over `httpx.MockTransport`, so no Kratos or Hydra is needed. The
+request shapes are the ones verified against Kratos v26.2.0 in Phase 0
+(ory/spikes/recovery/run.py); these tests pin them so a refactor can't
+drift away from them. No database: this module needs none.
+"""
+import json
+import uuid
+from datetime import timedelta
+
+import httpx
+import pytest
+
+from app.services.identity import (
+    IdentityConflict,
+    IdentityUnavailable,
+    OryIdentityProvider,
+)
+
+
+KRATOS = "http://kratos:4434"
+HYDRA = "http://hydra:4445"
+ID = uuid.UUID("7d0b6a3e-2d6c-4f9a-9a57-1c3f5f0f9b11")
+
+
+class Recorder:
+    """A MockTransport handler that answers from a queue and records
+    every request."""
+
+    def __init__(self, *responses: httpx.Response | Exception):
+        self.responses = list(responses)
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    def body(self, i: int = 0):
+        return json.loads(self.requests[i].content)
+
+
+def provider(recorder: Recorder) -> OryIdentityProvider:
+    return OryIdentityProvider(KRATOS, HYDRA, transport=httpx.MockTransport(recorder))
+
+
+def test_create_posts_a_passwordless_staff_identity():
+    rec = Recorder(httpx.Response(201, json={"id": str(ID), "traits": {"email": "a@b.lk"}}))
+    assert provider(rec).create("a@b.lk") == ID
+    req = rec.requests[0]
+    assert (req.method, str(req.url)) == ("POST", f"{KRATOS}/admin/identities")
+    assert req.headers["accept"] == "application/json"
+    # No credentials at all: the person chooses a password with a setup code (D28).
+    assert rec.body() == {"schema_id": "staff", "traits": {"email": "a@b.lk"}, "state": "active"}
+
+
+def test_create_reports_a_taken_email_as_a_conflict():
+    rec = Recorder(httpx.Response(409, json={"error": {"code": 409}}))
+    with pytest.raises(IdentityConflict):
+        provider(rec).create("a@b.lk")
+
+
+@pytest.mark.parametrize("failure", [
+    httpx.ConnectError("refused"),
+    httpx.ReadTimeout("slow"),
+    httpx.Response(500, text="boom"),
+    httpx.Response(400, json={"error": {"reason": "schema"}}),
+    httpx.Response(201, text="not json"),
+    httpx.Response(201, json={"no": "id"}),
+])
+def test_create_reports_anything_else_as_unavailable(failure):
+    with pytest.raises(IdentityUnavailable):
+        provider(Recorder(failure)).create("a@b.lk")
+
+
+def test_set_email_patches_the_trait_and_reports_a_conflict():
+    rec = Recorder(httpx.Response(200, json={}), httpx.Response(409, json={}))
+    idp = provider(rec)
+    idp.set_email(ID, "new@b.lk")
+    req = rec.requests[0]
+    assert (req.method, str(req.url)) == ("PATCH", f"{KRATOS}/admin/identities/{ID}")
+    assert rec.body() == [{"op": "replace", "path": "/traits/email", "value": "new@b.lk"}]
+    with pytest.raises(IdentityConflict):
+        idp.set_email(ID, "taken@b.lk")
+
+
+@pytest.mark.parametrize("active,state", [(True, "active"), (False, "inactive")])
+def test_set_active_patches_the_state(active, state):
+    rec = Recorder(httpx.Response(200, json={}))
+    provider(rec).set_active(ID, active)
+    assert rec.body() == [{"op": "replace", "path": "/state", "value": state}]
+
+
+def test_set_active_on_a_missing_identity_is_unavailable():
+    # Not silently fine: enabling an account whose identity is gone must
+    # surface, or the person would stay locked out with no trace.
+    with pytest.raises(IdentityUnavailable):
+        provider(Recorder(httpx.Response(404, json={}))).set_active(ID, True)
+
+
+@pytest.mark.parametrize("status", [204, 404])
+def test_delete_treats_already_gone_as_done(status):
+    rec = Recorder(httpx.Response(status))
+    provider(rec).delete(ID)
+    assert (rec.requests[0].method, str(rec.requests[0].url)) == (
+        "DELETE", f"{KRATOS}/admin/identities/{ID}",
+    )
+
+
+def test_revoke_sessions_ends_kratos_then_hydra_sessions():
+    rec = Recorder(httpx.Response(204), httpx.Response(204))
+    provider(rec).revoke_sessions(ID)
+    kratos, hydra = rec.requests
+    assert (kratos.method, str(kratos.url)) == (
+        "DELETE", f"{KRATOS}/admin/identities/{ID}/sessions",
+    )
+    assert hydra.method == "DELETE"
+    assert hydra.url.copy_with(query=None) == httpx.URL(f"{HYDRA}/admin/oauth2/auth/sessions/login")
+    assert hydra.url.params["subject"] == str(ID)
+
+
+def test_revoke_sessions_fails_when_hydra_does():
+    rec = Recorder(httpx.Response(204), httpx.ConnectError("hydra down"))
+    with pytest.raises(IdentityUnavailable):
+        provider(rec).revoke_sessions(ID)
+
+
+def test_issue_setup_code_returns_the_code_and_its_flow():
+    rec = Recorder(httpx.Response(201, json={
+        "recovery_link": "http://localhost:4433/self-service/recovery?flow=f-123&token=x",
+        "recovery_code": "482913",
+        "expires_at": "2026-12-10T08:00:00.123456Z",
+    }))
+    code = provider(rec).issue_setup_code(ID, timedelta(hours=24))
+    assert rec.body() == {"identity_id": str(ID), "expires_in": "86400s"}
+    assert str(rec.requests[0].url) == f"{KRATOS}/admin/recovery/code"
+    assert code.code == "482913"
+    assert code.flow_id == "f-123"
+    # The frontend's page, not Kratos's: the code only works in its flow.
+    assert code.path == "/recovery?flow=f-123"
+    assert code.expires_at.tzinfo is not None
+
+
+def test_issue_setup_code_without_a_flow_is_unavailable():
+    rec = Recorder(httpx.Response(201, json={
+        "recovery_link": "http://localhost:4433/self-service/recovery",
+        "recovery_code": "1", "expires_at": "2026-12-10T08:00:00Z",
+    }))
+    with pytest.raises(IdentityUnavailable):
+        provider(rec).issue_setup_code(ID, timedelta(hours=24))
+
+
+def test_invalidate_password_puts_back_everything_but_the_password():
+    current = {
+        "id": str(ID), "schema_id": "staff", "state": "inactive",
+        "traits": {"email": "a@b.lk"},
+        "metadata_public": {"x": 1}, "metadata_admin": None,
+        "credentials": {"password": {"identifiers": ["a@b.lk"]}},
+    }
+    rec = Recorder(httpx.Response(200, json=current), httpx.Response(200, json={}))
+    provider(rec).invalidate_password(ID)
+    get, put = rec.requests
+    assert (get.method, str(get.url)) == ("GET", f"{KRATOS}/admin/identities/{ID}")
+    assert (put.method, str(put.url)) == ("PUT", f"{KRATOS}/admin/identities/{ID}")
+    body = rec.body(1)
+    password = body.pop("credentials")["password"]["config"]["password"]
+    # 32 random bytes, URL-safe: nobody sees it, and nobody needs to.
+    assert len(password) >= 43
+    # PUT replaces the identity, so its traits, state and metadata go back
+    # unchanged: a disabled account stays disabled.
+    assert body == {
+        "schema_id": "staff", "traits": {"email": "a@b.lk"}, "state": "inactive",
+        "metadata_public": {"x": 1},
+    }
+
+
+def test_invalidate_password_uses_a_fresh_password_each_time():
+    current = {"schema_id": "staff", "state": "active", "traits": {"email": "a@b.lk"}}
+    rec = Recorder(*(httpx.Response(200, json=current),) * 4)
+    idp = provider(rec)
+    idp.invalidate_password(ID)
+    idp.invalidate_password(ID)
+    first = rec.body(1)["credentials"]["password"]["config"]["password"]
+    second = rec.body(3)["credentials"]["password"]["config"]["password"]
+    assert first != second

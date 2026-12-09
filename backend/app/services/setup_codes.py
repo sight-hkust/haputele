@@ -63,6 +63,9 @@ def reset_credentials(db: Session, idp: IdentityProvider, account: Account) -> N
     Follow with `issue`.
     """
     revoke_sessions(account)
+    # An account from before #220 may still have a local password, which
+    # the local login (until #224) would go on accepting.
+    account.password = None
     commit(db)
     identity_id = ensure_identity(db, idp, account)
     idp.revoke_sessions(identity_id)

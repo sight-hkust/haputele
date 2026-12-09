@@ -284,6 +284,8 @@ def captured_emails(monkeypatch):
     monkeypatch.setattr("app.services.email.send_templated", _fake_send_templated)
     monkeypatch.setattr("app.services.email.send_email", _fake_send_email)
     monkeypatch.setattr("app.routers.doctors.send_templated", _fake_send_templated)
+    # Setup codes (#220) go out from here, for accounts and doctors alike.
+    monkeypatch.setattr("app.services.setup_codes.send_templated", _fake_send_templated)
     return calls
 
 
