@@ -222,10 +222,14 @@ services:
         # so the bundle works on any hostname (localhost, LAN, tunnel, prod).
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL-}
         NEXT_PUBLIC_APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Colombo}
+        # Empty means the same-origin /.ory/kratos/public path (prod, behind
+        # Caddy). Dev sets http://localhost:4433 in .env.
+        NEXT_PUBLIC_KRATOS_PUBLIC_URL: ${NEXT_PUBLIC_KRATOS_PUBLIC_URL-}
     restart: unless-stopped
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL-}
       NEXT_PUBLIC_APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Colombo}
+      NEXT_PUBLIC_KRATOS_PUBLIC_URL: ${NEXT_PUBLIC_KRATOS_PUBLIC_URL-}
       TZ: ${APP_TIMEZONE:-Asia/Colombo}
     depends_on:
       - api

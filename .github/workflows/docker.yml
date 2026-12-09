@@ -337,9 +337,12 @@ jobs:
           # NEXT_PUBLIC_* are inlined into the client bundle at build time.
           # Empty NEXT_PUBLIC_API_URL keeps the bundle hostname-agnostic (client
           # uses the relative /api prefix, proxied by next.config rewrites).
+          # Empty NEXT_PUBLIC_KRATOS_PUBLIC_URL likewise means the same-origin
+          # /.ory/kratos/public path Caddy proxies to Kratos.
           build-args: |
             ${{ matrix.name == 'frontend' && 'NEXT_PUBLIC_API_URL=' || '' }}
             ${{ matrix.name == 'frontend' && 'NEXT_PUBLIC_APP_TIMEZONE=Asia/Colombo' || '' }}
+            ${{ matrix.name == 'frontend' && 'NEXT_PUBLIC_KRATOS_PUBLIC_URL=' || '' }}
             ${{ matrix.name == 'backend' && format('BUILD_VERSION={0}', steps.provenance.outputs.version) || '' }}
             ${{ matrix.name == 'backend' && format('BUILD_DATE={0}', steps.provenance.outputs.date) || '' }}
             ${{ matrix.name == 'backend' && format('BUILD_COMMIT={0}', steps.provenance.outputs.commit) || '' }}
