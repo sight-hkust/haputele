@@ -57,7 +57,7 @@
 
 | Step | What happens | Evidence |
 |---|---|---|
-| 1 | `/login` without a challenge navigates to `/api/auth/login?next=…`. FastAPI creates `state`, `nonce` and a PKCE verifier, stores them in a signed, per-`state` `oidc_tx_<state prefix>` cookie (so two tabs can log in at once), and 302s to `http://localhost:4444/oauth2/auth` (`response_type=code`, `scope=openid`, S256). | flow [verified-live]; cookie [inferred] |
+| 1 | `/login` without a challenge navigates to `/api/auth/login?next=…`. FastAPI creates `state`, `nonce` and a PKCE verifier, stores them in a signed, per-`state` `oidc_tx_<state prefix>` cookie (so two tabs can log in at once), and 302s to `http://localhost:4444/oauth2/auth` (`response_type=code`, `scope=openid`, S256). | [verified-live, #221] |
 | 2 | Hydra 302s to `http://localhost:3000/login?login_challenge=…`. The page opens Kratos `/self-service/login/browser?login_challenge=…`, which returns a flow carrying `oauth2_login_challenge`. | [verified-live] |
 | 3 | The user submits email and password, or picks an institution. A fetch-based submit gets a 422 whose `redirect_browser_to` points at Hydra, and the page navigates there. | [verified-live] |
 | 4 | Hydra 302s to `urls.consent`. It does this **even with `skip_consent: true`**: the request arrives with `skip=false` and `client.skip_consent=true`. | [verified-live] |
@@ -74,8 +74,11 @@
   - Every app-signed token carries a `typ` claim, and each decoder checks it (since Phase 1). After Phase 2 there are two, `session` and `oidc_tx`: the setup JWT and its `setup` type go (§3.8). They share `JWT_SECRET`.
 - **Lifetime:** `exp = min(now + JWT_EXPIRE_MIN, auth_time + Kratos session lifespan)`, which is 8h.
   - **No refresh tokens.** With the client's scope limited to `openid`, Hydra issues none [verified-live].
-  - **No `prompt=none` iframe.** When the app JWT expires, the existing 401 → `/login` → `/api/auth/login` path signs the user in again. This is silent while the Kratos session is alive.
-  - **Hydra doesn't persist login sessions for Kratos-driven logins.** `hydra_oauth2_authentication_session` stays empty, so silent re-login depends only on the Kratos session [verified-live]. The `auth_time` cap is therefore close to redundant; the real bound is the Kratos session lifespan. Keep it as a backstop.
+  - **No `prompt=none` iframe.** When the app JWT expires, the existing 401 → `/login` → `/api/auth/login` path signs the user in again. This is silent while both the Kratos session and Hydra's remembered login are alive [verified-live, #221].
+  - **Hydra does remember Kratos-driven logins** (`remember=true` rows in `hydra_oauth2_authentication_session`, linked to the Kratos session) [verified-live, #221; Phase 0 saw the table empty]. With a remembered login, Hydra asks with `skip=true` and Kratos accepts at once. Without one, Kratos still has its session but forces a refresh: a password prompt with the identifier hidden (message 1010003), which `/login` shows as "Welcome back".
+    - So a revocation must end Hydra's login sessions as well as Kratos's; `IdentityProvider.revoke_sessions` does both.
+    - If Hydra remembers person A in a browser whose Kratos session is gone, the next person B is asked for a password twice: Hydra restarts the login when the subject changes, and Kratos then asks B to confirm [verified-live, #221]. Ending only the Kratos session (Kratos's own logout, or the admin API) leaves Hydra's.
+    - Keep the `auth_time` cap: a remembered login can outlive one Kratos session [inferred].
 - **Revocation: `accounts.session_version`,** carried as the `sv` claim and checked in `current_user` with one primary-key read.
   - **What bumps it:** admin disable, reset, delete and "sign out everywhere"; doctor reject, deactivate and purge; Kratos webhooks after a settings password change or a recovery.
   - **A token without `sv` is invalid.** Deploying Phase 1 therefore signs everyone out once.
@@ -93,7 +96,9 @@
 
 1. `POST /auth/logout` requires the CSRF check but **not a valid session**. Otherwise a revoked session would get a 401, the frontend would go to `/login`, and the live Kratos session would sign the user straight back in.
    - It clears the app cookies and returns `{redirectTo}`, a Hydra `/oauth2/sessions/logout?id_token_hint=…&post_logout_redirect_uri=…/login&state=…` URL.
-   - A Hydra logout without a hint skips the handler and goes straight to `/login` [verified-live].
+   - `redirectTo` is `null` when the browser has no `oidc_idt` (a session from the setup wizard, or none). The frontend then ends the Kratos session through `POST /auth/kratos/sign-out` (#220), never Kratos's own logout, which isn't public (§8.5).
+   - An expired ID token is accepted as the hint [verified-live, #221].
+   - A Hydra logout without a hint reaches the handler with `rp_initiated=false`, so the handler rejects it and sends the browser to `/login`, and the Kratos session survives [verified-live, #221; the earlier note that it skips the handler was wrong].
 2. Hydra **always** redirects to `urls.logout?logout_challenge=…`, even with `skip_logout_consent: true` on the client [verified-live].
 3. The logout-challenge handler accepts only when `rp_initiated` is true and the client is ours.
 4. Because `urls.identity_provider.url` is set, Hydra also ends the Kratos session [verified-live].
@@ -102,7 +107,7 @@
 
 - **The app API keeps double-submit.** The callback mints the `csrf_token` cookie.
   - There's no name clash: Kratos's cookie is `csrf_token_<hash>`, while `readCookie` matches the exact prefix `csrf_token=` (`frontend/src/lib/api.ts:57-60`).
-  - Also check `Origin` and `Sec-Fetch-Site` on unsafe methods.
+  - **Origin and Sec-Fetch-Site** (#221, `deps.py`): an unsafe request is refused with 403 `csrf_failed` when it carries `Sec-Fetch-Site: cross-site`, or an `Origin` that is neither the app's (from `OIDC_REDIRECT_URI`) nor in `CORS_ALLOW_ORIGINS`. `same-site` passes, since dev serves the frontend and API on different ports.
   - D19 keeps Kratos and Hydra on the app's origin, so no sibling host can set the CSRF cookie. If they ever move to an `auth.` subdomain, bind the token to the session with an HMAC.
 - **The OIDC leg** is protected by `state`, PKCE and `nonce`.
 - **Kratos and Hydra protect their own flows.** Kratos uses its anti-CSRF cookie plus the `csrf_token` UI node, which our screens must submit. The token is per cookie, not per flow: one taken from a login flow is accepted on a recovery flow [verified-live, Phase 0].
@@ -120,7 +125,9 @@
 - **Bootstrap:** `hydra import oauth2-client` isn't idempotent, so add `app/scripts/ensure_oidc_client.py`, run by a one-shot `hydra-client` compose job once `hydra` is healthy, like the migrate jobs.
   - It GETs `/admin/clients/haputele-web`, POSTs if the client is missing, and PUTs if it differs.
   - The client secret comes from env.
-  - **Not from `api`'s entrypoint, and `api` doesn't depend on Hydra.** The entrypoint runs under `set -e`, so a step there that waits for Hydra would keep the whole app down whenever Hydra is, even for users with a valid session. `api` starts on its own. Only `/auth/login`, the callback and the consent and logout handlers need Hydra, and they answer 503 `identity_unavailable` while it's down.
+  - **Not from `api`'s entrypoint, and `api` doesn't depend on Hydra.** The entrypoint runs under `set -e`, so a step there that waits for Hydra would keep the whole app down whenever Hydra is, even for users with a valid session. `api` starts on its own. Only `/auth/login`, the callback and the consent and logout handlers need Hydra. They are browser navigations, so while it's down they redirect to `/login?error=identity_unavailable` rather than answer 503; `POST /auth/logout` needs no Hydra at all.
+  - Hydra never returns a client's secret, so the job checks it at the token endpoint: with a made-up code, the right secret gets `invalid_grant` and a wrong one `invalid_client`, and only the latter makes it PUT the client.
+  - `OIDC_EXTRA_REDIRECT_URIS` adds the dev-only `http://localhost:8000/auth/callback`; leave it empty in prod.
 - **For SSO:** every login, password or SSO, reaches the app as the same kind of ID token. Its `amr` claim (`password` or `oidc`) lets the callback enforce "SSO required for institution X" (§9.3).
 
 ### 2.7 Routing and cookies
@@ -449,7 +456,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
   - Asynchronous, the user always succeeds and the revocation always runs. A failing webhook gets **3 attempts, at about 0, 1 and 3 seconds**, then nothing; a retry survived a short outage of the receiver [verified-live, Phase 0]. A longer outage loses it, so the reconcile job (§5.2(r), D26) is the guarantee.
   - The URL is `api`'s internal listener on port 8001, which Caddy never proxies (§2.7).
 - **Courier delivery (§3.5):** `courier.delivery_strategy: http` to `http://api:8001/internal/kratos/courier`, with the same header secret [inferred; verify in Phase 2].
-- **Hydra handler URLs (D18):** `urls.consent` → `http://localhost:3000/api/auth/consent` and `urls.logout` → `http://localhost:3000/api/auth/logout/challenge`. The dev config still points at `/consent` and `/logout` pages.
+- **Hydra handler URLs (D18):** `urls.consent` → `http://localhost:3000/api/auth/consent` and `urls.logout` → `http://localhost:3000/api/auth/logout/challenge`. Done in #221.
 - **Error page:** `flows.error.ui_url` and Hydra `urls.error` point at `/error`. If the Next.js route has to move (see §5.3), change both.
 
 **`api` service env:**
@@ -464,6 +471,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 | `OIDC_CLIENT_SECRET` | secret |
 | `OIDC_REDIRECT_URI` | `http://localhost:3000/api/auth/callback` |
 | `OIDC_POST_LOGOUT_REDIRECT_URI` | `http://localhost:3000/login` |
+| `OIDC_EXTRA_REDIRECT_URIS` | `http://localhost:8000/auth/callback`, dev only (§2.6) |
 | `KRATOS_WEBHOOK_SECRET` | secret |
 | `KRATOS_SESSION_LIFESPAN_MIN` | `480` |
 | `PLACEHOLDER_EMAIL_DOMAIN` | `haputele.local` (D24) |
@@ -518,11 +526,11 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
     | Endpoint | Behaviour |
     |---|---|
     | `GET /auth/login?next=` | Set `oidc_tx` and 302 to Hydra. |
-    | `GET /auth/callback` | Check `state`, exchange the code, verify the ID token, look up the account by `sub`, run the gate. On failure, revoke sessions and 303 to `/login?error=<code>`. On success, mint the app JWT, CSRF and `oidc_idt` cookies and 303 to `next` (only paths starting with `/` and not `//`). |
+    | `GET /auth/callback` | Check `state`, exchange the code, verify the ID token, look up the account by `sub`, run the gate. On failure, revoke sessions and 303 to `/login?error=<code>`. On success, mint the app JWT, CSRF and `oidc_idt` cookies for the ID token's subject, replacing whatever session the browser held, and 303 to `next` (through `safe_next`). An unknown `sub` is refused (`account_not_found`): a password reset replaces the identity (#220), so the account is found only by its current `kratos_identity_id`, and the subject is kept nowhere else. Every outcome clears that sign-in's `oidc_tx` cookie. |
     | `GET /auth/consent` | If the client is `haputele-web`, accept with `grant_scope ∩ {"openid"}`, `remember=true` and `preferred_username`. Otherwise reject with `consent_required`. |
     | `GET /auth/logout/challenge` | Accept if `rp_initiated` and the client is ours; otherwise reject and redirect to `/login`. |
 
-  - `POST /auth/logout` requires the CSRF check but not `current_user` (§2.4), and returns `{redirectTo}` instead of 204.
+  - `POST /auth/logout` requires the CSRF check but not `current_user` (§2.4), and returns `{redirectTo}` instead of 204 (`null` without an `oidc_idt` cookie).
   - `GET /auth/me` is unchanged.
 - **(j) `routers/setup.py` and the callback** (§3.8):
   - `/setup/status` returns the state and, until setup is complete, whether Kratos and the OIDC client are ready;
@@ -563,13 +571,15 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 
 ### 5.3 Frontend
 
-- **`app/login/page.tsx`** has four modes:
+- **`app/login/page.tsx`** has four modes (#221):
   - `login_challenge` → open the Kratos browser login flow;
-  - `flow` → render it (email and password, institution buttons later), and follow `422 redirect_browser_to`;
-  - `error=` → show the message;
-  - otherwise → navigate to `/api/auth/login?next=`.
+  - `flow` → render it (email and password, institution buttons later), and follow `422 redirect_browser_to`. A refresh flow (§2.3) shows "Welcome back" and the hidden identifier, or "Confirm it's you" when `/settings` asked for it, with "Not you?", which signs out and starts again. A flow that is gone (403, 404, 410) starts a new sign-in;
+  - `error=` → show the message for the code, or a generic one for a code it doesn't know, with "Sign in again";
+  - otherwise → navigate to `/api/auth/login?next=`, always same-origin (the Next rewrite in dev, Caddy in prod), never `NEXT_PUBLIC_API_URL`: the callback and its cookies live at `<origin>/api/auth/`. A guard in `sessionStorage` stops after 6 starts in 20 seconds and says sign-in keeps starting over, instead of looping.
+  - It reads only the allowlisted login paths (§8.5): no `whoami`.
+  - **Until #223,** the sys-admin the setup wizard creates has no Kratos identity, so once signed out they can't sign in through `/login`.
 - **Unchanged:** the 401 → `/login?next=` redirects and the `lib/auth.tsx` bootstrap.
-- **`lib/auth.tsx`:** `logout` reads `{redirectTo}` and navigates there. Pending approval arrives as `/login?error=account_pending_approval`, not as a 403 (`auth.tsx:75-77` treats a 403 as a bootstrap failure).
+- **`lib/auth.tsx`:** `logout` reads `{redirectTo}` and navigates there; with `null` it ends the Kratos session through `POST /auth/kratos/sign-out` (#220) and goes to `/login`. `/recovery` and `/settings` end the app session too before a setup code is redeemed, so a code redeemed on someone else's signed-in browser doesn't leave their app session behind. Pending approval arrives as `/login?error=account_pending_approval`, not as a 403 (`auth.tsx:75-77` treats a 403 as a bootstrap failure).
 - **New:**
   - `lib/ory.ts`: the `@ory/client-fetch` `FrontendApi`, `NEXT_PUBLIC_KRATOS_PUBLIC_URL` and `credentials: "include"`;
   - `components/ory/FlowForm.tsx`: a UI-node renderer for inputs, CSRF, OIDC buttons, and message IDs mapped through `error-codes.ts`;
@@ -763,6 +773,7 @@ As in `docker-compose.yml`, with exact tags pinned:
   - **Expose only the paths the browser uses.** Caddy proxies an allowlist and returns 404 for everything else, so an unpatched bug in an unused endpoint isn't reachable. The list below carried the whole smoke test and the recovery spike in Phase 0, and `ory/spikes/subpath/probe.py` checks that 25 other paths and 17 path tricks get a 404 or 400 [verified-live]. Playwright keeps it honest. The exact Caddyfile is `ory/spikes/subpath/Caddyfile`.
     - Kratos, exact paths: `/self-service/login/browser`, `/self-service/login/flows`, `/self-service/login`, `/self-service/recovery/browser`, `/self-service/recovery/flows`, `/self-service/recovery`, `/self-service/settings/browser`, `/self-service/settings/flows`, `/self-service/settings`, `/self-service/errors`; later `/self-service/methods/oidc/callback/…` for SSO.
     - Hydra, exact paths: `/oauth2/auth` and `/oauth2/sessions/logout`.
+    - Sign-in (#221) uses nothing else: `/login` reads login flows, sign-out goes through Hydra or `api`, and nothing in the browser calls `whoami` or Kratos's logout.
     - Writes to them must come from the app's own pages (§2.5).
     - **Not public** (404 verified): registration, verification, every `/api` flow, `/sessions/whoami`, Kratos's own logout, Hydra's token, JWKS, discovery, userinfo, revocation and dynamic registration. `api` reaches what it needs over the internal network.
   - **Watch for advisories.** Someone named watches releases and security advisories on `ory/kratos` and `ory/hydra`, and runs the upgrade runbook when a release lands.
@@ -900,6 +911,16 @@ Run `docker compose --profile ory up -d kratos hydra`, then `python3 ory/smoke.p
 - **Setup codes in person:** the same for a `haputele.local` placeholder address (D24), with nothing mailed.
 - **Config finding:** `oauth2_provider.override_return_to` requires Hydra's public URL in `selfservice.allowed_return_urls`.
 
+**Through the app (#221)**, with `api`, `hydra-client` and `next dev` against the same stack, driven by Playwright:
+- **Sign-in:** `/login` → `/api/auth/login` → Hydra → Kratos → `/api/auth/consent` → `/api/auth/callback` → `next`, as a healthworker and as an admin; `oidc_idt` is HttpOnly at `Path=/api/auth/` and no `oidc_tx` cookie is left. An email in another case signs in.
+- **Hydra's challenges are stateless in v26:** a used consent challenge answers GET 200 and accept 200 again, not 410. Accepting consent or logout returns 200 with `redirect_to`; rejecting a logout returns 204 with none.
+- **Refresh:** with a Kratos session and no remembered Hydra login, Kratos's challenge flow is a refresh (hidden identifier, message 1010003, button 1010001); `/settings`'s 403 `session_refresh_required` leads to the same form with `return_to`.
+- **Setup code:** redeeming one, then "Continue to sign in", asks for the new password once (the refresh form) and lands in the app. Over another person's app session, that session is ended first and the new one belongs to the code's owner.
+- **Logout** goes through Hydra and the API's handler, and leaves no app session, Kratos session or `oidc_idt`.
+- **A disabled identity** with the right password gets 401 "identity is disabled" from Kratos; `/login` shows it as the disabled-account message.
+- **A replaced identity** (#220's reset, simulated by deleting the identity and creating another with the same email): Hydra's remembered login for the old one never reaches the callback, because Kratos has no session to accept it with and shows the form. Without revoking Hydra's sessions first, the new identity then needs two passwords (§2.3); revoking first, as the reset does, makes it one.
+- **The identifier node** is `type: text` with label 1070002 and no `autocomplete`, so the form renderer adds an email keyboard and `autocomplete="username"`.
+
 **From the security review**, on the same stack:
 - **Recovery brute force:** a flow dies after 5 wrong codes, but new flows are unlimited. One client managed about 130 guesses a second, which is about 2 hours on average for a 6-digit code (§3.7).
 - **No login lockout:** 60 wrong passwords in a row all got a plain 400, at about 3.6 a second.
@@ -908,7 +929,7 @@ Run `docker compose --profile ory up -d kratos hydra`, then `python3 ory/smoke.p
 - **Email changes:** after an admin changes the email, both the old and the newest recovery code fail.
 - **Return-to checks:** `allowed_return_urls` rejects `evil.example`, `localhost:3000.evil.example`, `localhost:3000@evil.example` and `//evil.example`.
 - **Hydra is locked down:** dynamic client registration is off (`/oauth2/register` returns 404), and its admin paths aren't served on the public port.
-- **Hydra keeps no login sessions** for Kratos-driven logins: `hydra_oauth2_authentication_session` stays empty.
+- **Hydra keeps no login sessions** for Kratos-driven logins: `hydra_oauth2_authentication_session` stays empty. *Wrong, per #221: it keeps them (§2.3).*
 - **Disabling works:** once an identity is `inactive`, `whoami` returns 401, and its revoked sessions don't continue a login.
 - **JSON clients** that start a login while a Kratos session exists get 400 "valid session detected".
 
