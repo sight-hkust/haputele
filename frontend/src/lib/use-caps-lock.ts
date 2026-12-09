@@ -6,9 +6,8 @@ import { useCallback, useEffect, useId, useRef, useState, type FocusEvent } from
 //
 // Caps Lock is the one typing mistake a masked field hides completely: every
 // character looks identical, so the only feedback is a failed sign-in with a
-// deliberately vague `invalid_credentials`. Same reasoning as
-// loginWhitespaceHint in lib/credentials.ts, caught before submit rather than
-// after a round-trip.
+// deliberately vague "incorrect email or password". Caught before submit
+// rather than after a round-trip.
 //
 // `getModifierState` lives on keyboard and mouse events only — never on a
 // focus event. So a field reached by Tab (that keydown landed on the PREVIOUS

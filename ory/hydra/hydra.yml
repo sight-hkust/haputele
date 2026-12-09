@@ -16,8 +16,10 @@ urls:
     issuer: http://localhost:4444/
     public: http://localhost:4444/
   login: http://localhost:3000/login
-  consent: http://localhost:3000/consent
-  logout: http://localhost:3000/logout
+  # The app's handlers, not frontend pages (D18): routers/auth.py accepts
+  # for its own client and RP-initiated logouts only.
+  consent: http://localhost:3000/api/auth/consent
+  logout: http://localhost:3000/api/auth/logout/challenge
   error: http://localhost:3000/error
   post_logout_redirect: http://localhost:3000/login
   # Lets Hydra end the Kratos session when a user logs out through Hydra.

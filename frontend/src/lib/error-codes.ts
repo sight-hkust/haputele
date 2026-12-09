@@ -93,6 +93,13 @@ const MESSAGES: Record<string, string> = {
     "Your onboarding submission was rejected. Contact your administrator for details.",
   doctor_rejected:
     "This doctor's submission was rejected. Use “Invite to reapply” to let them submit again.",
+  // Signing in through Hydra (#221): the API's callback refuses with
+  // /login?error=<code>, as do account_pending_approval, account_rejected,
+  // account_disabled, account_not_found and identity_unavailable.
+  sign_in_expired: "That sign-in took too long or was already used. Sign in again.",
+  sign_in_failed:
+    "Sign-in didn't finish. Sign in again; if it keeps happening, contact your administrator.",
+  session_revoked: "You've been signed out. Sign in again to continue.",
   // The identity service (Kratos, #220) didn't answer. Nothing was changed.
   identity_unavailable:
     "The sign-in service isn't responding, so nothing was changed. Try again in a moment.",
@@ -136,7 +143,10 @@ const MESSAGES: Record<string, string> = {
   kratos_1060003:
     "If that address belongs to a HapuTele account, we've emailed it a 6-digit code. Nothing arrived? Check the spelling, or ask your administrator for a setup code.", // [live] recovery code sent
   // Field and button labels.
+  kratos_1010001: "Sign in", // [live] refresh login's button
+  kratos_1010022: "Sign in", // [live] login: "Sign in with password"
   kratos_1070001: "Password", // [live]
+  kratos_1070002: "Email", // [live] login identifier (the schema's title)
   kratos_1070003: "Save", // [live]
   kratos_1070007: "Email", // [live]
   kratos_1070008: "Send a new code", // [live] resend

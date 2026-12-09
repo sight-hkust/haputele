@@ -39,15 +39,14 @@ export const InitializeClinic: Story = {
   },
 };
 
-export const SignInAndSearchPatients: Story = {
-  args: { path: "/login" },
-  parameters: scenario({ role: "healthworker", signedOut: true }),
+// Signing in happens in Kratos and Hydra, outside the preview (#221; the
+// sign-in screens are under Screens/Public), so this starts signed in.
+export const SearchPatients: Story = {
+  args: { path: "/healthworker/appointments" },
+  parameters: scenario({ role: "healthworker" }),
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await step("Sign in to the healthworker workspace", async () => {
-      await userEvent.type(await canvas.findByLabelText("Username"), "demo.healthworker");
-      await userEvent.type(canvas.getByLabelText("Password"), "Demo-Clinic-2026!");
-      await userEvent.click(canvas.getByRole("button", { name: /Sign in/ }));
+    await step("Open the healthworker workspace", async () => {
       await canvas.findByRole("link", { name: "Patients" });
     });
     await step("Find a registered patient and open the record", async () => {
@@ -55,7 +54,6 @@ export const SignInAndSearchPatients: Story = {
       await userEvent.type(await canvas.findByPlaceholderText(/Search/), "Nimal");
       await userEvent.click(await canvas.findByText("Nimal Perera"));
       await canvas.findByRole("heading", { name: "Nimal Perera" });
-      await expect(canvas.queryByRole("button", { name: /Sign in/ })).not.toBeInTheDocument();
     });
   },
 };

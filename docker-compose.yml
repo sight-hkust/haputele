@@ -1,3 +1,19 @@
+# The app as Hydra's OAuth2 client `haputele-web` (plan §2.6, §5.1), shared
+# by `api`, which signs in with it, and `hydra-client`, which registers it.
+# The issuer and redirect URIs are what the browser sees; Hydra's token
+# endpoint and admin API are reached over the compose network. The secret
+# is a dev-only placeholder.
+x-oidc-client: &oidc-client
+  OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:4444/}
+  OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-haputele-web}
+  OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-dev-only-oidc-client-secret-change-me}
+  OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:3000/api/auth/callback}
+  # Backend-only contract tests sign in against the API directly.
+  OIDC_EXTRA_REDIRECT_URIS: ${OIDC_EXTRA_REDIRECT_URIS-http://localhost:8000/auth/callback}
+  OIDC_POST_LOGOUT_REDIRECT_URI: ${OIDC_POST_LOGOUT_REDIRECT_URI:-http://localhost:3000/login}
+  HYDRA_PUBLIC_INTERNAL_URL: http://hydra:4444
+  HYDRA_ADMIN_URL: http://hydra:4445
+
 services:
   db:
     image: postgres:16-alpine
@@ -58,9 +74,10 @@ services:
   # their state in their own database in the `db` Postgres. Config lives in
   # ./ory (dev values only).
   #
-  # Opt-in while the app doesn't use them yet: `docker compose --profile ory
-  # up` (or COMPOSE_PROFILES=ory in .env). A plain `docker compose up` starts
-  # none of these services, so their ports can't get in the way.
+  # Opt-in until the cutover (plan §7): `docker compose --profile ory up` (or
+  # COMPOSE_PROFILES=ory in .env). A plain `docker compose up` starts none of
+  # these services, so their ports can't get in the way; but since #221 the
+  # login page signs in through Hydra, so signing in needs them.
   #
   # The public APIs are on localhost:4433 (Kratos) and localhost:4444
   # (Hydra). Those two host ports are fixed because the ory/*.yml URLs name
@@ -159,6 +176,22 @@ services:
     ports:
       - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
 
+  # Registers the app's OAuth2 client, `haputele-web`, with Hydra on every
+  # `up` (plan §2.6): creates it, or updates it when a setting or the
+  # secret changed. One-shot, like the migrate jobs. `api` doesn't wait for
+  # it, so the app still starts while Hydra is down.
+  hydra-client:
+    profiles: [ory]
+    build:
+      context: ./backend
+    entrypoint: ["python", "-m", "app.scripts.ensure_oidc_client"]
+    command: []
+    environment:
+      <<: *oidc-client
+    depends_on:
+      hydra:
+        condition: service_healthy
+
   # For local Docker video calls, run scripts/local-livekit (see README).
 
   api:
@@ -200,6 +233,14 @@ services:
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-}
       DOCTOR_INVITE_TTL_HOURS: ${DOCTOR_INVITE_TTL_HOURS:-72}
+      # Ory (plan §5.1). `api` reaches the admin APIs and Hydra's token
+      # endpoint over the compose network, but doesn't depend on Kratos or
+      # Hydra: it starts without them, and only sign-in waits (§2.6).
+      <<: *oidc-client
+      KRATOS_ADMIN_URL: http://kratos:4434
+      # Kratos's session.lifespan (ory/kratos/kratos.yml), in minutes.
+      KRATOS_SESSION_LIFESPAN_MIN: ${KRATOS_SESSION_LIFESPAN_MIN:-480}
+      PLACEHOLDER_EMAIL_DOMAIN: ${PLACEHOLDER_EMAIL_DOMAIN:-haputele.local}
     volumes:
       # Persists the plaintext setup-token file across container restarts.
       # `docker compose down -v` clears it (same volume lifecycle as db_data).
