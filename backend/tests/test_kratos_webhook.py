@@ -94,6 +94,17 @@ def test_the_public_api_has_no_internal_routes(client, initialized_system, krato
     assert not any(p.startswith("/internal") for p in client.get("/openapi.json").json()["paths"])
 
 
+def test_the_public_apps_origin_check_doesnt_apply_here(internal_client, identity):
+    # The public app refuses unsafe requests from another site (#221,
+    # deps.py). Kratos sends no browser headers, but the internal
+    # listener's only gate is the secret, whatever headers come with it.
+    identity_id = add_account(identity, "nimal")
+    r = _event(internal_client, "password_changed", identity_id, headers={
+        **HEADERS, "Origin": "https://elsewhere.example", "Sec-Fetch-Site": "cross-site",
+    })
+    assert r.status_code == 200, r.text
+
+
 def test_the_internal_listener_serves_nothing_else(internal_client):
     assert internal_client.get("/openapi.json").status_code == 404
     assert internal_client.get("/docs").status_code == 404

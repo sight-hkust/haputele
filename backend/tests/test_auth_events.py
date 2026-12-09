@@ -7,10 +7,12 @@ password changes; this is the app's half. No foreign key to accounts, so
 the trail outlives a deleted account. Webhook and reconcile writes are
 pinned in test_kratos_webhook.py and test_identity_reconcile.py.
 """
+from datetime import datetime, timezone
+
 import pytest
 
 from app.database import SessionLocal
-from app.models import AuthEvent
+from app.models import Account, AuthEvent
 from app.observability import client_ip_var, request_id_var
 from app.services import auth_events
 from tests.cookies import sign_in
@@ -167,6 +169,105 @@ def test_no_kratos_session_to_end_records_nothing(client, initialized_system, id
     client.cookies.set(SESSION_COOKIE, "not-a-live-session")
     assert client.post("/auth/kratos/sign-out", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 204
     assert auth_trail() == []
+
+
+# ── signing in and out (#221's routes) ───────────────────────────────
+
+
+def test_signing_in_through_hydra_is_recorded_with_its_amr(
+    client, initialized_system, fake_hydra, identity, auth_trail,
+):
+    from tests.fake_hydra import sign_in as hydra_sign_in
+
+    identity_id = add_account(identity, "nimal")
+    r = hydra_sign_in(client, fake_hydra, str(identity_id))
+    assert r.status_code == 303, r.text
+
+    [event] = auth_trail("nimal")
+    assert (event.event, event.actor, event.kratos_identity_id) == ("signed_in", "nimal", identity_id)
+    assert event.detail == {"amr": ["password"]}
+    assert event.ip == "testclient" and event.request_id
+
+
+def test_a_refusal_at_the_gate_is_recorded_with_the_code_shown(
+    client, initialized_system, fake_hydra, identity, auth_trail,
+):
+    from tests.fake_hydra import sign_in as hydra_sign_in
+
+    identity_id = add_account(identity, "nimal", disabled=True)
+    hydra_sign_in(client, fake_hydra, str(identity_id))
+
+    [event] = auth_trail("nimal")
+    assert (event.event, event.reason, event.kratos_identity_id) == (
+        "sign_in_refused", "account_disabled", identity_id)
+
+
+def test_an_identity_with_no_account_is_recorded_by_its_id(
+    client, initialized_system, fake_hydra, identity, auth_trail,
+):
+    import uuid
+
+    from tests.fake_hydra import sign_in as hydra_sign_in
+
+    orphan = uuid.uuid4()
+    hydra_sign_in(client, fake_hydra, str(orphan))
+
+    [event] = auth_trail()
+    assert (event.event, event.username, event.kratos_identity_id, event.reason) == (
+        "sign_in_refused", None, orphan, "account_not_found")
+
+
+def test_a_callback_without_a_verified_sign_in_records_nothing(
+    client, initialized_system, fake_hydra, identity, auth_trail,
+):
+    # Any site can send a browser to the callback: only the log sees these.
+    from tests.fake_hydra import query_of, start
+
+    identity_id = add_account(identity, "nimal")
+    location = start(client).headers["location"]
+    code = fake_hydra.authorize(location, str(identity_id))
+    r = client.get("/auth/callback", params={"code": code, "state": query_of(location)["state"] + "x"},
+                   follow_redirects=False)
+    assert r.status_code == 303
+    assert auth_trail() == []
+
+
+def test_signing_out_is_recorded_for_the_sessions_owner(client, initialized_system, identity, auth_trail):
+    add_account(identity, "nimal")
+    sign_in(client, "nimal")
+    r = client.post("/auth/logout", headers=_csrf(client))
+    assert r.status_code == 200, r.text
+    [event] = auth_trail("nimal")
+    assert (event.event, event.actor) == ("signed_out", "nimal")
+
+
+def test_signing_out_without_a_session_records_nothing(client, initialized_system, identity, auth_trail):
+    add_account(identity, "nimal")
+    sign_in(client, "nimal")
+    client.cookies.delete("session")
+    assert client.post("/auth/logout", headers=_csrf(client)).status_code == 200
+    assert auth_trail() == []
+
+
+def test_the_local_sign_in_is_recorded_until_224(client, initialized_system, auth_trail):
+    from app.security import hash_password
+
+    db = SessionLocal()
+    try:
+        db.add(Account(username="legacy", role="healthworker", password=hash_password("pw-legacy-1")))
+        db.add(Account(username="gone", role="healthworker", password=hash_password("pw-gone-1"),
+                       disabled_at=datetime.now(timezone.utc)))
+        db.commit()
+    finally:
+        db.close()
+
+    assert client.post("/auth/login", json={"username": "legacy", "password": "pw-legacy-1"}).status_code == 200
+    assert client.post("/auth/login", json={"username": "gone", "password": "pw-gone-1"}).status_code == 403
+
+    assert [(e.event, e.reason, e.detail) for e in auth_trail("legacy")] == [
+        ("signed_in", None, {"method": "local"})]
+    assert [(e.event, e.reason, e.detail) for e in auth_trail("gone")] == [
+        ("sign_in_refused", "account_disabled", {"method": "local"})]
 
 
 def test_outside_a_request_there_is_no_ip_or_request_id(identity, auth_trail):
