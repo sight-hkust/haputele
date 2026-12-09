@@ -8,7 +8,11 @@
 
 One process, two uvicorn servers on one event loop: the internal listener
 costs no second Python runtime on a small VM, and both stop together on
-SIGTERM or SIGINT. Anything else uvicorn's CLI did (`--reload`, workers)
+SIGTERM or SIGINT. If either ends without one, because its app failed to
+start, its port was taken, or anything else, the other is stopped cleanly
+and the process exits with 3, uvicorn's own status for a failed start, so
+compose's `restart: unless-stopped` brings both back rather than leaving
+one half serving. Anything else uvicorn's CLI did (`--reload`, workers)
 isn't needed in the container; for local work outside it, run
 `uvicorn app.main:app --reload` and, if Kratos must reach the app,
 `uvicorn app.internal:app --port 8001` next to it.
@@ -18,13 +22,18 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import logging
 import signal
+import sys
 from collections.abc import Iterator
 
 import uvicorn
+from uvicorn.config import STARTUP_FAILURE
 
 from .config import settings
 from .observability import configure_logging
+
+_logger = logging.getLogger("haputele.serve")
 
 
 class _Server(uvicorn.Server):
@@ -47,10 +56,31 @@ def servers(host: str, port: int) -> list[uvicorn.Server]:
     ]
 
 
+def _name(server: uvicorn.Server) -> str:
+    return f"{server.config.app} on {server.config.host}:{server.config.port}"
+
+
+async def _run(server: uvicorn.Server) -> bool:
+    """Serve until stopped; False if uvicorn gave up on a failed start.
+
+    uvicorn exits the process (`sys.exit`) when an app's lifespan fails or
+    its port is taken; caught here, so the other listener can be stopped
+    cleanly rather than cancelled mid-request by the event loop's teardown.
+    """
+    try:
+        await server.serve()
+    except SystemExit:
+        return False
+    return True
+
+
 async def _serve(all_servers: list[uvicorn.Server]) -> None:
     loop = asyncio.get_running_loop()
+    signalled = False
 
     def stop(sig: int) -> None:
+        nonlocal signalled
+        signalled = True
         # A second signal forces the exit, as with plain uvicorn.
         for server in all_servers:
             server.handle_exit(sig, None)
@@ -58,11 +88,23 @@ async def _serve(all_servers: list[uvicorn.Server]) -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop, sig)
     try:
-        await asyncio.gather(*(server.serve() for server in all_servers))
-    finally:
-        # If one listener failed to start, don't leave the other running.
+        tasks = {asyncio.create_task(_run(server)): server for server in all_servers}
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        # Whatever ended first, don't leave the other listener running.
+        unasked = [tasks[task] for task in done] if not signalled else []
         for server in all_servers:
             server.should_exit = True
+        await asyncio.wait(tasks)
+    finally:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.remove_signal_handler(sig)
+
+    failed = [server for task, server in tasks.items() if not task.result() or not server.started]
+    for server in dict.fromkeys(failed + unasked):
+        why = "failed to start" if server in failed else "stopped without a signal"
+        _logger.error("listener %s %s; stopping the process", _name(server), why)
+    if failed or unasked:
+        sys.exit(STARTUP_FAILURE)
 
 
 def main() -> None:
