@@ -54,6 +54,15 @@ DOCTOR_INVITE_TTL_HOURS: "72"
 KRATOS_SESSION_LIFESPAN_MIN: "480"
 # Addresses for staff with no mailbox (D24); never mailed.
 PLACEHOLDER_EMAIL_DOMAIN: haputele.local
+# Days the app keeps an auth_events row (plan §8.7, #240; decided
+# 2026-12-09). The identity-reconcile loop deletes older ones. 0 keeps all.
+AUTH_EVENTS_RETENTION_DAYS: "365"
+
+# The host's journal, which every container logs to (#240): kept about 90
+# days (Kratos's login failures and Caddy's 429s live only there), capped
+# by size so it can't fill the disk.
+journald_max_retention: 90day
+journald_max_use: 2G
 # The playbook migrates a fresh Ory database itself but stops before an
 # upgrade's migrations. After backing up the kratos and hydra databases,
 # rerun it with -e ory_migrate_upgrade=true.

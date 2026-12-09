@@ -117,6 +117,33 @@
       when: ipv6_ra.changed
       changed_when: true
 
+    # Every container logs to the journal (docker-compose.prod.yml, #240).
+    # Kept on disk, so it survives a reboot, for about 90 days, and capped by
+    # size, which wins if the two disagree.
+    - name: Create the journald drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/journald.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Keep the journal for about 90 days
+      ansible.builtin.copy:
+        dest: /etc/systemd/journald.conf.d/60-haputele.conf
+        mode: "0644"
+        content: |
+          # Managed by Ansible (deployment/ansible/playbook.yml), #240.
+          [Journal]
+          Storage=persistent
+          MaxRetentionSec={{ journald_max_retention }}
+          SystemMaxUse={{ journald_max_use }}
+      register: journald_conf
+
+    - name: Apply the journal settings now
+      ansible.builtin.systemd:
+        name: systemd-journald
+        state: restarted
+      when: journald_conf.changed
+
     - name: Create app + data directories
       ansible.builtin.file:
         path: "{{ item }}"

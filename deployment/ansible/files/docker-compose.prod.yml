@@ -10,6 +10,17 @@
 # profile (db-init and the migrations) runs only from the playbook, before
 # `up`: a plain `up` never migrates (plan §8.1).
 
+# Every container logs to the host's journal (plan §8.7, #240): Kratos's
+# login failures, Caddy's access log and the app's own, in one place that
+# the playbook caps by size and keeps for about 90 days
+# (/etc/systemd/journald.conf.d/60-haputele.conf). `docker compose logs`
+# still reads them. The tag is the container's name, so
+# `journalctl CONTAINER_TAG=haputele-kratos-1` picks one out.
+x-logging: &journal
+  driver: journald
+  options:
+    tag: "{{.Name}}"
+
 # The app as Hydra's OAuth2 client `haputele-web` (plan §2.6), shared by
 # `api`, which signs in with it, and `hydra-client`, which registers it. The
 # issuer and redirect URIs are on the app's origin (env.j2); Hydra's token
@@ -70,6 +81,7 @@ networks:
 
 services:
   db:
+    logging: *journal
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -86,6 +98,7 @@ services:
       retries: 20
 
   api:
+    logging: *journal
     image: ${DOCKER_IMAGE_BACKEND}
     restart: unless-stopped
     environment:
@@ -148,6 +161,7 @@ services:
   # One-shot: the app's, Kratos's and Hydra's roles and databases
   # (init-databases.sh). In the `setup` profile, so only the playbook runs it.
   db-init:
+    logging: *journal
     profiles: [setup]
     image: postgres:16-alpine
     environment:
@@ -170,6 +184,7 @@ services:
   # them on a fresh database, but stops before an upgrade's, which wants a
   # backup first (plan §8.1, §8.4).
   kratos-migrate:
+    logging: *journal
     profiles: [setup]
     image: oryd/kratos:v26.2.0
     environment:
@@ -180,6 +195,7 @@ services:
         condition: service_healthy
 
   hydra-migrate:
+    logging: *journal
     profiles: [setup]
     image: oryd/hydra:v26.2.0
     environment:
@@ -195,6 +211,7 @@ services:
   # On `edge` for Caddy, which proxies their public listeners, and for
   # Kratos's breached-password lookups; on `default` for Postgres.
   kratos:
+    logging: *journal
     image: oryd/kratos:v26.2.0
     restart: unless-stopped
     # Its config files' checksum (env.j2): recreated when they change.
@@ -226,6 +243,7 @@ services:
         condition: service_healthy
 
   hydra:
+    logging: *journal
     image: oryd/hydra:v26.2.0
     restart: unless-stopped
     # Its config files' checksum (env.j2): recreated when they change.
@@ -258,6 +276,7 @@ services:
   # fails the deploy instead of every sign-in; hence the `setup` profile
   # rather than a one-shot nothing waits for. `api` doesn't wait for it.
   hydra-client:
+    logging: *journal
     profiles: [setup]
     image: ${DOCKER_IMAGE_BACKEND}
     entrypoint: ["python", "-m", "app.scripts.ensure_oidc_client"]
@@ -273,6 +292,7 @@ services:
   # the api image; the api's entrypoint runs the migrations, so the first
   # pass may fail until it has and is retried at the next interval.
   identity-reconcile:
+    logging: *journal
     image: ${DOCKER_IMAGE_BACKEND}
     restart: unless-stopped
     entrypoint: ["python", "-m", "app.scripts.identity_reconcile", "--loop"]
@@ -281,6 +301,8 @@ services:
       KRATOS_ADMIN_URL: http://kratos-admin:4434
       HYDRA_ADMIN_URL: http://hydra-admin:4445
       PLACEHOLDER_EMAIL_DOMAIN: ${PLACEHOLDER_EMAIL_DOMAIN}
+      # Each pass also deletes older auth_events (plan §8.7, #240).
+      AUTH_EVENTS_RETENTION_DAYS: ${AUTH_EVENTS_RETENTION_DAYS}
       TZ: ${APP_TIMEZONE}
     networks: [default, ory_admin]
     depends_on:
@@ -292,6 +314,7 @@ services:
         condition: service_started
 
   frontend:
+    logging: *journal
     image: ${DOCKER_IMAGE_FRONTEND}
     restart: unless-stopped
     environment:
@@ -307,6 +330,7 @@ services:
   # 7881/tcp fallback and the 50000-50100/udp range, with use_external_ip so the
   # server advertises the VM's public IP in ICE candidates.
   livekit:
+    logging: *journal
     image: livekit/livekit-server:latest
     restart: unless-stopped
     environment:
@@ -330,6 +354,7 @@ services:
   # at the image's default config path; /data persists ACME certs across restarts
   # so Caddy doesn't re-provision from Let's Encrypt (rate limits) every boot.
   caddy:
+    logging: *journal
     image: caddy:2-alpine
     restart: unless-stopped
     volumes:
