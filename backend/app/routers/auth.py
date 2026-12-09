@@ -24,7 +24,7 @@ import logging
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Optional, TypeVar
 from urllib.parse import urlencode
 
 import jwt
@@ -119,7 +119,10 @@ def post_login_gate(db: Session, account: Account) -> None:
 # ── Signing in through Hydra ────────────────────────────────────────────
 
 
-def _no_store(response: Response) -> Response:
+_R = TypeVar("_R", bound=Response)
+
+
+def _no_store(response: _R) -> _R:
     response.headers["Cache-Control"] = "no-store"
     return response
 
