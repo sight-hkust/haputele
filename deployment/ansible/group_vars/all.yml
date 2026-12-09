@@ -48,6 +48,16 @@ MASTER_CONSENT_VERSION: v1
 APP_TIMEZONE: Asia/Colombo
 DOCTOR_INVITE_TTL_HOURS: "72"
 
+# Ory (#237). Kratos's session lifespan, in minutes: rendered into
+# kratos.yml.j2 and given to the api, which must agree with it.
+KRATOS_SESSION_LIFESPAN_MIN: "480"
+# Addresses for staff with no mailbox (D24); never mailed.
+PLACEHOLDER_EMAIL_DOMAIN: haputele.local
+# The playbook migrates a fresh Ory database itself but stops before an
+# upgrade's migrations. After backing up the kratos and hydra databases,
+# rerun it with -e ory_migrate_upgrade=true.
+ory_migrate_upgrade: false
+
 # Object storage (endpoint/bucket/keys are secret — see vault).
 S3_REGION: auto
 S3_FORCE_PATH_STYLE: "true"

@@ -28,3 +28,75 @@ resource "random_password" "livekit_api_secret" {
   length  = 40
   special = false
 }
+
+# Ory Kratos and Hydra (#237, plan §8.3). Kratos's cookie, cipher and default
+# secrets and Hydra's system secret sign and encrypt what those services
+# store: a database dump is only usable with the secrets it was made under
+# (plan §8.4), so rotate them only Ory's way, keeping the old value as a
+# fallback, never by replacing these resources. They ignore changes to
+# their arguments, so editing one can't replace it by accident; only an
+# explicit -replace or taint does. (Not prevent_destroy, which would also
+# block the Deployment workflow's destroy.)
+resource "random_password" "kratos_secrets_cookie" {
+  length  = 48
+  special = false
+
+  # Changing length or special would replace it (see above).
+  lifecycle {
+    ignore_changes = all
+  }
+}
+
+# xchacha20-poly1305 takes exactly 32 characters.
+resource "random_password" "kratos_secrets_cipher" {
+  length  = 32
+  special = false
+
+  # Changing length or special would replace it (see above).
+  lifecycle {
+    ignore_changes = all
+  }
+}
+
+resource "random_password" "kratos_secrets_default" {
+  length  = 48
+  special = false
+
+  # Changing length or special would replace it (see above).
+  lifecycle {
+    ignore_changes = all
+  }
+}
+
+resource "random_password" "hydra_secrets_system" {
+  length  = 48
+  special = false
+
+  # Changing length or special would replace it (see above).
+  lifecycle {
+    ignore_changes = all
+  }
+}
+
+# The app's OAuth2 client secret, shared by the api and the hydra-client job.
+resource "random_password" "oidc_client_secret" {
+  length  = 48
+  special = false
+}
+
+# Kratos's webhook and courier send it to the api's internal listener.
+resource "random_password" "kratos_webhook_secret" {
+  length  = 48
+  special = false
+}
+
+# Login roles that own the kratos and hydra databases (init-databases.sh).
+resource "random_password" "kratos_db" {
+  length  = 32
+  special = false
+}
+
+resource "random_password" "hydra_db" {
+  length  = 32
+  special = false
+}

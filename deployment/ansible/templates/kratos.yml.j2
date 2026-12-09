@@ -1,0 +1,143 @@
+# Managed by Ansible (deployment/ansible/playbook.yml) — do not edit by hand.
+# Ory Kratos in production (#237). Rendered at mode 0600, owned by the uid
+# Kratos runs as, since it holds secrets. The flows, methods and hooks match
+# the dev config in ory/kratos/kratos.yml; only what differs by environment
+# (URLs, listeners, secrets, logging) differs here, and
+# backend/tests/test_ory_prod_config.py holds the two in step.
+#
+# Kratos and Hydra are served on the app's origin, under /.ory/ (plan §2.7);
+# Caddy proxies only the paths a browser needs. Their admin APIs listen only
+# on the internal ory_admin network (docker-compose.prod.yml), which Caddy,
+# the frontend and LiveKit don't join. The DSN comes from the environment.
+
+serve:
+  public:
+    base_url: {{ FRONTEND_BASE_URL }}/.ory/kratos/public/
+  admin:
+    base_url: http://kratos-admin:4434/
+    # Kratos's fixed address on ory_admin: nothing on another network can
+    # reach the admin API, even by this container's other addresses.
+    host: 10.251.1.10
+
+oauth2_provider:
+  url: http://hydra-admin:4445
+  # Recovery/settings started inside an OAuth2 login return to Hydra.
+  override_return_to: true
+
+identity:
+  default_schema_id: staff
+  schemas:
+    - id: staff
+      url: file:///etc/config/kratos/identity.schema.json
+
+selfservice:
+  default_browser_return_url: {{ FRONTEND_BASE_URL }}/
+  allowed_return_urls:
+    # The whole origin, Hydra's /.ory/hydra/ included, which
+    # oauth2_provider.override_return_to needs.
+    - {{ FRONTEND_BASE_URL }}
+
+  methods:
+    password:
+      enabled: true
+      config:
+        min_password_length: 10
+        identifier_similarity_check_enabled: true
+    code:
+      enabled: true
+      config:
+        lifespan: 15m
+    profile:
+      enabled: false
+    link:
+      enabled: false
+
+  flows:
+    login:
+      ui_url: {{ FRONTEND_BASE_URL }}/login
+      lifespan: 10m
+    registration:
+      enabled: false
+    settings:
+      ui_url: {{ FRONTEND_BASE_URL }}/settings
+      privileged_session_max_age: 5m
+      after:
+        password:
+          hooks:
+            - hook: revoke_active_sessions
+            # The api's internal listener, by its alias on ory_admin (§2.7).
+            - hook: web_hook
+              config: &app_event
+                url: http://api-internal:8001/internal/kratos/events
+                method: POST
+                # function(ctx) { event: "password_changed", identity_id: ctx.identity.id }
+                body: base64://ZnVuY3Rpb24oY3R4KSB7IGV2ZW50OiAicGFzc3dvcmRfY2hhbmdlZCIsIGlkZW50aXR5X2lkOiBjdHguaWRlbnRpdHkuaWQgfQ==
+                response:
+                  ignore: true
+                  parse: false
+                auth: &app_secret
+                  type: api_key
+                  config:
+                    name: X-Kratos-Webhook-Secret
+                    value: {{ secrets.KRATOS_WEBHOOK_SECRET | tojson }}
+                    in: header
+    recovery:
+      enabled: true
+      use: code
+      ui_url: {{ FRONTEND_BASE_URL }}/recovery
+      notify_unknown_recipients: false
+      after:
+        hooks:
+          - hook: revoke_active_sessions
+          - hook: web_hook
+            config:
+              <<: *app_event
+              # function(ctx) { event: "recovered", identity_id: ctx.identity.id }
+              body: base64://ZnVuY3Rpb24oY3R4KSB7IGV2ZW50OiAicmVjb3ZlcmVkIiwgaWRlbnRpdHlfaWQ6IGN0eC5pZGVudGl0eS5pZCB9
+    verification:
+      enabled: false
+    logout:
+      after:
+        default_browser_return_url: {{ FRONTEND_BASE_URL }}/login
+    error:
+      ui_url: {{ FRONTEND_BASE_URL }}/error
+
+session:
+  # In step with the api's KRATOS_SESSION_LIFESPAN_MIN (env.j2).
+  lifespan: {{ KRATOS_SESSION_LIFESPAN_MIN }}m
+
+hashers:
+  algorithm: bcrypt
+  bcrypt:
+    cost: 12
+
+ciphers:
+  algorithm: xchacha20-poly1305
+
+# Rotate by putting the new value first and keeping the old one after it
+# until nothing signed or encrypted with it is left (plan §8.4).
+secrets:
+  cookie:
+    - {{ secrets.KRATOS_SECRETS_COOKIE | tojson }}
+  cipher:
+    - {{ secrets.KRATOS_SECRETS_CIPHER | tojson }}
+  default:
+    - {{ secrets.KRATOS_SECRETS_DEFAULT | tojson }}
+
+# Kratos decides what to mail and when; the api delivers it through Resend
+# (plan §3.5). No Mailpit in production.
+courier:
+  delivery_strategy: http
+  message_retries: 300
+  http:
+    request_config:
+      url: http://api-internal:8001/internal/kratos/courier
+      method: POST
+      body: file:///etc/config/kratos/courier.jsonnet
+      auth: *app_secret
+
+# JSON for the host's journal (plan §8.7).
+log:
+  level: info
+  format: json
+  leak_sensitive_values: false

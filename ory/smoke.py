@@ -40,7 +40,10 @@ HYDRA_BACKCHANNEL = os.environ.get("HYDRA_BACKCHANNEL", HYDRA_PUBLIC)
 KRATOS_ADMIN = f"http://localhost:{os.environ.get('KRATOS_ADMIN_PORT', '4434')}"
 HYDRA_ADMIN = f"http://localhost:{os.environ.get('HYDRA_ADMIN_PORT', '4445')}"
 MAILPIT = f"http://localhost:{os.environ.get('MAILPIT_PORT', '8025')}"
-REDIRECT_URI = "http://localhost:3000/api/auth/callback"
+# The app's origin, where Kratos and Hydra send the browser: dev's frontend,
+# or the production origin in the deploy rehearsal (#237).
+APP = os.environ.get("APP", "http://localhost:3000")
+REDIRECT_URI = f"{APP}/api/auth/callback"
 RUN = secrets.token_hex(3)
 CLIENT_ID = "haputele-smoke"
 USERNAME, PASSWORD = "dr.smoke", "correct-horse-battery-staple"
@@ -121,7 +124,7 @@ status, _, client = call(plain, "POST", f"{HYDRA_ADMIN}/admin/clients", {
     "response_types": ["code"],
     "scope": "openid",
     "redirect_uris": [REDIRECT_URI],
-    "post_logout_redirect_uris": ["http://localhost:3000/login"],
+    "post_logout_redirect_uris": [f"{APP}/login"],
     "token_endpoint_auth_method": "client_secret_basic",
     "skip_consent": True,
     "skip_logout_consent": True,
@@ -141,7 +144,7 @@ auth_url = f"{HYDRA_PUBLIC}/oauth2/auth?" + urllib.parse.urlencode({
 })
 status, headers, _ = call(browser, "GET", auth_url)
 location = headers.get("Location", "")
-check("Hydra redirects to the frontend login page", location.startswith("http://localhost:3000/login?login_challenge="), location[:60])
+check("Hydra redirects to the frontend login page", location.startswith(f"{APP}/login?login_challenge="), location[:60])
 login_challenge = urllib.parse.parse_qs(urllib.parse.urlparse(location).query)["login_challenge"][0]
 
 # 4. The login page starts a Kratos browser login flow bound to the challenge.
@@ -172,7 +175,7 @@ for _ in range(5):
 #     for skip_consent clients and can inject custom ID-token claims. Hydra
 #     sends it to the app's handler (GET /auth/consent), which isn't running
 #     here, so the smoke test answers as the handler does.
-if url.startswith("http://localhost:3000/api/auth/consent"):
+if url.startswith(f"{APP}/api/auth/consent"):
     consent_challenge = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["consent_challenge"][0]
     q = urllib.parse.urlencode({"consent_challenge": consent_challenge})
     status, _, creq = call(plain, "GET", f"{HYDRA_ADMIN}/admin/oauth2/auth/requests/consent?{q}")
@@ -236,12 +239,12 @@ def active_kratos_sessions():
 
 check("Kratos session active before logout", active_kratos_sessions() >= 1)
 url = f"{HYDRA_PUBLIC}/oauth2/sessions/logout?" + urllib.parse.urlencode({
-    "id_token_hint": tokens["id_token"], "post_logout_redirect_uri": "http://localhost:3000/login", "state": "bye"})
+    "id_token_hint": tokens["id_token"], "post_logout_redirect_uri": f"{APP}/login", "state": "bye"})
 for _ in range(6):
     status, headers, _ = call(browser, "GET", url)
     url = headers.get("Location", "")
     print(f"      logout hop: {status} -> {url[:100]}")
-    if url.startswith("http://localhost:3000/api/auth/logout/challenge"):
+    if url.startswith(f"{APP}/api/auth/logout/challenge"):
         challenge = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["logout_challenge"][0]
         q = urllib.parse.urlencode({"logout_challenge": challenge})
         _, _, lreq = call(plain, "GET", f"{HYDRA_ADMIN}/admin/oauth2/auth/requests/logout?{q}")
@@ -252,7 +255,7 @@ for _ in range(6):
         continue
     if not url.startswith(HYDRA_PUBLIC):
         break
-check("logout ends at post_logout_redirect_uri", url.startswith("http://localhost:3000/login"), url[:80])
+check("logout ends at post_logout_redirect_uri", url.startswith(f"{APP}/login"), url[:80])
 time.sleep(1)
 check("Kratos session revoked by Hydra logout", active_kratos_sessions() == 0)
 # 9b. Complete the recovery requested in step 8 (after logout, so its
@@ -261,7 +264,7 @@ status, _, done = call(plain, "POST", f"{KRATOS_PUBLIC}/self-service/recovery?fl
                        {"method": "code", "code": code_in(mail_for(EMAIL)[0])})
 target = (done or {}).get("redirect_browser_to") or ""
 print(f"      recovery submit: status {status}, redirect_browser_to={target[:70]}")
-check("recovery code is accepted and leads to the settings flow", target.startswith("http://localhost:3000/settings?flow="))
+check("recovery code is accepted and leads to the settings flow", target.startswith(f"{APP}/settings?flow="))
 
 # 10. Admin-created account with no password: a setup code (an admin
 #     recovery code, emailed by the app) lets the user choose one in Kratos.
@@ -271,7 +274,7 @@ status, _, inv = call(plain, "POST", f"{KRATOS_ADMIN}/admin/identities", {
 check("create password-less identity for an invitee", status == 201, f"status {status}")
 status, _, rc = call(plain, "POST", f"{KRATOS_ADMIN}/admin/recovery/code", {"identity_id": inv["id"], "expires_in": "24h"})
 check("setup code issued", status == 201 and rc.get("recovery_code"), f"status {status}")
-check("setup link opens the frontend recovery page", rc["recovery_link"].startswith("http://localhost:3000/recovery?flow="), rc["recovery_link"][:60])
+check("setup link opens the frontend recovery page", rc["recovery_link"].startswith(f"{APP}/recovery?flow="), rc["recovery_link"][:60])
 flow_id = urllib.parse.parse_qs(urllib.parse.urlparse(rc["recovery_link"]).query)["flow"][0]
 ijar = http.cookiejar.CookieJar()
 invitee = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(ijar), NoRedirect)
@@ -280,7 +283,7 @@ status, _, done = call(invitee, "POST", f"{KRATOS_PUBLIC}/self-service/recovery?
                        {"method": "code", "code": rc["recovery_code"]})
 settings_url = (done or {}).get("redirect_browser_to") or ""
 check("setup code leads to the settings flow",
-      settings_url.startswith("http://localhost:3000/settings"), f"status {status}")
+      settings_url.startswith(f"{APP}/settings"), f"status {status}")
 
 # 10b. The settings page sets the password, using the session the code gave.
 settings_id = urllib.parse.parse_qs(urllib.parse.urlparse(settings_url).query)["flow"][0]

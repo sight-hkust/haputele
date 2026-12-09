@@ -4,6 +4,25 @@
 # build), real Cloudflare R2 instead of the rustfs dev store, and Caddy + LiveKit
 # added. Postgres/api/frontend stay internal on the default bridge; only Caddy
 # (80/443) and LiveKit's media ports are published.
+#
+# Ory Kratos and Hydra (#237) run as in dev but without --dev or Mailpit, with
+# their config rendered by Ansible into /opt/haputele/ory/. The `setup`
+# profile (db-init and the migrations) runs only from the playbook, before
+# `up`: a plain `up` never migrates (plan §8.1).
+
+# The app as Hydra's OAuth2 client `haputele-web` (plan §2.6), shared by
+# `api`, which signs in with it, and `hydra-client`, which registers it. The
+# issuer and redirect URIs are on the app's origin (env.j2); Hydra's token
+# endpoint and admin API are reached over the compose networks.
+x-oidc-client: &oidc-client
+  OIDC_ISSUER: ${OIDC_ISSUER}
+  OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+  OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+  OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI}
+  OIDC_EXTRA_REDIRECT_URIS: ""
+  OIDC_POST_LOGOUT_REDIRECT_URI: ${OIDC_POST_LOGOUT_REDIRECT_URI}
+  HYDRA_PUBLIC_INTERNAL_URL: http://hydra:4444
+  HYDRA_ADMIN_URL: http://hydra-admin:4445
 
 # Caddy's fixed addresses on `edge` (#236). The api believes X-Forwarded-For
 # from these alone (FORWARDED_ALLOW_IPS on `api` lists both), so it sees each
@@ -33,6 +52,21 @@ networks:
           ip_range: 10.251.0.128/25
         - subnet: fd4e:7d1e:9a3b:251::/64
           ip_range: fd4e:7d1e:9a3b:251:1::/80
+
+  # The Ory admin APIs' network (#237, plan §2.7). Internal, so nothing on
+  # it has a route out through it. Kratos and Hydra bind their admin
+  # listeners to their fixed addresses here (kratos.yml.j2, hydra.yml.j2),
+  # and the api binds its internal listener (Kratos's webhook and courier)
+  # to its own; each is reached by an alias that exists only on this
+  # network. So Caddy, the frontend and LiveKit, which aren't on it, can't
+  # reach any of them by name or address [verified-live, Phase 0].
+  # Automatic addresses come from the upper half only, as on `edge`.
+  ory_admin:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.251.1.0/24
+          ip_range: 10.251.1.128/25
 
 services:
   db:
@@ -81,6 +115,17 @@ services:
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL}
       DOCTOR_INVITE_TTL_HOURS: ${DOCTOR_INVITE_TTL_HOURS}
+      # Ory (plan §5.1, #237). The api doesn't depend on Kratos or Hydra: it
+      # starts without them, and only sign-in waits (§2.6).
+      <<: *oidc-client
+      KRATOS_ADMIN_URL: http://kratos-admin:4434
+      KRATOS_PUBLIC_URL: http://kratos:4433
+      KRATOS_WEBHOOK_SECRET: ${KRATOS_WEBHOOK_SECRET}
+      KRATOS_SESSION_LIFESPAN_MIN: ${KRATOS_SESSION_LIFESPAN_MIN}
+      PLACEHOLDER_EMAIL_DOMAIN: ${PLACEHOLDER_EMAIL_DOMAIN}
+      # The internal listener binds to the api's ory_admin address only.
+      INTERNAL_HOST: 10.251.1.12
+      INTERNAL_PORT: "8001"
       # uvicorn takes the client's address and scheme from X-Forwarded-For
       # and X-Forwarded-Proto only when the request comes from Caddy: its two
       # addresses, x-caddy-ipv4 and x-caddy-ipv6 above. Caddy sets both
@@ -90,10 +135,159 @@ services:
     volumes:
       # Persists the plaintext setup-token file across restarts.
       - api_data:/data
-    networks: [default, edge]
+    networks:
+      default: {}
+      edge: {}
+      ory_admin:
+        ipv4_address: 10.251.1.12
+        aliases: [api-internal]
     depends_on:
       db:
         condition: service_healthy
+
+  # One-shot: the kratos and hydra roles and databases (init-databases.sh).
+  # In the `setup` profile, so only the playbook runs it.
+  db-init:
+    profiles: [setup]
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      KRATOS_DB_PASSWORD: ${KRATOS_DB_PASSWORD}
+      HYDRA_DB_PASSWORD: ${HYDRA_DB_PASSWORD}
+    volumes:
+      - /opt/haputele/init-databases.sh:/init-databases.sh:ro
+    command: ["sh", "/init-databases.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Ory's schema migrations. The playbook reads their status and applies
+  # them on a fresh database, but stops before an upgrade's, which wants a
+  # backup first (plan §8.1, §8.4).
+  kratos-migrate:
+    profiles: [setup]
+    image: oryd/kratos:v26.2.0
+    environment:
+      DSN: ${KRATOS_DSN}
+    command: ["migrate", "sql", "--read-from-env", "--yes"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  hydra-migrate:
+    profiles: [setup]
+    image: oryd/hydra:v26.2.0
+    environment:
+      DSN: ${HYDRA_DSN}
+    command: ["migrate", "sql", "--read-from-env", "--yes"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Identity (Ory): Kratos owns passwords and the login, recovery and
+  # settings flows; Hydra is the OIDC provider the app signs in through.
+  # Same versions as dev (backend/tests/test_ory_prod_config.py checks).
+  # On `edge` for Caddy, which proxies their public listeners, and for
+  # Kratos's breached-password lookups; on `default` for Postgres.
+  kratos:
+    image: oryd/kratos:v26.2.0
+    restart: unless-stopped
+    # Its config files' checksum (env.j2): recreated when they change.
+    labels:
+      haputele.config-checksum: ${KRATOS_CONFIG_CHECKSUM}
+    environment:
+      DSN: ${KRATOS_DSN}
+      # Without --dev, Ory sends usage reports to sqa.ory.sh by default.
+      SQA_OPT_OUT: "true"
+    # --watch-courier runs the mail sender in-process (it must be a
+    # singleton). No --dev: Ory's production guide says never to.
+    command: ["serve", "--config", "/etc/config/kratos/kratos.yml", "--watch-courier"]
+    volumes:
+      - /opt/haputele/ory/kratos:/etc/config/kratos:ro
+    networks:
+      default: {}
+      edge: {}
+      ory_admin:
+        ipv4_address: 10.251.1.10
+        aliases: [kratos-admin]
+    # The public port: the admin listener answers only on ory_admin.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4433/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      db:
+        condition: service_healthy
+
+  hydra:
+    image: oryd/hydra:v26.2.0
+    restart: unless-stopped
+    # Its config files' checksum (env.j2): recreated when they change.
+    labels:
+      haputele.config-checksum: ${HYDRA_CONFIG_CHECKSUM}
+    environment:
+      DSN: ${HYDRA_DSN}
+      SQA_OPT_OUT: "true"
+    command: ["serve", "all", "--config", "/etc/config/hydra/hydra.yml"]
+    volumes:
+      - /opt/haputele/ory/hydra:/etc/config/hydra:ro
+    networks:
+      default: {}
+      edge: {}
+      ory_admin:
+        ipv4_address: 10.251.1.11
+        aliases: [hydra-admin]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4444/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Registers the app's OAuth2 client with Hydra (plan §2.6): creates it, or
+  # updates it when a setting or the secret changed. The playbook runs it
+  # after every `up` and stops on its exit code, so a client Hydra refused
+  # fails the deploy instead of every sign-in; hence the `setup` profile
+  # rather than a one-shot nothing waits for. `api` doesn't wait for it.
+  hydra-client:
+    profiles: [setup]
+    image: ${DOCKER_IMAGE_BACKEND}
+    entrypoint: ["python", "-m", "app.scripts.ensure_oidc_client"]
+    command: []
+    environment:
+      <<: *oidc-client
+    networks: [ory_admin]
+    depends_on:
+      hydra:
+        condition: service_healthy
+
+  # Converges Kratos and the app every 5 minutes (plan §5.2(r), D26). Runs
+  # the api image; the api's entrypoint runs the migrations, so the first
+  # pass may fail until it has and is retried at the next interval.
+  identity-reconcile:
+    image: ${DOCKER_IMAGE_BACKEND}
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "app.scripts.identity_reconcile", "--loop"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      KRATOS_ADMIN_URL: http://kratos-admin:4434
+      HYDRA_ADMIN_URL: http://hydra-admin:4445
+      PLACEHOLDER_EMAIL_DOMAIN: ${PLACEHOLDER_EMAIL_DOMAIN}
+      TZ: ${APP_TIMEZONE}
+    networks: [default, ory_admin]
+    depends_on:
+      db:
+        condition: service_healthy
+      kratos:
+        condition: service_healthy
+      api:
+        condition: service_started
 
   frontend:
     image: ${DOCKER_IMAGE_FRONTEND}
