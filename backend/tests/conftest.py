@@ -343,34 +343,33 @@ def initialized_system():
 
 @pytest.fixture
 def admin_account(initialized_system):
-    """Seed an admin Account row. Returns (username, plaintext_password)."""
+    """Seed an admin Account row. Returns its username."""
     from app.database import SessionLocal
     from app.models import Account
-    from app.security import hash_password
 
-    creds = ("test_admin", "TestAdmin-Password-123")
+    username = "test_admin"
     db = SessionLocal()
     try:
-        db.add(Account(username=creds[0], password=hash_password(creds[1]), role="admin"))
+        db.add(Account(username=username, role="admin"))
         db.commit()
     finally:
         db.close()
-    return creds
+    return username
 
 
 @pytest.fixture
 def admin_client(client, admin_account):
     """TestClient already logged in as the admin (cookies pre-set)."""
-    username, password = admin_account
-    r = client.post("/auth/login", json={"username": username, "password": password})
-    assert r.status_code == 200, r.text
+    from tests.cookies import sign_in
+
+    sign_in(client, admin_account)
     return client
 
 
 @pytest.fixture
 def login_as(client):
-    """Sign `client` in as an existing account without its password
-    (tests/cookies.sign_in). Returns the cookie pair, so a test can hold
+    """Sign `client` in as an existing account (tests/cookies.sign_in).
+    Returns the cookie pair, so a test can hold
     several browsers' sessions and switch between them."""
     from tests.cookies import sign_in
 
@@ -379,43 +378,33 @@ def login_as(client):
 
 @pytest.fixture
 def healthworker_account(initialized_system):
-    """Seed a healthworker Account. Returns (username, password)."""
+    """Seed a healthworker Account. Returns its username."""
     from app.database import SessionLocal
     from app.models import Account
-    from app.security import hash_password
 
-    creds = ("test_hw", "TestHW-Password-123")
+    username = "test_hw"
     db = SessionLocal()
     try:
-        db.add(Account(username=creds[0], password=hash_password(creds[1]), role="healthworker"))
+        db.add(Account(username=username, role="healthworker"))
         db.commit()
     finally:
         db.close()
-    return creds
+    return username
 
 
 @pytest.fixture
 def seeded_doctor(initialized_system):
-    """A Doctor + Account ready to be invited. Returns the Doctor row.
-
-    The Account row's password is a random unguessable value (same as
-    what create_doctor's invite mode would generate), so tests that
-    verify "consume updates the password" can assert on a known-after
-    state without knowing the before-state.
-    """
-    import secrets
+    """A Doctor + Account ready to be invited. Returns the Doctor row."""
     from datetime import datetime, timezone
 
     from app.database import SessionLocal
     from app.models import Account, Doctor
-    from app.security import hash_password
 
     db = SessionLocal()
     try:
         username = "dr_test_seeded"
         db.add(Account(
             username=username,
-            password=hash_password(secrets.token_urlsafe(32)),
             role="doctor",
         ))
         db.add(Doctor(

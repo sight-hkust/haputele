@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.database import SessionLocal
 from app.models import Account, Doctor, DoctorInvite
-from app.security import hash_password
+from tests.cookies import sign_in
 
 
 _PNG_1x1 = base64.b64encode(
@@ -84,7 +84,7 @@ def _insert_live_doctor(email: str, username: str = "dr_collision") -> None:
     db = SessionLocal()
     try:
         db.add(Account(
-            username=username, password=hash_password("x" * 24), role="doctor",
+            username=username, role="doctor",
         ))
         db.add(Doctor(
             username=username, given_name="Live", family_name="Doctor",
@@ -292,10 +292,7 @@ def test_invite_endpoints_forbidden_for_non_admin(
 
     # Switch from admin to healthworker on the shared client.
     admin_client.post("/auth/logout", headers=_csrf(admin_client))
-    hw_user, hw_pw = healthworker_account
-    assert admin_client.post(
-        "/auth/login", json={"username": hw_user, "password": hw_pw},
-    ).status_code == 200
+    sign_in(admin_client, healthworker_account)
 
     assert admin_client.get("/doctors/invites").status_code == 403
     assert admin_client.post(

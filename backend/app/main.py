@@ -1,5 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
@@ -92,21 +93,24 @@ async def _http_exception_handler(request: Request, exc: HTTPException) -> JSONR
     return JSONResponse(status_code=exc.status_code, content={"detail": body}, headers=headers)
 
 
-_SECRET_FIELD_NAMES = frozenset({"password", "passwordConfirm", "newPassword"})
+# Request fields that carry a secret: the first-run setup token in each
+# /setup request body, and the capture and onboarding links' tokens in
+# their paths. The app takes no passwords (D28).
+_SECRET_FIELD_NAMES = frozenset({"token"})
 
 
 def _redact_secret_inputs(errors: list) -> list:
-    """Blank the echoed `input` value for credential fields.
+    """Blank secrets in the echoed `input` values.
 
     Pydantic reports the offending value under `input` so a client can
-    highlight it. For a password that means the 422 body contains the secret
-    the caller just tried to set, which then lands in browser devtools, proxy
-    logs and any error-reporting sink. Every credential-setting endpoint can
-    emit one of these, so the redaction belongs here rather than at each
-    call site.
+    highlight it. For a secret that means the 422 body repeats it, and it
+    lands in browser devtools, proxy logs and any error-reporting sink, so
+    the redaction belongs here rather than at each call site.
 
-    `loc` is checked at every depth: nested models produce locs like
-    ("body", "sysAdmin", "password").
+    Two ways a secret gets echoed: as the offending value itself (`loc`
+    names a secret field, at any depth), or inside it, when the error is
+    about a whole object (a missing field's `input` is the object that
+    lacks it, the setup token included). Both are blanked.
 
     Only RequestValidationError needs this. Our own `unprocessable(...)`
     422s never carry the submitted value at all.
@@ -116,8 +120,21 @@ def _redact_secret_inputs(errors: list) -> list:
         loc = err.get("loc") or ()
         if any(isinstance(part, str) and part in _SECRET_FIELD_NAMES for part in loc):
             err = {**err, "input": "<redacted>"}
+        elif "input" in err:
+            err = {**err, "input": _scrub(err["input"])}
         redacted.append(err)
     return redacted
+
+
+def _scrub(value: Any) -> Any:
+    """`value` with every secret-named key's value blanked, at any depth."""
+    if isinstance(value, dict):
+        return {
+            k: "<redacted>" if k in _SECRET_FIELD_NAMES else _scrub(v) for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_scrub(v) for v in value]
+    return value
 
 
 async def _validation_exception_handler(

@@ -12,15 +12,23 @@ _NOT_A_HASH = "x-not-a-real-hash"
 _USERNAMES = [f"user{i}" for i in range(8)]
 
 
-def _seed(url: str) -> None:
+def _seed(url: str, *, password_column: bool = True) -> None:
+    """`password_column`: whether the schema still has `accounts.password`
+    (0024 drops it)."""
     conn = connect(url)
     try:
         with conn.cursor() as cur:
             for username in _USERNAMES:
-                cur.execute(
-                    "INSERT INTO accounts (username, password, role) VALUES (%s, %s, %s)",
-                    (username, _NOT_A_HASH, "healthworker"),
-                )
+                if password_column:
+                    cur.execute(
+                        "INSERT INTO accounts (username, password, role) VALUES (%s, %s, %s)",
+                        (username, _NOT_A_HASH, "healthworker"),
+                    )
+                else:
+                    cur.execute(
+                        "INSERT INTO accounts (username, role) VALUES (%s, %s)",
+                        (username, "healthworker"),
+                    )
     finally:
         conn.close()
 
@@ -81,7 +89,7 @@ def test_a_downgrade_and_upgrade_does_not_restore_old_session_versions(scratch_d
 
 def test_rows_inserted_without_the_orm_get_random_values_too(scratch_db):
     _upgrade(scratch_db)
-    _seed(scratch_db)
+    _seed(scratch_db, password_column=False)
     versions = _session_versions(scratch_db)
     assert len(set(versions.values())) == len(_USERNAMES)
 

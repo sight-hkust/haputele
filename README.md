@@ -112,9 +112,8 @@ An admin gets no reach over `admin` or `sys-admin` rows — not create, not rese
 ```bash
 docker compose logs -f api                          # tail backend logs
 docker compose logs -f frontend                     # tail Next.js logs
-docker compose exec api python -m app.scripts.bootstrap_setup_token  # re-print setup token banner if uninitialized
+docker compose exec api python -m app.scripts.bootstrap_setup_token  # re-print the setup token banner until setup completes
 docker compose exec api cat /data/setup-token       # read on-disk setup token plaintext
-docker compose exec api python -m demo_seed         # populate demo data (manual, not on boot)
 docker compose exec db psql -U hapu haputele        # psql shell
 docker compose down                                 # stop containers (keep all volumes)
 docker compose down -v                              # stop AND wipe all volumes (db_data + api_data + rustfs_data)
@@ -259,7 +258,6 @@ HapuTele2.0/
 │   ├── alembic.ini / alembic/  # migrations (0001 … 0007 at HEAD)
 │   ├── requirements.txt
 │   ├── requirements-dev.txt    # pytest + httpx (for backend/tests/)
-│   ├── demo_seed.py            # opt-in demo data builder (manual, not on boot)
 │   ├── tests/                  # pytest + FastAPI TestClient (first-run setup integration tests)
 │   └── app/                    # FastAPI source
 │       ├── middleware/         # setup_gate (pre-init 409s), request_id

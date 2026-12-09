@@ -48,7 +48,7 @@ generatedApiClient.interceptors.response.use(async (result) => {
   if (typeof window === "undefined") return result;
 
   const path = new URL(result.request.url).pathname;
-  if (result.status === 401 && !path.endsWith("/auth/login")) {
+  if (result.status === 401) {
     const next = encodeURIComponent(window.location.pathname + window.location.search);
     window.location.href = `/login?next=${next}`;
     const { promise } = Promise.withResolvers<never>();

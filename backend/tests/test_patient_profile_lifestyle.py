@@ -27,9 +27,10 @@ def _csrf(client) -> dict[str, str]:
 @pytest.fixture
 def hw_client(client, healthworker_account):
     """TestClient already logged in as the healthworker."""
-    username, password = healthworker_account
-    r = client.post("/auth/login", json={"username": username, "password": password})
-    assert r.status_code == 200, r.text
+    from tests.cookies import sign_in
+
+    username = healthworker_account
+    sign_in(client, username)
     return client
 
 

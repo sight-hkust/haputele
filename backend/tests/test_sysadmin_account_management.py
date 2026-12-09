@@ -6,10 +6,9 @@ The ops super user is the singleton sys-admin minted by the setup wizard;
 these endpoints let it manage operating accounts (admin, healthworker)
 while leaving doctors (managed under /doctors) and itself read-only.
 
-Accounts created here have no local password since #220: Kratos holds it,
-and a reset hands out a setup code (D28). So the tests switch accounts
-with `tests.cookies.sign_in`, and check sign-in at the Kratos identity and
-the app's login gate rather than through POST /auth/login.
+Kratos holds the passwords, and a reset hands out a setup code (D28). So
+the tests switch accounts with `tests.cookies.sign_in`, and check sign-in
+at the Kratos identity and the app's login gate.
 """
 from fastapi import HTTPException
 

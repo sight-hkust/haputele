@@ -103,15 +103,10 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
     throw new ApiError(0, "network_error");
   }
 
-  // 401 outside of /auth/login → session is gone; bounce to /login so the
-  // user can reauth. /auth/me and /auth/logout opt out via skipAuthRedirect
-  // because they're already aware of the unauthenticated case.
-  if (
-    res.status === 401 &&
-    typeof window !== "undefined" &&
-    !skipAuthRedirect &&
-    !path.startsWith("/auth/login")
-  ) {
+  // 401 → the session is gone; bounce to /login so the user can sign in
+  // again. /auth/me and /auth/logout opt out via skipAuthRedirect because
+  // they're already aware of the unauthenticated case.
+  if (res.status === 401 && typeof window !== "undefined" && !skipAuthRedirect) {
     const next = encodeURIComponent(window.location.pathname + window.location.search);
     window.location.href = `/login?next=${next}`;
     return new Promise<T>(() => {}); // never resolves; navigation in flight

@@ -7,12 +7,11 @@ password changes; this is the app's half. No foreign key to accounts, so
 the trail outlives a deleted account. Webhook and reconcile writes are
 pinned in test_kratos_webhook.py and test_identity_reconcile.py.
 """
-from datetime import datetime, timezone
 
 import pytest
 
 from app.database import SessionLocal
-from app.models import Account, AuthEvent
+from app.models import AuthEvent
 from app.observability import client_ip_var, request_id_var
 from app.services import auth_events
 from tests.cookies import sign_in
@@ -310,29 +309,6 @@ def test_signing_out_without_a_session_records_nothing(client, initialized_syste
     client.cookies.delete("session")
     assert client.post("/auth/logout", headers=_csrf(client)).status_code == 200
     assert auth_trail() == []
-
-
-def test_the_local_sign_in_is_recorded_until_224(client, initialized_system, auth_trail):
-    from app.security import hash_password
-
-    db = SessionLocal()
-    try:
-        db.add(Account(username="legacy", role="healthworker", password=hash_password("pw-legacy-1")))
-        db.add(Account(username="gone", role="healthworker", password=hash_password("pw-gone-1"),
-                       disabled_at=datetime.now(timezone.utc)))
-        db.commit()
-    finally:
-        db.close()
-
-    assert client.post("/auth/login", json={"username": "legacy", "password": "pw-legacy-1"}).status_code == 200
-    assert client.post("/auth/login", json={"username": "gone", "password": "pw-gone-1"}).status_code == 403
-
-    assert [(e.event, e.reason, e.detail) for e in auth_trail("legacy")] == [
-        ("signed_in", None, {"method": "local"})]
-    assert [(e.event, e.reason, e.detail) for e in auth_trail("gone")] == [
-        ("sign_in_refused", "account_disabled", {"method": "local"})]
-
-
 def test_outside_a_request_there_is_no_ip_or_request_id(identity, auth_trail):
     assert request_id_var.get() is None and client_ip_var.get() is None
     db = SessionLocal()

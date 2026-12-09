@@ -167,12 +167,4 @@ def test_claim_takes_no_password(client, seeded_setup_token):
     body["sysAdmin"]["password"] = "correct-horse-battery-staple"
     r = client.post("/setup/claim", json=body)
     assert r.status_code == 201, r.text
-
-    from app.database import SessionLocal
-    from app.models import Account
-
-    db = SessionLocal()
-    try:
-        assert db.get(Account, "ops").password is None
-    finally:
-        db.close()
+    assert "password" not in r.text

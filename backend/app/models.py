@@ -30,13 +30,9 @@ class Account(Base):
     __tablename__ = "accounts"
 
     username: Mapped[str] = mapped_column(String(255), primary_key=True)
-    # The local login's bcrypt hash. NULL for every account created since
-    # 0021: its password lives in Kratos, and the local login refuses it.
-    # The column goes with the local login (#224).
-    password: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     # Set by the sys-admin (ops super user) to soft-disable an operating
-    # account. NULL = active; a non-NULL timestamp blocks /auth/login with
+    # account. NULL = active; a non-NULL timestamp refuses sign-in with
     # `account_disabled`. We soft-disable rather than delete because the
     # username is FK-referenced (RESTRICT) by records this account created.
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

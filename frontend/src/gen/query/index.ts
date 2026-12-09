@@ -51,7 +51,6 @@ export { listOpenInvitesDoctorsInvitesGetQueryKey, listOpenInvitesDoctorsInvites
 export { listPatientsPatientsGetQueryKey, listPatientsPatientsGetQueryOptions } from './useListPatientsPatientsGet'
 export { listQueueQueueGetQueryKey, listQueueQueueGetQueryOptions } from './useListQueueQueueGet'
 export { livekitWebhookLivekitWebhookPostMutationKey, livekitWebhookLivekitWebhookPostMutationOptions } from './useLivekitWebhookLivekitWebhookPost'
-export { loginAuthLoginPostMutationKey, loginAuthLoginPostMutationOptions } from './useLoginAuthLoginPost'
 export { logoutAuthLogoutPostMutationKey, logoutAuthLogoutPostMutationOptions } from './useLogoutAuthLogoutPost'
 export { meAuthMeGetQueryKey, meAuthMeGetQueryOptions } from './useMeAuthMeGet'
 export { meSysadminMeGetQueryKey, meSysadminMeGetQueryOptions } from './useMeSysadminMeGet'

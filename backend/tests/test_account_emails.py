@@ -14,7 +14,6 @@ import pytest
 
 from app.database import SessionLocal
 from app.models import Account, Doctor
-from app.security import hash_password
 from app.services.accounts import derive_username, username_base
 
 
@@ -24,7 +23,6 @@ _PNG_1x1 = base64.b64encode(
     b"\xff?\x00\x05\xfe\x02\xfe\x9a\x9c\xa9\x83\x00\x00\x00\x00IEND\xaeB`\x82"
 ).decode("ascii")
 
-_PASSWORD = "correct-horse-battery-staple"
 
 
 def _csrf(client) -> dict[str, str]:
@@ -42,7 +40,7 @@ def sysadmin(client, initialized_system, login_as):
     try:
         db.add(Account(
             username="ops", email="ops@clinic.example",
-            password=hash_password(_PASSWORD), role="sys-admin",
+            role="sys-admin",
         ))
         db.commit()
     finally:
@@ -98,8 +96,8 @@ def test_derive_username_skips_reserved_and_taken_names(initialized_system):
     db = SessionLocal()
     try:
         assert derive_username(db, "root@clinic.example") == "root-2"
-        db.add(Account(username="nimal", password="x", role="healthworker"))
-        db.add(Account(username="nimal-2", password="x", role="healthworker"))
+        db.add(Account(username="nimal", role="healthworker"))
+        db.add(Account(username="nimal-2", role="healthworker"))
         db.flush()
         assert derive_username(db, "nimal@other.example") == "nimal-3"
         db.rollback()
@@ -117,10 +115,10 @@ def test_add_account_retries_when_it_loses_the_race_for_a_username(initialized_s
     monkeypatch.setattr(accounts, "derive_username", lambda db, email: next(names))
     db = SessionLocal()
     try:
-        db.add(Account(username="nimal", password="x", role="healthworker"))
+        db.add(Account(username="nimal", role="healthworker"))
         db.flush()
         account = accounts.add_account(
-            db, email="nimal@other.example", role="healthworker", password_hash="x",
+            db, email="nimal@other.example", role="healthworker",
         )
         assert account.username == "nimal-2"
         assert db.get(Account, "nimal") is not None  # the outer insert survived

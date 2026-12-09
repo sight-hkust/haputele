@@ -26,9 +26,10 @@ def _csrf(client) -> dict[str, str]:
 @pytest.fixture
 def hw_client(client, healthworker_account):
     """TestClient already logged in as the healthworker."""
-    username, password = healthworker_account
-    r = client.post("/auth/login", json={"username": username, "password": password})
-    assert r.status_code == 200, r.text
+    from tests.cookies import sign_in
+
+    username = healthworker_account
+    sign_in(client, username)
     return client
 
 
@@ -121,20 +122,13 @@ def past_appointment(patient_id, seeded_doctor) -> int:
 
 @pytest.fixture
 def second_doctor(initialized_system) -> int:
-    import secrets
-
     from app.database import SessionLocal
     from app.models import Account, Doctor
-    from app.security import hash_password
 
     db = SessionLocal()
     try:
         username = "dr_test_second"
-        db.add(Account(
-            username=username,
-            password=hash_password(secrets.token_urlsafe(32)),
-            role="doctor",
-        ))
+        db.add(Account(username=username, role="doctor"))
         db.add(Doctor(
             username=username,
             given_name="Second", family_name="Doctor",
@@ -196,7 +190,7 @@ def pending_queue_entry(patient_id, healthworker_account) -> int:
             source="walk_in",
             status="pending",
             priority="routine",
-            created_by=healthworker_account[0],
+            created_by=healthworker_account,
         )
         db.add(entry)
         db.commit()

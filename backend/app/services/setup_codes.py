@@ -89,9 +89,6 @@ def reset_credentials(
         raise EmailRequired
     revoke_sessions(account, reason=auth_events.PASSWORD_RESET, actor=actor)
     auth_events.record(db, auth_events.PASSWORD_RESET, account=account, actor=actor)
-    # An account from before #220 may still have a local password, which
-    # the local login (until #224) would go on accepting.
-    account.password = None
     commit(db)
     old = account.kratos_identity_id
     if old is not None:

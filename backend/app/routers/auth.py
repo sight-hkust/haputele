@@ -16,8 +16,7 @@ with redirects and stay out of the OpenAPI schema. Whatever goes wrong, they
 send the browser to `/login?error=<code>` (copy in the frontend's
 error-codes.ts), never to a JSON error page.
 
-The local `POST /auth/login` stays until #224 deletes it with
-`accounts.password`.
+There's no local login: the app never sees a password (D28).
 """
 import hmac
 import logging
@@ -35,9 +34,9 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..deps import CurrentUser, current_user, db_dep, require_csrf
-from ..errors import forbidden, unauthorized
+from ..errors import forbidden
 from ..models import Account, Doctor
-from ..schemas import LoginIn, LoginOut, LogoutOut, MeOut
+from ..schemas import LogoutOut, MeOut
 from ..security import (
     OIDC_IDT_COOKIE_NAME,
     OIDC_TX_TOKEN_TYPE,
@@ -53,7 +52,6 @@ from ..security import (
     set_oidc_idt_cookie,
     set_oidc_tx_cookie,
     set_session_cookies,
-    verify_password,
 )
 from ..services import auth_events, first_run, oidc
 from ..services.identity import IdentityError, IdentityProvider, get_identity_provider
@@ -70,11 +68,6 @@ from ..services.oidc import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 _logger = logging.getLogger("haputele.auth")
-
-# Stable machine code; the user-facing sentence lives in the frontend's
-# error-codes table. Same code for "no such account", "wrong password", and
-# "wrong role" so the response can't be used to enumerate usernames.
-INVALID_CREDENTIALS = "invalid_credentials"
 
 # Codes the sign-in endpoints put in /login?error=…, besides the gate's own
 # (account_disabled, account_rejected, account_pending_approval).
@@ -420,56 +413,6 @@ def logout_challenge(
     except OidcError:
         pass
     return _no_store(RedirectResponse(login_page, status_code=303))
-
-
-# ── The local login (until #224) ────────────────────────────────────────
-
-
-@router.post("/login", response_model=LoginOut)
-def login(
-    payload: LoginIn,
-    response: Response,
-    db: Session = Depends(db_dep),
-) -> LoginOut:
-    account = db.get(Account, payload.username)
-    # Accounts created since #220 have no local password: theirs is in
-    # Kratos, and they sign in through Hydra (GET /auth/login).
-    if (
-        not account
-        or account.password is None
-        or not verify_password(payload.password, account.password)
-    ):
-        raise unauthorized(INVALID_CREDENTIALS)
-    if payload.role and payload.role != account.role:
-        raise unauthorized(INVALID_CREDENTIALS)
-
-    # Checked AFTER password verification: an attacker who doesn't know the
-    # password gets the generic invalid_credentials code either way, while
-    # the legitimate owner sees why they can't get in.
-    try:
-        post_login_gate(db, account)
-    except HTTPException as exc:
-        detail = exc.detail if isinstance(exc.detail, dict) else {}
-        auth_events.record(
-            db, auth_events.SIGN_IN_REFUSED, account=account,
-            reason=str(detail.get("error", "forbidden")), detail={"method": "local"},
-        )
-        db.commit()
-        raise
-
-    auth_events.record(
-        db, auth_events.SIGNED_IN, account=account, actor=account.username,
-        detail={"method": "local"},
-    )
-    db.commit()
-    token, expires = create_token(account.username, account.role, account.session_version)
-    set_session_cookies(
-        response,
-        session_token=token,
-        csrf_token=generate_csrf_token(),
-        max_age_seconds=settings.JWT_EXPIRE_MIN * 60,
-    )
-    return LoginOut(username=account.username, role=account.role, expiresAt=expires)
 
 
 # ── Signing out and the current session ─────────────────────────────────

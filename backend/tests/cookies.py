@@ -14,12 +14,12 @@ def use_cookies(client, cookies: dict[str, str]) -> None:
 
 
 def sign_in(client, username: str) -> dict[str, str]:
-    """Sign `client` in as an existing account without its password.
+    """Sign `client` in as an existing account.
 
-    Accounts created through the API since #220 have no local password
-    (Kratos holds it), so tests mint the session and CSRF cookie pair a
-    login would, from the account's current `session_version`. Returns the
-    pair, so a test can hold several browsers' sessions.
+    Kratos holds the passwords and the app never sees one (D28), so tests
+    mint the session and CSRF cookie pair the sign-in callback would, from
+    the account's current `session_version`. Returns the pair, so a test
+    can hold several browsers' sessions.
     """
     from app.database import SessionLocal
     from app.models import Account

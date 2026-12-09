@@ -11,9 +11,8 @@ Covers:
   - Double-invite same email → 409 email_already_used.
   - Healthworker doctor list filters out awaiting_approval doctors.
 
-The doctor has no local password since #220, so "can sign in" is checked
-at the gate that refuses a session once the password checks out
-(routers/auth.post_login_gate), not through POST /auth/login.
+Kratos holds the doctor's password, so "can sign in" is checked at the
+gate the sign-in callback runs (routers/auth.post_login_gate).
 """
 from __future__ import annotations
 
@@ -24,6 +23,7 @@ from fastapi import HTTPException
 from app.database import SessionLocal
 from app.models import Account, Doctor
 from app.routers.auth import post_login_gate
+from tests.cookies import sign_in
 
 
 _PNG_1x1 = base64.b64encode(
@@ -300,9 +300,7 @@ def test_healthworker_list_filters_out_awaiting_approval(
 
     # Switch roles: log out + log in as healthworker on the same client.
     admin_client.post("/auth/logout", headers=_csrf(admin_client))
-    hw_user, hw_pw = healthworker_account
-    r = admin_client.post("/auth/login", json={"username": hw_user, "password": hw_pw})
-    assert r.status_code == 200, r.text
+    sign_in(admin_client, healthworker_account)
 
     r = admin_client.get("/doctors")
     hw_usernames = {d["username"] for d in r.json()}
