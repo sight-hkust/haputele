@@ -5,6 +5,21 @@
 # added. Postgres/api/frontend stay internal on the default bridge; only Caddy
 # (80/443) and LiveKit's media ports are published.
 
+# Caddy's fixed address on `edge` (#236). The api believes X-Forwarded-For
+# from this address alone, so it sees each browser's address and scheme
+# instead of Caddy's. Kept here, in one place, for both uses below.
+x-caddy-address: &caddy-address 172.30.251.10
+
+# Caddy is on `edge` only, so everything it proxies to (api, frontend,
+# LiveKit) reaches it from the one fixed address above, and it can't reach
+# Postgres. A network of its own, rather than a fixed subnet on `default`:
+# compose won't change an existing network's subnet in place.
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.251.0/24
+
 services:
   db:
     image: postgres:16-alpine
@@ -52,9 +67,15 @@ services:
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL}
       DOCTOR_INVITE_TTL_HOURS: ${DOCTOR_INVITE_TTL_HOURS}
+      # uvicorn takes the client's address and scheme from X-Forwarded-For
+      # and X-Forwarded-Proto only when the request comes from here. Caddy
+      # sets both from the connection it accepted, discarding any the
+      # browser sent, so they can't be forged through it (#236).
+      FORWARDED_ALLOW_IPS: *caddy-address
     volumes:
       # Persists the plaintext setup-token file across restarts.
       - api_data:/data
+    networks: [default, edge]
     depends_on:
       db:
         condition: service_healthy
@@ -66,6 +87,7 @@ services:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
       NEXT_PUBLIC_APP_TIMEZONE: ${NEXT_PUBLIC_APP_TIMEZONE}
       TZ: ${APP_TIMEZONE}
+    networks: [default, edge]
     depends_on:
       - api
 
@@ -87,6 +109,8 @@ services:
         log_level: info
         keys:
           ${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}
+    # Only Caddy talks to it (signaling); media goes through the host ports.
+    networks: [edge]
     ports:
       - "7881:7881"
       - "50000-50100:50000-50100/udp"
@@ -100,6 +124,9 @@ services:
     volumes:
       - /opt/haputele/Caddyfile:/etc/caddy/Caddyfile:ro
       - /opt/caddy/data:/data
+    networks:
+      edge:
+        ipv4_address: *caddy-address
     ports:
       - "80:80"
       - "443:443"
