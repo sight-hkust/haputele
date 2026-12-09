@@ -283,5 +283,4 @@ def test_every_production_container_logs_to_the_journal(compose):
             "options": {"tag": "{{.Name}}"},
         }, name
     reconcile = prod["services"]["identity-reconcile"]["environment"]
-    assert reconcile["AUTH_EVENTS_RETENTION_DAYS"] == "${AUTH_EVENTS_RETENTION_DAYS}"
-
+    assert reconcile["AUTH_EVENTS_RETENTION_DAYS"] == "${AUTH_EVENTS_RETENTION_DAYS:-365}"

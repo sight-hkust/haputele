@@ -6,8 +6,9 @@ answers.
 """
 from datetime import datetime, timedelta, timezone
 
-import pytest
-from sqlalchemy import delete, select
+import uuid
+
+from sqlalchemy import select
 
 from app.config import settings
 from app.database import SessionLocal
@@ -18,30 +19,26 @@ from app.services import auth_events
 NOW = datetime(2027, 6, 1, 12, 0, tzinfo=timezone.utc)
 
 
-@pytest.fixture(autouse=True)
-def _empty_trail():
-    """conftest leaves auth_events alone (other tests read only their own
-    usernames); these count every row."""
-    with SessionLocal() as db:
-        db.execute(delete(AuthEvent))
-        db.commit()
-
-
-def _add(*ages: timedelta) -> None:
+def _add(*ages: timedelta) -> str:
+    """Rows this test alone owns (conftest leaves auth_events alone, and
+    other tests read their own usernames). Returns their username prefix."""
+    prefix = f"retention-{uuid.uuid4().hex[:8]}-"
     with SessionLocal() as db:
         for i, age in enumerate(ages):
-            row = auth_events.record(db, auth_events.SIGNED_IN, username=f"user{i}")
+            row = auth_events.record(db, auth_events.SIGNED_IN, username=f"{prefix}{i}")
             row.occurred_at = NOW - age
         db.commit()
+    return prefix
 
 
-def _ages_left() -> list[timedelta]:
+def _ages_left(prefix: str) -> list[timedelta]:
     with SessionLocal() as db:
-        return sorted(NOW - t for t in db.scalars(select(AuthEvent.occurred_at)))
+        times = db.scalars(select(AuthEvent.occurred_at).where(AuthEvent.username.startswith(prefix)))
+        return sorted(NOW - t for t in times)
 
 
 def test_prune_deletes_only_rows_past_the_cutoff():
-    _add(
+    prefix = _add(
         timedelta(days=1),
         timedelta(days=365) - timedelta(seconds=1),
         timedelta(days=365),
@@ -49,9 +46,10 @@ def test_prune_deletes_only_rows_past_the_cutoff():
         timedelta(days=800),
     )
     with SessionLocal() as db:
+        # Rows older than any test's are only this test's.
         assert auth_events.prune(db, keep_days=365, now=NOW) == 2
         db.commit()
-    assert _ages_left() == [
+    assert _ages_left(prefix) == [
         timedelta(days=1),
         timedelta(days=365) - timedelta(seconds=1),
         timedelta(days=365),
@@ -59,11 +57,14 @@ def test_prune_deletes_only_rows_past_the_cutoff():
 
 
 def test_a_retention_of_zero_keeps_everything():
-    _add(timedelta(days=5000))
+    prefix = _add(timedelta(days=5000))
     with SessionLocal() as db:
         assert auth_events.prune(db, keep_days=0, now=NOW) == 0
         db.commit()
-    assert _ages_left() == [timedelta(days=5000)]
+    assert _ages_left(prefix) == [timedelta(days=5000)]
+    with SessionLocal() as db:  # don't leave it for the next test's prune
+        auth_events.prune(db, keep_days=1, now=NOW)
+        db.commit()
 
 
 def test_the_default_keeps_a_year():
@@ -72,9 +73,10 @@ def test_the_default_keeps_a_year():
 
 def test_each_reconcile_pass_prunes_even_when_kratos_is_down(monkeypatch):
     now = datetime.now(timezone.utc)
+    prefix = f"retention-{uuid.uuid4().hex[:8]}-"
     with SessionLocal() as db:
         for days in (2, 400):
-            row = auth_events.record(db, auth_events.SIGNED_IN, username=f"aged{days}")
+            row = auth_events.record(db, auth_events.SIGNED_IN, username=f"{prefix}{days}")
             row.occurred_at = now - timedelta(days=days)
         db.commit()
     # 2 is what a pass returns when Kratos doesn't answer.
@@ -83,7 +85,8 @@ def test_each_reconcile_pass_prunes_even_when_kratos_is_down(monkeypatch):
     assert identity_reconcile.main([]) == 2
 
     with SessionLocal() as db:
-        assert set(db.scalars(select(AuthEvent.username))) == {"aged2"}
+        left = db.scalars(select(AuthEvent.username).where(AuthEvent.username.startswith(prefix)))
+        assert set(left) == {f"{prefix}2"}
 
 
 def test_a_failed_prune_doesnt_stop_the_pass(monkeypatch, caplog):

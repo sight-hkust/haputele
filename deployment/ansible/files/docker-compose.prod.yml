@@ -302,7 +302,7 @@ services:
       HYDRA_ADMIN_URL: http://hydra-admin:4445
       PLACEHOLDER_EMAIL_DOMAIN: ${PLACEHOLDER_EMAIL_DOMAIN}
       # Each pass also deletes older auth_events (plan §8.7, #240).
-      AUTH_EVENTS_RETENTION_DAYS: ${AUTH_EVENTS_RETENTION_DAYS}
+      AUTH_EVENTS_RETENTION_DAYS: ${AUTH_EVENTS_RETENTION_DAYS:-365}
       TZ: ${APP_TIMEZONE}
     networks: [default, ory_admin]
     depends_on:

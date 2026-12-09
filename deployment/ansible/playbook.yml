@@ -136,6 +136,10 @@
           Storage=persistent
           MaxRetentionSec={{ journald_max_retention }}
           SystemMaxUse={{ journald_max_use }}
+          # Every container's lines arrive from docker.service, so its rate
+          # limit (10000 per 30 s) would drop them during the very burst of
+          # failed logins or 429s worth keeping. The size cap still holds.
+          RateLimitIntervalSec=0
       register: journald_conf
 
     - name: Apply the journal settings now
