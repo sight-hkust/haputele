@@ -239,7 +239,7 @@ HapuTele2.0/
 ├── config.yaml.example         # same keys for the optional YAML config layer (CONFIG_FILE)
 ├── backend/                    # FastAPI service
 │   ├── Dockerfile              # python:3.12-slim
-│   ├── entrypoint.sh           # wait-for-db → alembic upgrade → bootstrap_setup_token → uvicorn
+│   ├── entrypoint.sh           # wait-for-db → alembic upgrade → bootstrap_setup_token → app.serve (API on 8000, Kratos's internal listener on 8001)
 │   ├── alembic.ini / alembic/  # migrations (0001 … 0007 at HEAD)
 │   ├── requirements.txt
 │   ├── requirements-dev.txt    # pytest + httpx (for backend/tests/)
