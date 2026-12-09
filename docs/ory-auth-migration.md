@@ -582,7 +582,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
   - It reads only the allowlisted login paths (§8.5): no `whoami`.
   - **Until #223,** the sys-admin the setup wizard creates has no Kratos identity, so once signed out they can't sign in through `/login`.
 - **Unchanged:** the 401 → `/login?next=` redirects and the `lib/auth.tsx` bootstrap.
-- **`lib/auth.tsx`:** `logout` reads `{redirectTo}` and navigates there; with `null` it ends the Kratos session through `POST /auth/kratos/sign-out` (#220) and goes to `/login`. `/recovery` and `/settings` end the app session too before a setup code is redeemed, so a code redeemed on someone else's signed-in browser doesn't leave their app session behind. Pending approval arrives as `/login?error=account_pending_approval`, not as a 403 (`auth.tsx:75-77` treats a 403 as a bootstrap failure).
+- **`lib/auth.tsx`:** `logout` posts to the same-origin `/api/auth/logout` whatever `NEXT_PUBLIC_API_URL` says, since `oidc_idt` is scoped to `/api/auth/` there, reads `{redirectTo}` and navigates there; with `null` it ends the Kratos session through `POST /auth/kratos/sign-out` (#220) and goes to `/login`. `/recovery` and `/settings` end the app session too before a setup code is redeemed, so a code redeemed on someone else's signed-in browser doesn't leave their app session behind. Pending approval arrives as `/login?error=account_pending_approval`, not as a 403 (`auth.tsx:75-77` treats a 403 as a bootstrap failure).
 - **New:**
   - `lib/ory.ts`: the `@ory/client-fetch` `FrontendApi`, `NEXT_PUBLIC_KRATOS_PUBLIC_URL` and `credentials: "include"`;
   - `components/ory/FlowForm.tsx`: a UI-node renderer for inputs, CSRF, OIDC buttons, and message IDs mapped through `error-codes.ts`;

@@ -148,9 +148,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
  */
 export async function endAppSession(): Promise<string | null> {
   try {
+    // Same-origin, like sign-in: the ID token Hydra's logout needs is in
+    // the `oidc_idt` cookie, scoped to /api/auth/ on this origin.
     const { redirectTo } = await api<LogoutOut>("/auth/logout", {
       method: "POST",
       skipAuthRedirect: true,
+      sameOrigin: true,
     });
     return redirectTo;
   } catch {
