@@ -6,6 +6,7 @@ from fastapi import Depends, Header, Request, Security
 from fastapi.security import APIKeyCookie
 from sqlalchemy.orm import Session
 
+from .config import settings
 from .database import get_db
 from .errors import forbidden, unauthorized
 from .models import Account
@@ -17,6 +18,7 @@ from .security import (
     csrf_tokens_match,
     decode_token,
 )
+from .services.oidc import app_origin
 
 
 # RFC 7231 §4.2.1 — GET/HEAD/OPTIONS are idempotent and side-effect-free,
@@ -37,6 +39,28 @@ class CurrentUser:
     role: str  # 'admin' | 'doctor' | 'healthworker' | 'sys-admin'
 
 
+def _allowed_origins() -> set[str]:
+    """Origins whose pages may write to the API: the app's own (the OIDC
+    callback's, where its cookies live) and any configured for CORS."""
+    origins = {o.strip().rstrip("/") for o in settings.CORS_ALLOW_ORIGINS.split(",") if o.strip()}
+    origins.add(app_origin())
+    return origins
+
+
+def _from_another_site(request: Request) -> bool:
+    """Plan §2.5: a browser says where an unsafe request comes from.
+
+    `Sec-Fetch-Site: cross-site` is refused outright. `same-site` isn't,
+    because dev serves the API from another port of localhost. A present
+    `Origin` must be one of `_allowed_origins`. Requests with neither
+    header (curl, the tests, older browsers) rely on the token check.
+    """
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        return True
+    origin = request.headers.get("origin")
+    return origin is not None and origin.rstrip("/") not in _allowed_origins()
+
+
 def _verify_csrf_for_unsafe(request: Request, header_value: str | None) -> None:
     """Double-submit CSRF check.
 
@@ -48,6 +72,8 @@ def _verify_csrf_for_unsafe(request: Request, header_value: str | None) -> None:
     """
     if request.method in _SAFE_METHODS:
         return
+    if _from_another_site(request):
+        raise forbidden("csrf_failed")
     cookie_value = request.cookies.get(CSRF_COOKIE_NAME)
     if not csrf_tokens_match(cookie_value, header_value):
         raise forbidden("csrf_failed")
