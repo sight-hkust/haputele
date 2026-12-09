@@ -275,6 +275,31 @@ def test_a_failed_send_is_a_502_and_kratos_retry_sends_it(internal_client, monke
     assert _log()[0].resend_msg_id == "fake-msg-ok"
 
 
+def test_resend_gets_the_dedup_key_so_a_lost_answer_isnt_mailed_twice(
+    internal_client, monkeypatch, email_env,
+):
+    # Resend took the first send, but its answer was lost. Kratos's retry
+    # carries the same Idempotency-Key, and Resend answers with the first
+    # message rather than sending another (keys live 24 h, up to 256
+    # characters).
+    options = []
+
+    def resend_send(params, opts=None):
+        options.append(opts)
+        if len(options) == 1:
+            raise TimeoutError("read timed out (fake)")
+        return {"id": "re-msg-1"}
+
+    monkeypatch.setattr("resend.Emails.send", resend_send)
+
+    assert _post(internal_client, _message()).status_code == 502
+    assert _post(internal_client, _message()).json() == {"outcome": "sent"}
+
+    [row] = _log()
+    assert options == [{"idempotency_key": row.dedup_key}] * 2
+    assert 1 <= len(row.dedup_key) <= 256
+
+
 # ── a retry while a send is still going ──────────────────────────────
 # Kratos retries when its request fails or times out, which a slow send
 # can outlast (SMTP's timeout is 10 s, Resend's 30 s). Only a finished

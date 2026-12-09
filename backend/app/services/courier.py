@@ -44,7 +44,10 @@ The cost is a possible second copy, if a send really did outlive
 `STALE_CLAIM` and then succeed, or the api died after sending but before
 recording it. That is at most one more copy per `STALE_CLAIM` while
 Kratos retries; the person may get the same code twice. A failed send
-only releases its own claim, never a takeover's.
+only releases its own claim, never a takeover's. Through Resend the
+dedup key is also the call's `Idempotency-Key`. Resend sends a key once
+in 24 hours, so that second copy, and the one after a send whose answer
+was lost, aren't mailed. Mailpit over SMTP has no such key.
 """
 from __future__ import annotations
 
@@ -232,6 +235,11 @@ def deliver(db: Session, message: KratosMessage) -> str:
                 "expires_minutes": message.expires_in_minutes or 15,
             },
             tags={"kind": template.tag},
+            # Resend sends a key once in 24 hours: a retry after an answer
+            # lost on the way back, or a takeover of a send that did go
+            # out, gets the first message back instead of a second mail.
+            # About 90 characters, within Resend's 256.
+            idempotency_key=key,
         )
     except Exception as exc:
         db.rollback()
