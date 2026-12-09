@@ -1,6 +1,7 @@
 import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 import bcrypt
 import jwt
@@ -59,13 +60,27 @@ def verify_password(password: str, hashed: str) -> bool:
 # another: a setup JWT is never a session, and a session never a setup JWT.
 SESSION_TOKEN_TYPE = "session"
 SETUP_TOKEN_TYPE = "setup"
+# The sign-in in progress between GET /auth/login and the callback (§2.2).
+OIDC_TX_TOKEN_TYPE = "oidc_tx"
 
 
-def create_token(subject: str, role: str, session_version: int) -> tuple[str, datetime]:
+def create_token(
+    subject: str,
+    role: str,
+    session_version: int,
+    *,
+    expires_at: datetime | None = None,
+) -> tuple[str, datetime]:
     """Mint a session JWT. `session_version` is the account's current
     `accounts.session_version`; `current_user` rejects the token once the
-    column moves on."""
+    column moves on.
+
+    The token lasts JWT_EXPIRE_MIN, or until `expires_at` if that's sooner:
+    the callback passes the Kratos sign-in's auth_time plus the Kratos
+    session lifespan, so an app session never outlives it (D9)."""
     expires = datetime.now(timezone.utc) + timedelta(minutes=settings.JWT_EXPIRE_MIN)
+    if expires_at is not None and expires_at < expires:
+        expires = expires_at
     payload = {
         "sub": subject,
         "role": role,
@@ -148,5 +163,94 @@ def clear_session_cookies(response: Response) -> None:
             path="/",
             domain=settings.COOKIE_DOMAIN or None,
         )
+    response.delete_cookie(
+        key=OIDC_IDT_COOKIE_NAME,
+        path=oidc_cookie_path(),
+        domain=settings.COOKIE_DOMAIN or None,
+    )
+
+
+# ── Signing in through Hydra (plan §2.2–§2.4) ───────────────────────────
+#
+# Two more cookies, both HttpOnly and scoped to the callback's directory
+# (/api/auth/ in dev and prod), so no other page or request carries them:
+#
+#   oidc_tx_<state prefix>  The sign-in in progress: state, nonce, PKCE
+#                           verifier and `next`, as a signed `oidc_tx` JWT.
+#                           One per sign-in, so two tabs can sign in at once.
+#                           10 minutes; the callback deletes it.
+#   oidc_idt                The raw ID token, sent to Hydra at logout as
+#                           `id_token_hint`, which is what lets Hydra end the
+#                           Kratos session too. Lives as long as the session.
+
+OIDC_TX_COOKIE_PREFIX = "oidc_tx_"
+OIDC_IDT_COOKIE_NAME = "oidc_idt"
+OIDC_TX_TTL_SECONDS = 600
+# Enough of `state` to tell concurrent sign-ins apart. The callback still
+# compares the whole `state` with the one inside the signed cookie.
+_STATE_PREFIX_LEN = 16
+
+
+def oidc_cookie_path() -> str:
+    """The directory of the callback URL: `/api/auth/` for
+    `http://localhost:3000/api/auth/callback`. POST /auth/logout sits in
+    the same directory, so it receives `oidc_idt`."""
+    path = urlsplit(settings.OIDC_REDIRECT_URI).path or "/"
+    return path.rsplit("/", 1)[0] + "/"
+
+
+def oidc_tx_cookie_name(state: str) -> str:
+    return OIDC_TX_COOKIE_PREFIX + state[:_STATE_PREFIX_LEN]
+
+
+def create_oidc_tx_token(*, state: str, nonce: str, verifier: str, next_path: str) -> str:
+    """Sign the sign-in in progress. `sub` is the state, so the token can't
+    pass for a session: it names no account and has the wrong `typ`."""
+    payload = {
+        "sub": state,
+        "typ": OIDC_TX_TOKEN_TYPE,
+        "nonce": nonce,
+        "verifier": verifier,
+        "next": next_path,
+        "exp": datetime.now(timezone.utc) + timedelta(seconds=OIDC_TX_TTL_SECONDS),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALG)
+
+
+def set_oidc_tx_cookie(response: Response, state: str, token: str) -> None:
+    # Always Lax, whatever COOKIE_SAMESITE says: the callback is a top-level
+    # navigation from Hydra, which may be on another site; Lax still sends
+    # the cookie then, Strict wouldn't.
+    response.set_cookie(
+        key=oidc_tx_cookie_name(state),
+        value=token,
+        max_age=OIDC_TX_TTL_SECONDS,
+        httponly=True,
+        secure=settings.COOKIE_SECURE,
+        samesite="lax",
+        domain=settings.COOKIE_DOMAIN or None,
+        path=oidc_cookie_path(),
+    )
+
+
+def clear_oidc_tx_cookie(response: Response, state: str) -> None:
+    response.delete_cookie(
+        key=oidc_tx_cookie_name(state),
+        path=oidc_cookie_path(),
+        domain=settings.COOKIE_DOMAIN or None,
+    )
+
+
+def set_oidc_idt_cookie(response: Response, id_token: str, max_age_seconds: int) -> None:
+    response.set_cookie(
+        key=OIDC_IDT_COOKIE_NAME,
+        value=id_token,
+        max_age=max_age_seconds,
+        httponly=True,
+        secure=settings.COOKIE_SECURE,
+        samesite=settings.COOKIE_SAMESITE,
+        domain=settings.COOKIE_DOMAIN or None,
+        path=oidc_cookie_path(),
+    )
 
 

@@ -135,5 +135,31 @@ class Settings(BaseSettings):
     # (§3.2).
     SETUP_CODE_TTL_HOURS: int = 24
 
+    # Signing in through Hydra (plan §2.2–§2.6, §5.1). The app is the
+    # confidential OIDC client `haputele-web`; ensure_oidc_client.py
+    # registers it from these same values.
+    #
+    # The issuer is what the browser sees and what ID tokens carry in `iss`
+    # (prod: https://<domain>/.ory/hydra/). The token endpoint and JWKS are
+    # fetched over HYDRA_PUBLIC_INTERNAL_URL instead, because the issuer's
+    # host isn't reachable from inside the container.
+    OIDC_ISSUER: str = "http://localhost:4444/"
+    HYDRA_PUBLIC_INTERNAL_URL: str = "http://hydra:4444"
+    OIDC_CLIENT_ID: str = "haputele-web"
+    OIDC_CLIENT_SECRET: str = ""
+    # The callback, as the browser reaches it. Its origin is the app's
+    # origin: `next` and every error redirect land there. Its directory
+    # (/api/auth/) scopes the `oidc_tx_*` and `oidc_idt` cookies.
+    OIDC_REDIRECT_URI: str = "http://localhost:3000/api/auth/callback"
+    OIDC_POST_LOGOUT_REDIRECT_URI: str = "http://localhost:3000/login"
+    # More redirect URIs for ensure_oidc_client.py to register, comma
+    # separated: dev adds http://localhost:8000/auth/callback for
+    # backend-only contract tests. Never a localhost URI in prod.
+    OIDC_EXTRA_REDIRECT_URIS: str = ""
+    # Kratos's `session.lifespan` (kratos.yml, 8h). An app session never
+    # outlives the Kratos sign-in it came from: its expiry is capped at
+    # auth_time plus this (D9).
+    KRATOS_SESSION_LIFESPAN_MIN: int = 480
+
 
 settings = Settings()

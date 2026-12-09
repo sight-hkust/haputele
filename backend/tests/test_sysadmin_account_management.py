@@ -136,7 +136,7 @@ def test_roster_hides_privileged_rows_from_admin(client, seeded_setup_token):
     _create_account(client, "bob", "healthworker")
 
     r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 204
+    assert r.status_code == 200
     r = client.post("/auth/login", json={"username": "alice", "password": "correct-horse-battery-staple"})
     assert r.status_code == 200
 
@@ -162,7 +162,7 @@ def test_reset_password_lets_user_login_with_new_secret(client, seeded_setup_tok
     assert r.status_code == 204, r.text
 
     r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 204
+    assert r.status_code == 200
 
     # Old password no longer works.
     r = client.post("/auth/login", json={"username": "alice", "password": "old-correct-horse-staple"})
@@ -223,7 +223,7 @@ def test_sysadmin_can_reset_own_password(client, seeded_setup_token):
     assert r.status_code == 204, r.text
 
     r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 204
+    assert r.status_code == 200
     r = client.post("/auth/login", json={"username": "ops", "password": "another-correct-horse-staple"})
     assert r.status_code == 200, r.text
 
@@ -285,7 +285,7 @@ def test_disable_blocks_login_enable_restores(client, seeded_setup_token):
     assert r.json()["disabledAt"] is not None
 
     r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 204
+    assert r.status_code == 200
     r = client.post("/auth/login", json={"username": "alice", "password": "correct-horse-battery-staple"})
     assert r.status_code == 403
     assert _error_code(r) == "account_disabled"
@@ -297,7 +297,7 @@ def test_disable_blocks_login_enable_restores(client, seeded_setup_token):
     assert r.json()["disabledAt"] is None
 
     r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 204
+    assert r.status_code == 200
     r = client.post("/auth/login", json={"username": "alice", "password": "correct-horse-battery-staple"})
     assert r.status_code == 200, r.text
 

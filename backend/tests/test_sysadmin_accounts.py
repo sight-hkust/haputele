@@ -196,7 +196,7 @@ def test_admin_cannot_create_another_admin(client, seeded_setup_token):
     assert r.status_code == 201
 
     r = client.post("/auth/logout", headers=_csrf(client))
-    assert r.status_code == 204
+    assert r.status_code == 200
 
     r = client.post(
         "/auth/login",

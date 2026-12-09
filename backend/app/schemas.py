@@ -59,6 +59,14 @@ class LoginOut(BaseModel):
     expiresAt: datetime
 
 
+# POST /auth/logout response (plan §2.4). `redirectTo` is Hydra's logout
+# URL, which also ends the Kratos session; the browser navigates there.
+# Null when this browser holds no ID token to name the session with: the
+# frontend then ends the Kratos session itself (lib/auth.tsx).
+class LogoutOut(BaseModel):
+    redirectTo: Optional[str]
+
+
 # GET /auth/me response. Returned only when the session cookie still
 # decodes — the frontend uses this on mount to rehydrate state it can no
 # longer keep in localStorage.

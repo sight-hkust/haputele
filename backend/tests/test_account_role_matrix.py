@@ -72,7 +72,7 @@ def _login(client, username):
 
 
 def _logout(client):
-    assert client.post("/auth/logout", headers=_csrf(client)).status_code == 204
+    assert client.post("/auth/logout", headers=_csrf(client)).status_code == 200
 
 
 @pytest.fixture
