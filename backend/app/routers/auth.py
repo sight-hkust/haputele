@@ -202,10 +202,21 @@ def _record_refusal(
         identity_id = uuid.UUID(str(subject))
     except ValueError:
         identity_id = None
-    auth_events.record(
+    _record_if_possible(
         db, auth_events.SIGN_IN_REFUSED, account=account, identity_id=identity_id, reason=code,
     )
-    db.commit()
+
+
+def _record_if_possible(db: Session, event: str, **kwargs: Any) -> None:
+    """Record and commit an auth event, logging a failure: the refusal or
+    the sign-out it records goes ahead regardless, since neither must
+    depend on the audit trail being writable."""
+    try:
+        auth_events.record(db, event, **kwargs)
+        db.commit()
+    except Exception:
+        db.rollback()
+        _logger.exception("couldn't record %s in the audit trail", event)
 
 
 def _end_identity_sessions(idp: IdentityProvider, subject: str) -> None:
@@ -469,12 +480,12 @@ def logout(request: Request, response: Response, db: Session = Depends(db_dep)) 
 
     Recorded in the audit trail (§8.7) when the session cookie is the
     app's own and unexpired, revoked or not: then whose it was is known.
+    A failure to record it is logged, and the sign-out goes ahead.
     """
     id_token = request.cookies.get(OIDC_IDT_COOKIE_NAME)
     username = _session_owner(request)
     if username is not None:
-        auth_events.record(db, auth_events.SIGNED_OUT, username=username, actor=username)
-        db.commit()
+        _record_if_possible(db, auth_events.SIGNED_OUT, username=username, actor=username)
     clear_session_cookies(response)
     redirect_to = (
         oidc.end_session_url(id_token, secrets.token_urlsafe(16)) if id_token else None

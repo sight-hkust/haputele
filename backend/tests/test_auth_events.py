@@ -241,6 +241,47 @@ def test_signing_out_is_recorded_for_the_sessions_owner(client, initialized_syst
     assert (event.event, event.actor) == ("signed_out", "nimal")
 
 
+def _commits_fail(monkeypatch):
+    """From here on, the database takes no commit."""
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session
+
+    def commit(self):
+        raise OperationalError("COMMIT", {}, Exception("the server closed the connection (fake)"))
+
+    monkeypatch.setattr(Session, "commit", commit)
+
+
+def test_signing_out_doesnt_wait_on_the_audit_trail(client, initialized_system, identity, auth_trail, monkeypatch):
+    add_account(identity, "nimal")
+    sign_in(client, "nimal")
+    _commits_fail(monkeypatch)
+
+    r = client.post("/auth/logout", headers=_csrf(client))
+
+    assert r.status_code == 200, r.text
+    assert "redirectTo" in r.json()
+    assert client.cookies.get("session") is None
+    assert auth_trail("nimal") == []
+
+
+def test_a_refusal_doesnt_wait_on_the_audit_trail(
+    client, initialized_system, fake_hydra, identity, auth_trail, monkeypatch,
+):
+    from tests.fake_hydra import sign_in as hydra_sign_in
+
+    identity_id = add_account(identity, "nimal", disabled=True)
+    _commits_fail(monkeypatch)
+
+    r = hydra_sign_in(client, fake_hydra, str(identity_id))
+
+    assert r.status_code == 303, r.text
+    assert "error=account_disabled" in r.headers["location"]
+    # Kratos's sessions still end, so the next try asks for a password.
+    assert ("revoke_sessions", identity_id) in identity.calls
+    assert auth_trail("nimal") == []
+
+
 def test_signing_out_without_a_session_records_nothing(client, initialized_system, identity, auth_trail):
     add_account(identity, "nimal")
     sign_in(client, "nimal")
