@@ -34,6 +34,7 @@ FRONTEND_BASE_URL: https://haputele.sightprojects.app
 # Database (password/DSN are secret — see vault).
 POSTGRES_DB: haputele
 POSTGRES_USER: hapu
+APP_DB_USER: haputele_app
 
 # Auth.
 JWT_ALG: HS256

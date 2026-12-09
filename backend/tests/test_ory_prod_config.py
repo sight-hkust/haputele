@@ -254,3 +254,20 @@ def test_every_secret_the_templates_use_is_in_the_vault():
     vault = vault[: vault.index("\n  }")]
     defined = set(re.findall(r"^\s+([A-Z][A-Z0-9_]*)\s+=", vault, re.MULTILINE))
     assert used <= defined, sorted(used - defined)
+
+
+def test_the_app_connects_as_its_own_role(compose):
+    """Not the superuser, which can read every database, Kratos's included
+    (#238, plan §8.2). init-databases.sh creates the role from db-init's
+    environment and gives it the app database."""
+    locals_tf = (DEPLOY / "locals.tf").read_text()
+    (url,) = re.findall(r'^\s+database_url\s+=\s+(.+)$', locals_tf, re.MULTILINE)
+    assert "${var.app_db_user}:${random_password.app_db.result}@" in url
+    assert "postgres_user" not in url and "postgres_password" not in url
+
+    _, prod = compose
+    env = prod["services"]["db-init"]["environment"]
+    assert env["APP_DB_USER"] == "${APP_DB_USER}"
+    assert env["APP_DB_PASSWORD"] == "${APP_DB_PASSWORD}"
+    script = (DEPLOY / "ansible/files/init-databases.sh").read_text()
+    assert ':"app_user" LOGIN NOSUPERUSER' in script

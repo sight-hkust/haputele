@@ -8,8 +8,10 @@ locals {
   livekit_api_secret = var.livekit_api_secret != "" ? var.livekit_api_secret : random_password.livekit_api_secret.result
 
   # The api reaches postgres over the docker compose network by service name
-  # ("db"), not 127.0.0.1 as the old host-networked Nomad jobs did.
-  database_url = var.database_url != "" ? var.database_url : "postgresql+psycopg2://${var.postgres_user}:${local.postgres_password}@db:5432/${var.postgres_db}"
+  # ("db"), not 127.0.0.1 as the old host-networked Nomad jobs did. It
+  # connects as its own role, not the superuser, so it can't read the kratos
+  # and hydra databases (#238, plan §8.2); init-databases.sh creates it.
+  database_url = var.database_url != "" ? var.database_url : "postgresql+psycopg2://${var.app_db_user}:${random_password.app_db.result}@db:5432/${var.postgres_db}"
 
   # Public-facing URLs default to the served domain. /livekit matches the Caddy
   # route that strips the prefix before proxying to the LiveKit signaling port.
@@ -42,6 +44,9 @@ locals {
     KRATOS_WEBHOOK_SECRET  = random_password.kratos_webhook_secret.result
     KRATOS_DB_PASSWORD     = random_password.kratos_db.result
     HYDRA_DB_PASSWORD      = random_password.hydra_db.result
+
+    # The app's database role (#238): DATABASE_URL embeds it too.
+    APP_DB_PASSWORD = random_password.app_db.result
   }
 
   # Non-secret config. Exposed as the ansible_extra_vars output, passed to the
@@ -56,6 +61,7 @@ locals {
     FRONTEND_BASE_URL        = local.frontend_base_url
     POSTGRES_DB              = var.postgres_db
     POSTGRES_USER            = var.postgres_user
+    APP_DB_USER              = var.app_db_user
     JWT_ALG                  = var.jwt_alg
     JWT_EXPIRE_MIN           = tostring(var.jwt_expire_min)
     COOKIE_SECURE            = tostring(var.cookie_secure)
