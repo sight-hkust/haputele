@@ -477,7 +477,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 | `OIDC_REDIRECT_URI` | `http://localhost:3000/api/auth/callback` |
 | `OIDC_POST_LOGOUT_REDIRECT_URI` | `http://localhost:3000/login` |
 | `OIDC_EXTRA_REDIRECT_URIS` | `http://localhost:8000/auth/callback`, dev only (§2.6) |
-| `KRATOS_WEBHOOK_SECRET` | secret, sent by Kratos's webhook and courier; must match `ory/kratos/kratos.yml`. Empty: the internal endpoints answer 503 |
+| `KRATOS_WEBHOOK_SECRET` | secret, sent by Kratos's webhook and courier; must match `ory/kratos/kratos.yml`, where dev hard-codes it (the `app_secret` anchor), so dev leaves it at the compose default. Phase 3 templates both from one secret. Empty: the internal endpoints answer 503 |
 | `INTERNAL_HOST`, `INTERNAL_PORT` | `0.0.0.0`, `8001`: the internal listener (§2.7) |
 | `SMTP_URL` | dev and CI only: `smtp://mailpit:1025`, used when Resend isn't configured (§3.5) |
 | `IDENTITY_RECONCILE_INTERVAL_SECONDS`, `…_ORPHAN_GRACE_MINUTES`, `…_MAX_ORPHAN_DELETES` | `300`, `60`, `25` (§5.2(r)) |
