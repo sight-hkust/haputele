@@ -17,9 +17,10 @@ locals {
   livekit_url       = var.livekit_url != "" ? var.livekit_url : "wss://${var.domain}/livekit"
 
   # Secrets only. Flat ENVVAR -> value map; yamlencoded, ansible-vault-encrypted
-  # (see vault.tf), and shipped to the VM via cloud-init. The Ansible playbook
-  # decrypts it and merges it into /opt/haputele/.env. DATABASE_URL lives here
-  # because it embeds the postgres password.
+  # (see vault.tf), and handed to the Ansible run as the vault_ciphertext
+  # output, which decrypts it into /opt/haputele/.env. Adding one here doesn't
+  # replace the VM (#234). DATABASE_URL lives here because it embeds the
+  # postgres password.
   vault_secrets = {
     POSTGRES_PASSWORD     = local.postgres_password
     DATABASE_URL          = local.database_url

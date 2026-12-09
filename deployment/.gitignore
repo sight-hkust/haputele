@@ -16,11 +16,12 @@ crash.log
 crash.*.log
 
 # Ephemeral files the Deployment workflow writes into this directory at runtime
-# (SSH key, vault password, generated inventory and extra-vars). They contain
-# secrets/credentials and must never be committed.
+# (SSH key, vault password, encrypted secrets, generated inventory and
+# extra-vars). They contain secrets/credentials and must never be committed.
 ssh_key
 ssh_key.pub
 vaultpass
+vault.yml
 inventory.ini
 vars.json
 

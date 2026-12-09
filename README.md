@@ -177,13 +177,13 @@ After deploy, run through the first-run wizard from a trusted machine. The setup
 
 How the pieces fit:
 
-- **Terraform** (`deployment/*.tf`) only creates infrastructure and *generates secrets*. It makes the VM, firewall, and SSH key, and combines the sops-encrypted secrets (`secrets.yaml`: Cloudflare R2 + Resend) with auto-generated ones (`JWT_SECRET`, the Postgres password, LiveKit key/secret) into one file. That file is **ansible-vault-encrypted** by `deployment/scripts/ansible-vault-encrypt.sh` (deterministically, so it doesn't churn) and shipped to the VM via cloud-init `write_files` as `/etc/haputele/vault.yml`. Cloud-init does nothing else.
+- **Terraform** (`deployment/*.tf`) only creates infrastructure and *generates secrets*. It makes the VM, firewall, and SSH key, and combines the sops-encrypted secrets (`secrets.yaml`: Cloudflare R2 + Resend) with auto-generated ones (`JWT_SECRET`, the Postgres password, LiveKit key/secret) into one file. That file is **ansible-vault-encrypted** by `deployment/scripts/ansible-vault-encrypt.sh` (deterministically, so it doesn't churn) and handed to the Ansible step as the `vault_ciphertext` output. The VM's launch script (`user_data`) only authorizes the deploy SSH key.
 - **Ansible** (`deployment/ansible/`) runs as the next CI step over SSH: installs Docker, decrypts the vault, renders `/opt/haputele/.env` + a `Caddyfile`, and brings up `docker-compose.prod.yml` (Postgres, api, frontend, self-hosted LiveKit, Caddy). Non-secret config (domain, image tags, timezones, …) comes from Terraform outputs passed as `-e @vars.json`.
 
 Operational notes:
 
 - **Required CI secret:** `ANSIBLE_VAULT_PASSWORD` — used by Terraform to encrypt the vault and by Ansible to decrypt it.
-- **Secret rotation rebuilds the VM.** Cloud-init `user_data` is immutable (ForceNew), so changing any secret changes the vault ciphertext and replaces the instance. Non-secret changes (new image tags, domain config) only re-run Ansible — no VM rebuild.
+- **Adding or rotating a secret re-runs Ansible; it doesn't rebuild the VM.** Secrets never go through `user_data`, which is ForceNew, and the instance ignores later `user_data` changes (`lifecycle.ignore_changes`, #234), so a secret can't take the VM, and the database on its disk, with it. (Changing the bundle, blueprint or zone still replaces it.) A new launch script reaches only VMs created after it. One exception: the postgres image reads `POSTGRES_PASSWORD` only when it creates the data directory, so a new Postgres password also needs `ALTER ROLE … PASSWORD` in the running database, or `api` can't connect.
 - **Migrating off Nomad (one-time):** the old state still references the removed `nomad` provider, so run a `terraform destroy` of the previous stack before the first `apply`, or `terraform state rm` the `nomad_job.*` / `null_resource.wait_for_nomad` resources first.
 
 Other production gaps to plug before any non-dev deployment:

@@ -1,11 +1,15 @@
 ---
 # Provisions the HapuTele VM: everything the old cloud-init runcmd + Nomad jobs
-# used to do. Terraform now only creates the VM and ships an ansible-vault file
-# (/etc/haputele/vault.yml) via cloud-init; this playbook installs Docker,
-# decrypts that vault, renders config, and brings the docker compose stack up.
+# used to do. Terraform creates the VM and outputs the secrets as an
+# ansible-vault file (vault_ciphertext); this playbook installs Docker,
+# decrypts that vault on the controller, renders config, and brings the docker
+# compose stack up. Secrets never go through the VM's user_data (#234), so a
+# new or rotated secret is a re-run of this playbook, not a new VM.
 #
-# Run by CI with: ansible-playbook -i <inventory> playbook.yml
-#   --private-key <key> --vault-password-file <pwfile> -e @vars.json
+# Run by CI from deployment/ with:
+#   terraform output -raw vault_ciphertext > vault.yml
+#   ansible-playbook -i <inventory> ansible/playbook.yml
+#     --private-key <key> --vault-password-file <pwfile> -e @vars.json
 - name: Provision HapuTele stack
   hosts: haputele
   become: true
@@ -13,8 +17,8 @@
 
   vars:
     app_dir: /opt/haputele
-    vault_remote_path: /etc/haputele/vault.yml
-    vault_staged_path: "{{ playbook_dir }}/.vault.staged.yml"
+    # Written by CI next to vars.json; override with -e vault_file=<path>.
+    vault_file: "{{ playbook_dir }}/../vault.yml"
 
   tasks:
     # Authorize operator keys on the LIVE VM. Kept out of Terraform's user_data
@@ -105,65 +109,65 @@
         - /opt/postgres/data
         - /opt/caddy/data
 
-    - name: Read the encrypted vault placed on the VM by cloud-init
-      ansible.builtin.slurp:
-        src: "{{ vault_remote_path }}"
-      register: vault_blob
+    # The secrets come from Terraform's vault_ciphertext output, decrypted
+    # here on the controller with --vault-password-file (include_vars reads
+    # controller files). Checked first so a missing file says how to make it.
+    - name: Check for the vault file from Terraform
+      ansible.builtin.stat:
+        path: "{{ vault_file }}"
+      register: vault_stat
+      delegate_to: localhost
+      become: false
 
-    - name: Deploy stack with decrypted secrets
-      block:
-        # Stage the vault on the controller so include_vars can transparently
-        # decrypt it with --vault-password-file (vars files are loaded from the
-        # control node, not the remote).
-        - name: Stage the vault on the controller
-          ansible.builtin.copy:
-            content: "{{ vault_blob.content | b64decode }}"
-            dest: "{{ vault_staged_path }}"
-            mode: "0600"
-          delegate_to: localhost
-          become: false
+    - name: Require the vault file
+      ansible.builtin.assert:
+        that: vault_stat.stat.exists
+        fail_msg: >-
+          {{ vault_file }} is missing. In deployment/, run
+          `terraform output -raw vault_ciphertext > vault.yml` (#234).
+        quiet: true
 
-        - name: Load + decrypt secrets
-          ansible.builtin.include_vars:
-            file: "{{ vault_staged_path }}"
-            name: secrets
+    - name: Load + decrypt secrets
+      ansible.builtin.include_vars:
+        file: "{{ vault_file }}"
+        name: secrets
 
-        - name: Render .env
-          ansible.builtin.template:
-            src: env.j2
-            dest: "{{ app_dir }}/.env"
-            mode: "0600"
+    # VMs built before #234 got the vault through user_data, at this path, for
+    # the playbook to fetch. Nothing reads it now and it would only go stale,
+    # so it goes; the secrets the VM needs are in .env.
+    - name: Remove the vault copy older VMs received at first boot
+      ansible.builtin.file:
+        path: /etc/haputele/vault.yml
+        state: absent
 
-        - name: Render Caddyfile
-          ansible.builtin.template:
-            src: Caddyfile.j2
-            dest: "{{ app_dir }}/Caddyfile"
-            mode: "0644"
+    - name: Render .env
+      ansible.builtin.template:
+        src: env.j2
+        dest: "{{ app_dir }}/.env"
+        mode: "0600"
 
-        - name: Copy docker-compose.prod.yml
-          ansible.builtin.copy:
-            src: docker-compose.prod.yml
-            dest: "{{ app_dir }}/docker-compose.prod.yml"
-            mode: "0644"
+    - name: Render Caddyfile
+      ansible.builtin.template:
+        src: Caddyfile.j2
+        dest: "{{ app_dir }}/Caddyfile"
+        mode: "0644"
 
-        - name: Pull latest images
-          ansible.builtin.command:
-            cmd: docker compose --env-file .env -f docker-compose.prod.yml pull
-            chdir: "{{ app_dir }}"
-          register: compose_pull
-          changed_when: "'Pulled' in compose_pull.stderr or 'Downloaded' in compose_pull.stderr"
+    - name: Copy docker-compose.prod.yml
+      ansible.builtin.copy:
+        src: docker-compose.prod.yml
+        dest: "{{ app_dir }}/docker-compose.prod.yml"
+        mode: "0644"
 
-        - name: Bring the stack up
-          ansible.builtin.command:
-            cmd: docker compose --env-file .env -f docker-compose.prod.yml up -d --remove-orphans
-            chdir: "{{ app_dir }}"
-          register: compose_up
-          changed_when: true
+    - name: Pull latest images
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env -f docker-compose.prod.yml pull
+        chdir: "{{ app_dir }}"
+      register: compose_pull
+      changed_when: "'Pulled' in compose_pull.stderr or 'Downloaded' in compose_pull.stderr"
 
-      always:
-        - name: Remove staged vault from controller
-          ansible.builtin.file:
-            path: "{{ vault_staged_path }}"
-            state: absent
-          delegate_to: localhost
-          become: false
+    - name: Bring the stack up
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env -f docker-compose.prod.yml up -d --remove-orphans
+        chdir: "{{ app_dir }}"
+      register: compose_up
+      changed_when: true

@@ -178,7 +178,7 @@ variable "availability_zone" {
 }
 
 variable "ansible_vault_password" {
-  description = "Password used to ansible-vault-encrypt the combined secrets file baked into cloud-init and to decrypt it during the Ansible run. Set via TF_VAR_ansible_vault_password (GitHub secret ANSIBLE_VAULT_PASSWORD)."
+  description = "Password used to ansible-vault-encrypt the combined secrets file (the vault_ciphertext output) and to decrypt it during the Ansible run. Set via TF_VAR_ansible_vault_password (GitHub secret ANSIBLE_VAULT_PASSWORD)."
   type        = string
   sensitive   = true
 }
