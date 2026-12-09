@@ -232,7 +232,7 @@ This is `ory/kratos/identity.schema.json` [verified-live]:
 
 | Action | Design |
 |---|---|
-| **Setup codes** (every path where someone gets access) | A Kratos admin recovery code for the identity (`POST /admin/recovery/code`, 24h), with its `/recovery?flow=…` link. The app shows it to the admin once, to hand over in person, or emails it through Resend; admin accounts' codes are never emailed (D25). The user enters the code on Kratos's recovery page and chooses a password in the settings flow, under Kratos's password policy [verified-live, Phase 0]. The backend never sees the password (D28). |
+| **Setup codes** (every path where someone gets access) | A Kratos admin recovery code for the identity (`POST /admin/recovery/code`, 24h), with its `/recovery?flow=…` link. The app shows it to the admin once, to hand over in person, or emails it through Resend; admin accounts' codes are never emailed (D25). The user enters the code on Kratos's recovery page and chooses a password in the settings flow, under Kratos's password policy [verified-live, Phase 0]. The backend never sees the password (D28). **Issuing a new code doesn't revoke an earlier one:** Kratos has no API for that, so an earlier code works until its 24h expiry, even after a reset (#220). |
 | **Create an operating account** | The admin enters an email and a role. The app creates a password-less identity and issues a setup code. The account shows "awaiting setup" until a password is set. |
 | **Reset a password** | `sv++` and commit, then `DELETE /admin/identities/{id}/sessions`, then overwrite the password with 32 random bytes nobody sees (`PUT /admin/identities/{id}`), then issue a setup code. The overwrite is needed because Kratos won't delete an identity's only password, and a disabled identity can't redeem a code [verified-live, Phase 0]. It's the only time the backend writes a credential, and never a person's password. Who may reset whom is unchanged: admins reset health workers; only the sys-admin resets admins (#215 makes this a permission). |
 | **Self-service password change** | Kratos settings flow, with `privileged_session_max_age: 5m` because clinic computers are shared. `revoke_active_sessions` signs out other devices, and a webhook bumps `sv`. The sys-admin's own password change moves here too; `_self_editable_account`'s password path is removed at cutover. |
@@ -241,7 +241,7 @@ This is `ory/kratos/identity.schema.json` [verified-live]:
 | **Delete an operating account** | Check references, delete the app row, then delete the identity. |
 | **Legacy doctor create** | As for operating accounts: a password-less identity and a setup code. The username is derived; `DoctorCreate.username` and the password field go. Auto-approved, as today. |
 | **New-doctor invite by email** | Unchanged: the invite token, the `/doctor-onboarding/{token}` page and the "invited" queue stay. |
-| **New-doctor onboarding submit** | The app validates, stores files in S3, creates a password-less identity with the doctor's email, then creates the `accounts` and `Doctor` rows with `approved_at = NULL`. It returns a setup code to the browser that submitted the form (it holds the emailed invite token), and the page continues into Kratos's recovery page to choose a password. The form no longer asks for a username or a password. |
+| **New-doctor onboarding submit** | The app validates, stores files in S3, creates a password-less identity with the doctor's email, then creates the `accounts` and `Doctor` rows with `approved_at = NULL`. It returns a setup code to the browser that submitted the form (it holds the emailed invite token), and the page continues into Kratos's recovery page to choose a password; it hands the code over in `sessionStorage`, never the URL, and `/recovery` fills it in. The form no longer asks for a username or a password. |
 | **Pending approval** | The identity stays active. The callback refuses to mint a session and redirects to `/login?error=account_pending_approval`, which shows the message (D5). `current_user` needs no doctor-status check: a doctor can't get a session while pending, and every later change of status (reject, deactivate) bumps `sv`. |
 | **Approve** | App only. |
 | **Reject** | `sv++`, the app tombstone, and `accounts.email` and `kratos_identity_id` set to NULL; then **delete the Kratos identity**, which frees the email for a reapply. |
@@ -585,12 +585,12 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
   - The token stage checks the token and keeps it in memory; there's no setup session.
   - The configure stage takes the sys-admin's email and no password (`:266-376`), then shows the setup code once with a button into Kratos.
   - On a claimed system, the page offers to re-issue the code or correct the email, given the token.
-  - The operating-accounts stage (`:537-640`) moves to a getting-started checklist on the sys-admin's home screen: review roles, create accounts, later connect institutions.
+  - The operating-accounts stage (`:537-640`) moves to a getting-started checklist on the sys-admin's home screen: review roles, create accounts, later connect institutions. #220 removed the stage early, since it needed passwords; until #223 the wizard goes straight to the sys-admin's home screen after initializing.
 - **Sys-admin self-service** (`self-account-form.tsx:35`): the password section becomes a link to `/settings`, and an email field is added.
 - **Doctor screens:**
   - the onboarding form and the legacy create form (`doctor-form.tsx:46,317-321`) drop the username and password fields; onboarding continues into Kratos with its setup code;
   - `doctor-onboarding/[token]` loses the rotation panel;
-  - the admin doctor page gets "Send password setup link".
+  - the admin doctor page gets "Email a new setup code" while awaiting setup, and "Reset password" (#220).
 - **Topbar:** an "Account security" link to `/settings`.
 - **Copy and error codes:**
   - remove `loginWhitespaceHint` (`credentials.ts:111`);
@@ -765,6 +765,7 @@ As in `docker-compose.yml`, with exact tags pinned:
     - Hydra, exact paths: `/oauth2/auth` and `/oauth2/sessions/logout`.
     - Writes to them must come from the app's own pages (§2.5).
     - **Not public** (404 verified): registration, verification, every `/api` flow, `/sessions/whoami`, Kratos's own logout, Hydra's token, JWKS, discovery, userinfo, revocation and dynamic registration. `api` reaches what it needs over the internal network.
+    - **Open (#220):** `/recovery` needs a way out when someone's Kratos session is alive on a shared computer, because Kratos won't start a recovery then (400 `session_already_available`, or a 302 to `/`) [verified-live]. It calls `/sessions/whoami` to detect the session and Kratos's browser logout (`/self-service/logout/browser`, then `/self-service/logout`) to end it. Before production, either add those three paths to the list, or move both steps behind `api`. In the second case the recovery page reads `session_already_available` instead of calling whoami, and an `api` endpoint revokes the Kratos session the browser's cookie names through the admin API.
   - **Watch for advisories.** Someone named watches releases and security advisories on `ory/kratos` and `ory/hydra`, and runs the upgrade runbook when a release lands.
   - **Revisit D1** if an advisory for an exposed endpoint has no OSS fix, or an institution's contract requires patch timelines. Buying the licence or moving to Ory Network (§8.6) keeps the BFF design [inferred].
 - **Upgrade runbook:** back up, pull, migrate, restart. Rehearse on a restored dump, since there's no staging environment.
