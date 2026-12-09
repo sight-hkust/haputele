@@ -153,9 +153,8 @@ function CopyButton({ value, label }: { value: string; label: string }) {
 }
 
 /** A new setup code for a doctor who hasn't chosen a password yet: emailed
- *  when their address can take it, otherwise shown. Their current
- *  password, if any, keeps working. Kratos can't revoke a code, so an
- *  earlier one also works until it expires. */
+ *  when their address can take it, otherwise shown. It ends their earlier
+ *  codes: Kratos can't revoke a code, so the backend replaces the identity. */
 export function DoctorSetupReissue({
   doctorId,
   email,

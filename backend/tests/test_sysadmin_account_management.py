@@ -195,7 +195,7 @@ def test_cannot_reset_doctor_password(client, seeded_doctor):
 def test_sysadmin_cannot_reset_own_password_here(client, seeded_setup_token):
     """The ops account changes its own password in Kratos's settings flow,
     like everyone else (plan §3.3). A reset here would sign it out and
-    overwrite the password of the one account no one else can reset, so
+    replace the identity of the one account no one else can reset, so
     it's refused like disable/delete — and nothing changes."""
     _initialize_and_login_sysadmin(client, seeded_setup_token)
 

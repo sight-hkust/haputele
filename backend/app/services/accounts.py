@@ -191,7 +191,9 @@ def commit(db: Session) -> None:
 
 
 @contextmanager
-def new_identity(idp: IdentityProvider, email: str) -> Iterator[uuid.UUID]:
+def new_identity(
+    idp: IdentityProvider, email: str, *, active: bool = True,
+) -> Iterator[uuid.UUID]:
     """Create a password-less identity for `email`, for the block to commit.
 
     If the block raises, the identity is deleted again, so a failed create
@@ -200,7 +202,7 @@ def new_identity(idp: IdentityProvider, email: str) -> Iterator[uuid.UUID]:
     be reached.
     """
     try:
-        identity_id = idp.create(email)
+        identity_id = idp.create(email, active=active)
     except IdentityConflict as exc:
         raise EmailTaken from exc
     try:
@@ -216,17 +218,20 @@ def new_identity(idp: IdentityProvider, email: str) -> Iterator[uuid.UUID]:
         raise
 
 
-def ensure_identity(db: Session, idp: IdentityProvider, account: Account) -> uuid.UUID:
+def ensure_identity(
+    db: Session, idp: IdentityProvider, account: Account, *, active: bool = True,
+) -> uuid.UUID:
     """The account's identity, created and committed first if it has none.
 
-    Accounts created before #220 have no identity. Issuing them a setup
-    code is how they get one.
+    Accounts created before #220 have no identity, and a reset leaves the
+    account without one until it creates the replacement. Issuing a setup
+    code is how they get one. `active` is the state a new identity starts in.
     """
     if account.kratos_identity_id is not None:
         return account.kratos_identity_id
     if not account.email:
         raise EmailRequired
-    with new_identity(idp, account.email) as identity_id:
+    with new_identity(idp, account.email, active=active) as identity_id:
         account.kratos_identity_id = identity_id
         commit(db)
     return identity_id

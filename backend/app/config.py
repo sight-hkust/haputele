@@ -128,6 +128,9 @@ class Settings(BaseSettings):
     # is used to end a revoked account's login sessions.
     KRATOS_ADMIN_URL: str = "http://kratos:4434"
     HYDRA_ADMIN_URL: str = "http://hydra:4445"
+    # Kratos's public API over the internal network. Only `whoami` is called
+    # on it, to find the session a browser's cookie names (§8.5).
+    KRATOS_PUBLIC_URL: str = "http://kratos:4433"
     # Seconds before an admin-API call counts as Kratos being unavailable.
     IDENTITY_TIMEOUT_SECONDS: float = 5.0
     # How long a setup code (a Kratos admin recovery code, D28) stays

@@ -259,22 +259,59 @@ def test_delete_removes_the_identity_and_survives_kratos_failing(sysadmin, ident
     assert _maybe_account(second) is None
 
 
-def test_a_reset_kratos_cannot_finish_is_a_503_after_the_sign_out(client, sysadmin, identity):
+def test_a_reset_kratos_cannot_start_is_a_503_after_the_sign_out(client, sysadmin, identity):
     username = _create(sysadmin, "n@clinic.example").json()["username"]
+    old_id = _account(username).kratos_identity_id
     ops = dict(client.cookies)
     their_session = sign_in(client, username)
     use_cookies(client, ops)
 
-    identity.fail.add("invalidate_password")
+    identity.fail.add("delete")
     r = client.post(f"/accounts/{username}/reset-password", headers=_csrf(client))
     assert r.status_code == 503
     assert r.json()["detail"]["error"] == "identity_unavailable"
     use_cookies(client, their_session)
     assert client.get("/auth/me").status_code == 401
+    # Nothing was deleted, so the account still points at a real identity.
+    assert _account(username).kratos_identity_id == old_id
+    assert old_id in identity.identities
 
     identity.fail.clear()
     use_cookies(client, ops)
     assert client.post(f"/accounts/{username}/reset-password", headers=_csrf(client)).status_code == 200
+    assert old_id not in identity.identities
+
+
+def test_a_reset_that_deletes_but_cannot_create_leaves_no_dangling_id(client, sysadmin, identity):
+    username = _create(sysadmin, "n2@clinic.example").json()["username"]
+    old_id = _account(username).kratos_identity_id
+
+    identity.fail.add("create")
+    r = sysadmin.post(f"/accounts/{username}/reset-password", headers=_csrf(sysadmin))
+    assert r.status_code == 503
+    # The old identity is gone and the account doesn't still name it.
+    assert old_id not in identity.identities
+    assert _account(username).kratos_identity_id is None
+
+    # The admin's retry creates the replacement and issues the code.
+    identity.fail.clear()
+    r = sysadmin.post(f"/accounts/{username}/reset-password", headers=_csrf(sysadmin))
+    assert r.status_code == 200, r.text
+    new_id = _account(username).kratos_identity_id
+    assert new_id is not None and identity.identities[new_id].email == "n2@clinic.example"
+
+
+def test_a_reset_keeps_a_disabled_account_unable_to_sign_in(sysadmin, identity):
+    username = _create(sysadmin, "n3@clinic.example").json()["username"]
+    assert sysadmin.post(f"/accounts/{username}/disable", headers=_csrf(sysadmin)).status_code == 200
+
+    r = sysadmin.post(f"/accounts/{username}/reset-password", headers=_csrf(sysadmin))
+    assert r.status_code == 200, r.text
+    new_id = _account(username).kratos_identity_id
+    assert identity.identities[new_id].active is False
+
+    assert sysadmin.post(f"/accounts/{username}/enable", headers=_csrf(sysadmin)).status_code == 200
+    assert identity.identities[new_id].active is True
 
 
 # ── doctors' revocations ─────────────────────────────────────────────
@@ -299,6 +336,26 @@ def _pending_doctor(identity) -> tuple[int, str]:
         return db.scalar(select(Doctor.doctor_id).where(Doctor.username == "pending")), str(identity_id)
     finally:
         db.close()
+
+
+def test_a_doctor_awaiting_approval_can_still_set_up_after_a_reset(sysadmin, identity):
+    doctor_id, old_id = _pending_doctor(identity)
+    r = sysadmin.post(f"/doctors/{doctor_id}/reset-password", headers=_csrf(sysadmin))
+    assert r.status_code == 200, r.text
+    new_id = _account("pending").kratos_identity_id
+    assert str(new_id) != old_id
+    # Pending isn't deactivated: they must be able to redeem the code.
+    assert identity.identities[new_id].active is True
+
+
+def test_a_reset_keeps_a_deactivated_doctor_unable_to_sign_in(sysadmin, identity):
+    doctor = sysadmin.post("/doctors", json=_doctor_body("gone@clinic.example"), headers=_csrf(sysadmin)).json()
+    assert sysadmin.delete(f"/doctors/{doctor['id']}", headers=_csrf(sysadmin)).status_code == 204
+
+    r = sysadmin.post(f"/doctors/{doctor['id']}/reset-password", headers=_csrf(sysadmin))
+    assert r.status_code == 200, r.text
+    new_id = _account(doctor["username"]).kratos_identity_id
+    assert identity.identities[new_id].active is False
 
 
 def test_rejecting_deletes_the_identity_and_frees_the_email(sysadmin, identity):
