@@ -41,14 +41,6 @@ export const NewDoctorOnboarding: Story = {
     inviteMode: "new",
   }),
 };
-export const DoctorPasswordRotation: Story = {
-  args: { path: "/doctor-onboarding/storybook-invite" },
-  parameters: scenario({
-    role: null,
-    path: "/doctor-onboarding/storybook-invite",
-    inviteMode: "rotation",
-  }),
-};
 export const ExpiredDoctorInvite: Story = {
   args: { path: "/doctor-onboarding/storybook-invite" },
   parameters: scenario({

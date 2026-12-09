@@ -2,10 +2,13 @@
 
 Two surfaces to verify:
 
-  (1) Admin side — POST /doctors with no password fires an invite;
-      POST /doctors/{id}/invites re-fires.
-  (2) Doctor side — GET /doctor-onboarding/{token} returns peek info;
-      POST /doctor-onboarding/{token} sets the password.
+  (1) Admin side — POST /doctors gives the new doctor a setup code, shown
+      to the admin or emailed (`emailSetupCode`); POST /doctors/{id}/invites
+      issues a fresh one, emailed by default.
+  (2) Doctor side — GET /doctor-onboarding/{token} returns peek info for a
+      new-doctor invite; POST /doctor-onboarding/{token} takes the profile.
+      An existing doctor's setup code is redeemed in Kratos (/recovery),
+      so a rotation invite has no page here.
 
 `captured_emails` intercepts outbound mail so we can assert on the
 template + context the routers chose, without hitting Resend.
@@ -14,10 +17,8 @@ from __future__ import annotations
 
 import base64
 
-import pytest
-
 from app.database import SessionLocal
-from app.models import Account, Doctor, DoctorInvite
+from app.models import Doctor, DoctorInvite
 
 
 # Minimal valid PNG (1×1 px) for the rubber-stamp field.
@@ -51,71 +52,99 @@ def _doctor_payload(**overrides) -> dict:
     return base
 
 
-# ── Admin: create_doctor invite-mode happy path ────────────────────
+def _submission() -> dict:
+    """Full new-doctor onboarding body (no email — the invite owns it)."""
+    return {
+        "givenName": "Asha",
+        "familyName": "Silva",
+        "contact": "+94 11 555 0100",
+        "slmcRegistrationNumber": "SLMC-9999",
+        "qualifications": "MBBS",
+        "practitionerAddress": "1 Test St",
+        "instituteName": "Test Clinic",
+        "rubberStampImage": _PNG_1x1,
+    }
 
-def test_create_doctor_without_password_fires_invite_email(
+
+def _invite_rows(username: str) -> list[DoctorInvite]:
+    db = SessionLocal()
+    try:
+        doctor = db.query(Doctor).filter_by(username=username).one()
+        return (
+            db.query(DoctorInvite)
+            .filter_by(doctor_id=doctor.doctor_id)
+            .order_by(DoctorInvite.created_at)
+            .all()
+        )
+    finally:
+        db.close()
+
+
+# ── Admin: create_doctor hands out a setup code ────────────────────
+
+def test_create_doctor_can_email_the_setup_code(
     admin_client, email_env, captured_emails,
 ):
     r = admin_client.post(
-        "/doctors", json=_doctor_payload(), headers=_csrf(admin_client),
+        "/doctors", json=_doctor_payload(emailSetupCode=True), headers=_csrf(admin_client),
     )
     assert r.status_code == 201, r.text
+    setup = r.json()["setup"]
+    assert setup["delivery"] == "emailed"
+    assert setup["emailedTo"] == "asha.silva@example.com"
+    # Emailed, so the admin never sees it.
+    assert setup["code"] is None and setup["link"] is None
 
-    # Exactly one templated email — the invite.
+    # Exactly one templated email — the setup code.
     invite_calls = [c for c in captured_emails if c[0] == "send_templated"]
     assert len(invite_calls) == 1
     _, kwargs = invite_calls[0]
     assert kwargs["template"] == "doctor_invite"
     assert kwargs["to"] == "asha.silva@example.com"
-    assert "link" in kwargs["context"]
+    assert kwargs["context"]["mode"] == "rotation"
+    assert kwargs["context"]["code"]
+    assert "/recovery?flow=" in kwargs["context"]["link"]
     assert kwargs["context"]["family_name"] == "Silva"
 
-    # A live invite row exists for the new doctor.
-    db = SessionLocal()
-    try:
-        doctor = db.query(Doctor).filter_by(username="asha.silva").one()
-        invite_rows = db.query(DoctorInvite).filter_by(doctor_id=doctor.doctor_id).all()
-        assert len(invite_rows) == 1
-        assert invite_rows[0].consumed_at is None
-    finally:
-        db.close()
+    # A live invite row records that the doctor is awaiting setup.
+    rows = _invite_rows("asha.silva")
+    assert len(rows) == 1
+    assert rows[0].consumed_at is None
 
 
-def test_create_doctor_with_password_does_not_fire_invite(
+def test_create_doctor_shows_the_setup_code_by_default(
     admin_client, email_env, captured_emails,
 ):
     r = admin_client.post(
-        "/doctors",
-        json=_doctor_payload(password="manual-password-set"),
-        headers=_csrf(admin_client),
+        "/doctors", json=_doctor_payload(), headers=_csrf(admin_client),
     )
     assert r.status_code == 201, r.text
-    # No invite email; no invite row.
+    setup = r.json()["setup"]
+    assert setup["delivery"] == "shown"
+    assert setup["code"] and setup["link"].startswith("/recovery?flow=")
+    # No email; the invite row is recorded all the same.
     invite_calls = [c for c in captured_emails if c[0] == "send_templated"]
     assert invite_calls == []
-    db = SessionLocal()
-    try:
-        doctor = db.query(Doctor).filter_by(username="asha.silva").one()
-        n = db.query(DoctorInvite).filter_by(doctor_id=doctor.doctor_id).count()
-        assert n == 0
-    finally:
-        db.close()
+    rows = _invite_rows("asha.silva")
+    assert len(rows) == 1
+    assert rows[0].consumed_at is None
 
 
-def test_create_doctor_without_password_requires_email_configured(
+def test_create_doctor_without_email_configured_shows_the_code(
     admin_client, monkeypatch,
 ):
-    """If RESEND_API_KEY is empty we can't invite — refuse the create
-    rather than land a broken account.
+    """If RESEND_API_KEY is empty the code can't be emailed. The create
+    still succeeds and the code is shown instead, so it's never lost.
     """
     from app.config import settings
     monkeypatch.setattr(settings, "RESEND_API_KEY", "")
     monkeypatch.setattr(settings, "RESEND_FROM", "")
     r = admin_client.post(
-        "/doctors", json=_doctor_payload(), headers=_csrf(admin_client),
+        "/doctors", json=_doctor_payload(emailSetupCode=True), headers=_csrf(admin_client),
     )
-    assert r.status_code == 422
-    assert r.json()["detail"]["error"] == "email_not_configured"
+    assert r.status_code == 201, r.text
+    assert r.json()["setup"]["delivery"] == "shown"
+    assert r.json()["onboardingStatus"] == "awaiting_setup"
 
 
 # ── Admin: reissue_invite endpoint ─────────────────────────────────
@@ -123,41 +152,27 @@ def test_create_doctor_without_password_requires_email_configured(
 def test_reissue_invite_revokes_prior(
     admin_client, email_env, captured_emails,
 ):
-    # Create with invite → first invite sent.
+    # Create, emailing the first code.
     r = admin_client.post(
-        "/doctors", json=_doctor_payload(), headers=_csrf(admin_client),
+        "/doctors", json=_doctor_payload(emailSetupCode=True), headers=_csrf(admin_client),
     )
     assert r.status_code == 201
+    doctor_id = r.json()["id"]
 
-    db = SessionLocal()
-    try:
-        doctor = db.query(Doctor).filter_by(username="asha.silva").one()
-        doctor_id = doctor.doctor_id
-    finally:
-        db.close()
-
-    # Re-issue.
+    # Re-issue: emailed by default.
     r = admin_client.post(
         f"/doctors/{doctor_id}/invites", headers=_csrf(admin_client),
     )
-    assert r.status_code == 204
+    assert r.status_code == 200, r.text
+    assert r.json()["delivery"] == "emailed"
 
     # Two templated calls now; only the latest invite row is unconsumed.
     invite_calls = [c for c in captured_emails if c[0] == "send_templated"]
     assert len(invite_calls) == 2
-    db = SessionLocal()
-    try:
-        rows = (
-            db.query(DoctorInvite)
-            .filter_by(doctor_id=doctor_id)
-            .order_by(DoctorInvite.created_at)
-            .all()
-        )
-        assert len(rows) == 2
-        assert rows[0].consumed_at is not None  # superseded
-        assert rows[1].consumed_at is None      # current
-    finally:
-        db.close()
+    rows = _invite_rows("asha.silva")
+    assert len(rows) == 2
+    assert rows[0].consumed_at is not None  # superseded
+    assert rows[1].consumed_at is None      # current
 
 
 def test_reissue_invite_404_for_unknown_doctor(admin_client, email_env):
@@ -167,22 +182,26 @@ def test_reissue_invite_404_for_unknown_doctor(admin_client, email_env):
 
 # ── Doctor: onboarding GET + POST ──────────────────────────────────
 
-def test_onboarding_peek_returns_name(client, seeded_doctor):
+def test_onboarding_has_no_page_for_a_rotation_invite(admin_client, identity):
+    """An existing doctor's setup code is recorded as a rotation invite,
+    hashed from its Kratos flow. Neither the flow id nor that preimage is
+    an onboarding token."""
     from app.services import doctor_invites
+
+    r = admin_client.post(
+        "/doctors", json=_doctor_payload(), headers=_csrf(admin_client),
+    )
+    assert r.status_code == 201, r.text
     db = SessionLocal()
     try:
-        _, raw = doctor_invites.issue(db, doctor_id=seeded_doctor.doctor_id)
+        _, code = doctor_invites.issue_rotation(db, identity, doctor_id=r.json()["id"])
     finally:
         db.close()
 
-    r = client.get(f"/doctor-onboarding/{raw}")
-    assert r.status_code == 200, r.text
-    body = r.json()
-    # Rotation invite — returns mode + email + both names.
-    assert body["mode"] == "rotation"
-    assert body["givenName"] == "Test"
-    assert body["familyName"] == "Doctor"
-    assert body["email"] == "dr_test@example.com"
+    for token in (code.flow_id, f"kratos-flow:{code.flow_id}"):
+        r = admin_client.get(f"/doctor-onboarding/{token}")
+        assert r.status_code == 404, r.text
+        assert r.json()["detail"]["error"] == "invite_not_found"
 
 
 def test_onboarding_peek_404_for_unknown_token(client, initialized_system):
@@ -191,86 +210,21 @@ def test_onboarding_peek_404_for_unknown_token(client, initialized_system):
     assert r.json()["detail"]["error"] == "invite_not_found"
 
 
-def test_onboarding_complete_sets_password(client, seeded_doctor):
+def test_onboarding_complete_is_single_use(client, initialized_system):
     from app.services import doctor_invites
     db = SessionLocal()
     try:
-        _, raw = doctor_invites.issue(db, doctor_id=seeded_doctor.doctor_id)
+        _, raw = doctor_invites.issue_new_doctor(
+            db, email="asha.silva@example.com", family_name=None,
+        )
     finally:
         db.close()
 
-    r = client.post(
-        f"/doctor-onboarding/{raw}",
-        json={"password": "the-doctors-chosen-password-12345"},
-    )
-    assert r.status_code == 204, r.text
+    r1 = client.post(f"/doctor-onboarding/{raw}", json=_submission())
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["setup"]["delivery"] == "shown"
 
-    # The doctor can now log in with the new password.
-    r = client.post(
-        "/auth/login",
-        json={
-            "username": "dr_test_seeded",
-            "password": "the-doctors-chosen-password-12345",
-        },
-    )
-    assert r.status_code == 200, r.text
-
-
-def test_onboarding_complete_rejects_short_password(client, seeded_doctor):
-    from app.services import doctor_invites
-    db = SessionLocal()
-    try:
-        _, raw = doctor_invites.issue(db, doctor_id=seeded_doctor.doctor_id)
-    finally:
-        db.close()
-
-    r = client.post(f"/doctor-onboarding/{raw}", json={"password": "short"})
-    assert r.status_code == 422
-    body = r.json()["detail"]
-    # Doctor onboarding used to carry its own 8-char rule. It now shares the
-    # single credential policy with every other password-setting path, so the
-    # code and the minimum are the common ones.
-    assert body["error"] == "setup_password_too_short"
-    assert body.get("min") == 10
-
-
-def test_onboarding_complete_rejects_edge_whitespace_password(client, seeded_doctor):
-    """The rotation branch receives a raw dict, so the policy only applies
-    because the router parses it into DoctorOnboardingComplete — whose
-    `password` field carries the NewPassword type. Delete that parse and
-    this test is what notices."""
-    from app.database import SessionLocal
-    from app.services import doctor_invites
-
-    db = SessionLocal()
-    try:
-        _, raw = doctor_invites.issue(db, doctor_id=seeded_doctor.doctor_id)
-    finally:
-        db.close()
-
-    r = client.post(f"/doctor-onboarding/{raw}", json={"password": "trailing-space "})
-    assert r.status_code == 422
-    assert r.json()["detail"]["error"] == "password_whitespace"
-
-
-def test_onboarding_complete_is_single_use(client, seeded_doctor):
-    from app.services import doctor_invites
-    db = SessionLocal()
-    try:
-        _, raw = doctor_invites.issue(db, doctor_id=seeded_doctor.doctor_id)
-    finally:
-        db.close()
-
-    r1 = client.post(
-        f"/doctor-onboarding/{raw}",
-        json={"password": "first-attempt-password-12345"},
-    )
-    assert r1.status_code == 204
-
-    r2 = client.post(
-        f"/doctor-onboarding/{raw}",
-        json={"password": "second-attempt-should-fail-12345"},
-    )
+    r2 = client.post(f"/doctor-onboarding/{raw}", json=_submission())
     assert r2.status_code == 404
     assert r2.json()["detail"]["error"] == "invite_not_found"
 

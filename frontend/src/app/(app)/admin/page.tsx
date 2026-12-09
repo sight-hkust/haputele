@@ -93,7 +93,7 @@ export default function AdminDoctors() {
       <PageHeader
         label="Admin"
         title="Doctor accounts."
-        subtitle="Track onboarding submissions, approve or reject pending doctors, rotate passwords, and manage the §1.7 prescription mandatory fields."
+        subtitle="Track onboarding submissions, approve or reject pending doctors, reset passwords, and manage the §1.7 prescription mandatory fields."
         action={
           <Link href="/admin/doctors/new">
             <Button>

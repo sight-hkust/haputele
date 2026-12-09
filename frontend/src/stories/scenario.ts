@@ -24,12 +24,27 @@ export type ScenarioOptions = {
   appointmentStatus?: AppointmentStatus;
   needsReconsent?: boolean;
   doctorStatus?: NonNullable<Doctor["onboardingStatus"]>;
-  inviteMode?: "new" | "rotation" | "expired";
+  inviteMode?: "new" | "expired";
   initialized?: boolean;
   sessionConsent?: boolean;
   livekitUnavailable?: boolean;
   loginError?: string;
   captureExpired?: boolean;
+};
+
+// A setup code as the API returns it (#220): shown, unless the request asked
+// for it to be emailed. Synthetic values; the link opens the recovery screen.
+const setupCode = (email?: unknown, emailIt?: unknown) => {
+  const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+  return emailIt === true && typeof email === "string" && !email.endsWith("@haputele.local")
+    ? { delivery: "emailed", code: null, link: null, emailedTo: email, expiresAt }
+    : {
+        delivery: "shown",
+        code: "482913",
+        link: "/recovery?flow=00000000-0000-4000-8000-000000000001",
+        emailedTo: null,
+        expiresAt,
+      };
 };
 
 const errorResponse = (code: string, status = 422) =>
@@ -369,19 +384,21 @@ export function createHandlers(options: ScenarioOptions = {}) {
         );
       if (path === "/doctors" && method === "POST") {
         const input = await body();
+        const { emailSetupCode, ...fields } = input;
         const created = {
           ...fixtures.doctor,
-          ...input,
+          ...fields,
           username: derivedUsername(String(input.email)),
           id: state.doctors.length + 1,
+          onboardingStatus: "awaiting_setup",
         } as Doctor;
         state.doctors.push(created);
-        return json(created);
+        return json({ ...created, setup: setupCode(created.email, emailSetupCode) });
       }
       if ((path === "/doctors/me/signature" || path === "/doctors/me/stamp") && method === "GET")
         return imageResponse(fixtures.demoSignature);
       const doctorMatch = path.match(
-        /^\/doctors\/(\d+|me)(?:\/(approve|reject|invites|reinvite-reapply|purge))?$/,
+        /^\/doctors\/(\d+|me)(?:\/(approve|reject|invites|reset-password|reinvite-reapply|purge))?$/,
       );
       if (doctorMatch) {
         const id = doctorMatch[1] === "me" ? 1 : Number(doctorMatch[1]);
@@ -418,7 +435,9 @@ export function createHandlers(options: ScenarioOptions = {}) {
           });
           return json(doctor);
         }
-        if (["invites", "reinvite-reapply"].includes(action ?? "") && method === "POST")
+        if (["invites", "reset-password"].includes(action ?? "") && method === "POST")
+          return json(setupCode(doctor.email, (await body()).emailSetupCode));
+        if (action === "reinvite-reapply" && method === "POST")
           return new HttpResponse(null, { status: 204 });
         if (method === "DELETE") {
           state.doctors = state.doctors.filter((d) => d.id !== id);
@@ -429,12 +448,11 @@ export function createHandlers(options: ScenarioOptions = {}) {
         if (options.inviteMode === "expired") return errorResponse("invite_not_found", 404);
         if (method === "GET")
           return json({
-            mode: options.inviteMode ?? "new",
+            mode: "new",
             email: fixtures.doctor.email,
-            givenName: fixtures.doctor.givenName,
             familyName: fixtures.doctor.familyName,
           });
-        if (method === "POST") return new HttpResponse(null, { status: 204 });
+        if (method === "POST") return json({ setup: setupCode() });
       }
 
       const doctorAvailability = path.match(/^\/doctors\/(\d+)\/availability(\/bulk)?$/);
@@ -735,18 +753,20 @@ export function createHandlers(options: ScenarioOptions = {}) {
             })),
         );
       if (path === "/accounts" && method === "POST") {
-        const input = await body();
+        const { emailSetupCode, ...input } = await body();
+        const setup = setupCode(input.email, emailSetupCode);
         const entry = {
           ...state.accounts[0],
           ...input,
           username: derivedUsername(String(input.email)),
           disabledAt: null,
+          setupCodeExpiresAt: setup.expiresAt,
           manageable: true,
           doctorId: null,
           doctorActive: null,
         } as AccountRosterEntry;
         state.accounts.push(entry);
-        return json(entry);
+        return json({ ...entry, setup });
       }
       const accountMatch = path.match(
         /^\/accounts\/([^/]+)(?:\/(disable|enable|reset-password))?$/,
@@ -765,7 +785,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
           return new HttpResponse(null, { status: 204 });
         }
         if (method === "POST" && accountMatch[2] === "reset-password")
-          return new HttpResponse(null, { status: 204 });
+          return json(setupCode(entry.email, (await body()).emailSetupCode));
         if (method === "POST") {
           entry.disabledAt = accountMatch[2] === "disable" ? new Date().toISOString() : null;
           return json(entry);

@@ -5,7 +5,8 @@
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
 import type { ApiErrorResponse } from '../types/ApiErrorResponse'
-import type { PasswordResetIn } from '../types/PasswordResetIn'
+import type { SetupCodeIn } from '../types/SetupCodeIn'
+import type { SetupCodeOut } from '../types/SetupCodeOut'
 import { resetPasswordAccountsUsernameResetPasswordPost } from '../clients/resetPasswordAccountsUsernameResetPasswordPost'
 import { mutationOptions } from '@tanstack/react-query'
 
@@ -13,8 +14,8 @@ export const resetPasswordAccountsUsernameResetPasswordPostMutationKey = () => [
 
 export function resetPasswordAccountsUsernameResetPasswordPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
         const mutationKey = resetPasswordAccountsUsernameResetPasswordPostMutationKey()
-        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
-    body: PasswordResetIn;
+        return mutationOptions<SetupCodeOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+    body?: (SetupCodeIn | undefined) | undefined;
     path: ({
     username: string;
   });

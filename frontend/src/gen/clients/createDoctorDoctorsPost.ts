@@ -6,11 +6,11 @@
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
 import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import type { DoctorCreate } from '../types/DoctorCreate'
-import type { DoctorOut } from '../types/DoctorOut'
+import type { DoctorCreatedOut } from '../types/DoctorCreatedOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
 
 type CreateDoctorDoctorsPostResponses = {
-  '201': DoctorOut;
+  '201': DoctorCreatedOut;
   '400': ApiErrorResponse;
   '401': ApiErrorResponse;
   '403': ApiErrorResponse;
@@ -22,11 +22,9 @@ type CreateDoctorDoctorsPostResponses = {
 
 /**
  * `POST /doctors`
- * @description Legacy admin-fills-everything path. Two sub-modes by `password`:
- * password set    → admin types the password and shares it offline.
- * password absent → password-rotation invite goes out to the doctor's
- * email so they can pick a password without admin
- * ever seeing it. Requires email_configured().
+ * @description Legacy admin-fills-everything path. The doctor and their identity
+ * are created, and the doctor gets a setup code to choose a password:
+ * shown to the admin, or emailed with `emailSetupCode` (plan §3.3).
  * Doctor is auto-approved on this path — the admin typed every field
  * themselves so there's nothing to review. For the "doctor fills
  * everything" path use POST /doctors/invites instead.

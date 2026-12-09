@@ -14,6 +14,9 @@ export type DoctorCreate = {
   instituteName: string;
   instituteContact?: (string | null) | undefined;
   rubberStampImage: string;
-  password?: (string | null) | undefined;
+  /**
+   * @default false
+   */
+  emailSetupCode?: boolean | undefined;
   defaultSignatureImage?: (string | null) | undefined;
 }

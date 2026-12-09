@@ -5,11 +5,12 @@
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
 import type { ApiErrorResponse } from '../types/ApiErrorResponse'
-import type { PasswordResetIn } from '../types/PasswordResetIn'
+import type { SetupCodeIn } from '../types/SetupCodeIn'
+import type { SetupCodeOut } from '../types/SetupCodeOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
 
 type ResetPasswordAccountsUsernameResetPasswordPostResponses = {
-  '204': unknown;
+  '200': SetupCodeOut;
   '400': ApiErrorResponse;
   '401': ApiErrorResponse;
   '403': ApiErrorResponse;
@@ -21,16 +22,16 @@ type ResetPasswordAccountsUsernameResetPasswordPostResponses = {
 
 /**
  * `POST /accounts/{username}/reset-password`
- * @description Set a new password for an operating account (handed to the user
- * out-of-band — operating accounts carry no email for a reset link), or
- * change the sys-admin's own password.
- * Either way every existing session of the account ends. When the
- * sys-admin changes their own password, this browser gets a fresh
- * session, so only the others are signed out.
+ * @description Reset an operating account's password (plan §3.3): its sessions end
+ * and its password stops working at once, and it gets a setup code to
+ * choose a new one. The code is shown, to hand over in person, or emailed
+ * (never for admin accounts, D25).
+ * Kratos failing part-way is a 503 `identity_unavailable`: the person is
+ * already signed out, and retrying is safe.
  * @summary Reset Password
  */
 export function resetPasswordAccountsUsernameResetPasswordPost<ThrowOnError extends boolean = true>(options: Options<({
-  body: PasswordResetIn;
+  body?: (SetupCodeIn | undefined) | undefined;
   path: ({
   username: string;
 });

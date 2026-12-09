@@ -1,8 +1,8 @@
 import base64
 import logging
-import secrets
+from contextlib import nullcontext
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Body, Depends, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from ..errors import conflict, not_found, unprocessable
 from ..models import Account, Doctor, DoctorInvite
 from ..schemas import (
     DoctorCreate,
+    DoctorCreatedOut,
     DoctorDetailOut,
     DoctorInviteCreate,
     DoctorInviteCreateOut,
@@ -23,13 +24,24 @@ from ..schemas import (
     DoctorSelfUpdate,
     DoctorSummaryOut,
     DoctorUpdate,
+    ReissueSetupCodeIn,
+    SetupCodeIn,
+    SetupCodeOut,
 )
-from ..security import hash_password
 from ..services import doctor_invites as invites
-from ..services.accounts import EmailTaken, add_account, change_email, commit, email_in_use
-from ..services.credentials import is_placeholder_email
+from ..services import setup_codes
+from ..services.accounts import (
+    EmailTaken,
+    add_account,
+    after_commit,
+    commit,
+    email_in_use,
+    login_email_change,
+    new_identity,
+)
 from ..services.email import is_configured as email_configured, send_templated
-from ..services.sessions import revoke_sessions, revoke_sessions_of
+from ..services.identity import IdentityError, IdentityProvider, get_identity_provider
+from ..services.sessions import revoke_sessions_of
 from ..services.signature import decode_rubber_stamp, decode_signature
 from ..services.storage import delete_object, get_bytes, object_key, put_bytes
 
@@ -58,8 +70,10 @@ def _doctors_with_live_invite(db: Session, doctor_ids: list[int]) -> set[int]:
 def _onboarding_status(doctor: Doctor, *, has_live_invite: bool) -> str:
     """Resolve the 4-way status from Doctor row state + invite liveness.
 
-    Priority (top wins): rejected > awaiting_setup (live invite + no row-
-    completion) > awaiting_approval (row exists but unapproved) > active.
+    Priority (top wins): rejected > awaiting_approval (row exists but
+    unapproved) > awaiting_setup (live invite) > active. Approval outranks
+    setup: an unapproved doctor whose password was reset still needs an
+    admin's decision, and Approve/Reject show only for awaiting_approval.
 
     Note: a doctor in the new-doctor flow has `approved_at IS NULL` AND
     has consumed their invite by the time we look. A doctor in the
@@ -69,10 +83,10 @@ def _onboarding_status(doctor: Doctor, *, has_live_invite: bool) -> str:
     """
     if doctor.rejected_at is not None:
         return "rejected"
-    if has_live_invite:
-        return "awaiting_setup"
     if doctor.approved_at is None:
         return "awaiting_approval"
+    if has_live_invite:
+        return "awaiting_setup"
     return "active"
 
 
@@ -113,18 +127,16 @@ def _encode_stamp(data: bytes | None) -> str | None:
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 
-@router.post("", response_model=DoctorOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=DoctorCreatedOut, status_code=status.HTTP_201_CREATED)
 def create_doctor(
     payload: DoctorCreate,
     db: Session = Depends(db_dep),
     user: CurrentUser = Depends(require_role("admin", "sys-admin")),
-) -> DoctorOut:
-    """Legacy admin-fills-everything path. Two sub-modes by `password`:
-
-      password set    → admin types the password and shares it offline.
-      password absent → password-rotation invite goes out to the doctor's
-                        email so they can pick a password without admin
-                        ever seeing it. Requires email_configured().
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> DoctorCreatedOut:
+    """Legacy admin-fills-everything path. The doctor and their identity
+    are created, and the doctor gets a setup code to choose a password:
+    shown to the admin, or emailed with `emailSetupCode` (plan §3.3).
 
     Doctor is auto-approved on this path — the admin typed every field
     themselves so there's nothing to review. For the "doctor fills
@@ -134,16 +146,9 @@ def create_doctor(
     if missing:
         raise unprocessable("missing_prescription_fields", missing=missing)
 
-    invite_mode = not payload.password
-    if invite_mode and not email_configured():
-        raise unprocessable("email_not_configured")
-
     # NewEmail has already trimmed and lowercased it, so the uniqueness
     # checks and the unique indexes all see one form.
     email = payload.email
-    # The invite would go to an address that receives no mail (§3.2).
-    if invite_mode and is_placeholder_email(email):
-        raise unprocessable("placeholder_email_needs_password")
     # Block reuse of a login email (another account's, or a *live*
     # doctor's) up front with a friendly 409 rather than letting a unique
     # index surface a raw IntegrityError.
@@ -163,71 +168,119 @@ def create_doctor(
         signature_key = object_key("doctors/signatures", "png")
         put_bytes(signature_key, sig, "image/png")
 
-    # In invite mode, generate a random password that's effectively
-    # un-guessable. The doctor will replace it via the onboarding flow;
-    # the value never leaves this function (no log, no return).
-    initial_password = payload.password or secrets.token_urlsafe(48)
-
-    try:
-        account = add_account(
-            db,
-            email=email,
-            role="doctor",
-            password_hash=hash_password(initial_password),
-        )
-    except EmailTaken:
-        raise conflict("email_already_used")
     now = datetime.now(timezone.utc)
-    doctor = Doctor(
-        username=account.username,
-        given_name=payload.givenName,
-        family_name=payload.familyName,
-        contact=payload.contact,
-        email=email,
-        slmc_registration_number=payload.slmcRegistrationNumber,
-        qualifications=payload.qualifications,
-        practitioner_address=payload.practitionerAddress,
-        institute_name=payload.instituteName,
-        institute_contact=payload.instituteContact or None,
-        rubber_stamp_key=stamp_key,
-        default_signature_key=signature_key,
-        active=True,
-        created_at=now,
-        # Legacy path is auto-approved — admin typed every field, there's
-        # nothing to review. Record who did it for the audit trail.
-        approved_at=now,
-        approved_by=user.username,
-    )
-    db.add(doctor)
     try:
-        commit(db)
+        # Kratos first; the identity is deleted again if the commit fails.
+        with new_identity(idp, email) as identity_id:
+            account = add_account(
+                db, email=email, role="doctor", kratos_identity_id=identity_id,
+            )
+            doctor = Doctor(
+                username=account.username,
+                given_name=payload.givenName,
+                family_name=payload.familyName,
+                contact=payload.contact,
+                email=email,
+                slmc_registration_number=payload.slmcRegistrationNumber,
+                qualifications=payload.qualifications,
+                practitioner_address=payload.practitionerAddress,
+                institute_name=payload.instituteName,
+                institute_contact=payload.instituteContact or None,
+                rubber_stamp_key=stamp_key,
+                default_signature_key=signature_key,
+                active=True,
+                created_at=now,
+                # Legacy path is auto-approved — admin typed every field,
+                # there's nothing to review. Record who did it for the
+                # audit trail.
+                approved_at=now,
+                approved_by=user.username,
+            )
+            db.add(doctor)
+            commit(db)
     except EmailTaken:
         raise conflict("email_already_used")
     db.refresh(doctor)
 
-    if invite_mode:
-        _send_invite(db, doctor)
+    try:
+        # The identity was created above and has issued no code: nothing to
+        # replace (and nothing to make creation depend on Hydra for).
+        setup = _issue_rotation(
+            db, idp, doctor, payload.emailSetupCode, reset=False, replace_identity=False,
+        )
+    except IdentityError:
+        _logger.exception("doctor %s created without a setup code", doctor.doctor_id)
+        setup = None
+    db.refresh(doctor)
+    out = DoctorCreatedOut.model_validate(doctor)
+    out.setup = setup
+    has_live = doctor.doctor_id in _doctors_with_live_invite(db, [doctor.doctor_id])
+    _attach_status(out, doctor, has_live_invite=has_live)
+    return out
 
-    out = DoctorOut.model_validate(doctor)
-    return _attach_status(out, doctor, has_live_invite=invite_mode)
 
-
-@router.post("/{doctor_id}/invites", status_code=status.HTTP_204_NO_CONTENT,
+@router.post("/{doctor_id}/invites", response_model=SetupCodeOut,
              dependencies=[Depends(require_role("admin", "sys-admin"))])
-def reissue_invite(doctor_id: int, db: Session = Depends(db_dep)) -> Response:
-    """Issue a fresh password-rotation invite for an existing doctor.
+def reissue_invite(
+    doctor_id: int,
+    payload: ReissueSetupCodeIn = Body(default_factory=ReissueSetupCodeIn),
+    db: Session = Depends(db_dep),
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> SetupCodeOut:
+    """Issue a fresh setup code for an existing doctor, emailed by default.
 
-    Used when the original link expired, was lost, or the doctor's email
-    address has been corrected. Any prior live invite for the same
-    doctor is revoked inside `invites.issue_rotation()`.
+    Used when the original code expired, was lost, or the doctor's email
+    address has been corrected. Every earlier code stops working, and so
+    does any password and session: the identity is replaced (§3.3). Any
+    prior live invite for the same doctor is revoked.
     """
-    if not email_configured():
-        raise unprocessable("email_not_configured")
     doctor = db.get(Doctor, doctor_id)
     if doctor is None:
         raise not_found("doctor_not_found")
-    _send_invite(db, doctor)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return _issue_rotation(db, idp, doctor, payload.emailSetupCode, reset=False)
+
+
+@router.post("/{doctor_id}/reset-password", response_model=SetupCodeOut,
+             dependencies=[Depends(require_role("admin", "sys-admin"))])
+def reset_doctor_password(
+    doctor_id: int,
+    payload: SetupCodeIn = Body(default_factory=SetupCodeIn),
+    db: Session = Depends(db_dep),
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> SetupCodeOut:
+    """Reset a doctor's password (plan §3.3): their sessions end and the
+    password stops working at once, and they get a setup code, shown or
+    emailed. Kratos failing part-way is a 503; the doctor is already
+    signed out, and retrying is safe."""
+    doctor = db.get(Doctor, doctor_id)
+    if doctor is None:
+        raise not_found("doctor_not_found")
+    return _issue_rotation(db, idp, doctor, payload.emailSetupCode, reset=True)
+
+
+def _issue_rotation(
+    db: Session, idp: IdentityProvider, doctor: Doctor, want_email: bool, *, reset: bool,
+    replace_identity: bool = True,
+) -> SetupCodeOut:
+    invite, code = invites.issue_rotation(
+        db, idp, doctor_id=doctor.doctor_id, replace_identity=replace_identity,
+    )
+    out = setup_codes.deliver(
+        db,
+        code,
+        role="doctor",
+        to=doctor.email,
+        want_email=want_email,
+        template="doctor_invite",
+        subject="Your password was reset" if reset else "Choose your password",
+        context={"mode": "rotation", "family_name": doctor.family_name, "reset": reset},
+        tags={"kind": "doctor.invite", "doctor_id": str(doctor.doctor_id)},
+    )
+    _logger.info(
+        "doctor setup code %s: doctor_id=%s invite_id=%s reset=%s",
+        out.delivery, doctor.doctor_id, invite.id, reset,
+    )
+    return out
 
 
 @router.post("/invites", response_model=DoctorInviteCreateOut, status_code=status.HTTP_201_CREATED,
@@ -404,9 +457,8 @@ def _send_approval_notification(db: Session, doctor: Doctor) -> None:
             template="doctor_approved",
             context={
                 "family_name": doctor.family_name,
-                # Derived from their email (D23), so they never chose it.
-                # Sign-in moves to the email in #224.
-                "username": doctor.username,
+                # They sign in with their email; the username is internal.
+                "email": doctor.email,
                 "login_link": login_link,
             },
             tags={"kind": "doctor.approved", "doctor_id": str(doctor.doctor_id)},
@@ -434,6 +486,7 @@ def reject_doctor(
     payload: DoctorRejectIn,
     db: Session = Depends(db_dep),
     user: CurrentUser = Depends(require_role("admin", "sys-admin")),
+    idp: IdentityProvider = Depends(get_identity_provider),
 ) -> DoctorOut:
     """Reject a self-onboarded doctor. Stamps rejected_at +
     rejected_reason and deactivates so they can't log in.
@@ -453,12 +506,18 @@ def reject_doctor(
     doctor.rejected_reason = (payload.reason or "").strip() or None
     doctor.active = False
     # The account row becomes a tombstone and frees the login email for a
-    # reapply; `doctor.email` keeps the audit copy (plan §3.2).
+    # reapply; `doctor.email` keeps the audit copy (plan §3.2). Its
+    # identity is deleted after the commit, which frees the email in
+    # Kratos too (§3.4).
     account = db.get(Account, doctor.username)
+    identity_id = account.kratos_identity_id if account is not None else None
     if account is not None:
         account.email = None
+        account.kratos_identity_id = None
     revoke_sessions_of(db, doctor.username)
     db.commit()
+    if identity_id is not None:
+        _forget_identity(idp, identity_id, f"rejected doctor {doctor_id}")
     db.refresh(doctor)
     _logger.info(
         "doctor rejected: id=%s username=%s reason=%r",
@@ -467,6 +526,13 @@ def reject_doctor(
     out = DoctorOut.model_validate(doctor)
     has_live = doctor.doctor_id in _doctors_with_live_invite(db, [doctor.doctor_id])
     return _attach_status(out, doctor, has_live_invite=has_live)
+
+
+def _forget_identity(idp: IdentityProvider, identity_id, what: str) -> None:
+    """Delete an identity the app has already let go of, then end its
+    Hydra login sessions (deleting the identity ends Kratos's)."""
+    after_commit(f"delete the identity of {what}", lambda: idp.delete(identity_id))
+    after_commit(f"revoke the sessions of {what}", lambda: idp.revoke_sessions(identity_id))
 
 
 @router.post("/{doctor_id}/reinvite-reapply", response_model=DoctorInviteCreateOut, status_code=status.HTTP_201_CREATED,
@@ -502,39 +568,6 @@ def reinvite_reapply(doctor_id: int, db: Session = Depends(db_dep)) -> dict:
         doctor_id, doctor.email, invite.id,
     )
     return {"inviteId": invite.id, "email": invite.email}
-
-
-def _send_invite(db: Session, doctor: Doctor) -> None:
-    """Issue an invite row and dispatch the email. Logs but doesn't raise
-    on Resend failure — the admin has already gotten a 201 for the
-    create, and the invite row exists for re-send."""
-    invite, raw_token = invites.issue_rotation(db, doctor_id=doctor.doctor_id)
-    link = invites.build_invite_link(raw_token)
-    try:
-        msg_id = send_templated(
-            db,
-            to=doctor.email,
-            subject="Set your password",
-            template="doctor_invite",
-            context={
-                "mode": "rotation",
-                "family_name": doctor.family_name,
-                "link": link,
-                "expires_hours": int(
-                    (invite.expires_at - invite.created_at).total_seconds() // 3600
-                ),
-            },
-            tags={"kind": "doctor.invite", "doctor_id": str(doctor.doctor_id)},
-        )
-        _logger.info(
-            "doctor invite sent: doctor_id=%s email=%s msg_id=%s",
-            doctor.doctor_id, doctor.email, msg_id,
-        )
-    except Exception:
-        _logger.exception(
-            "doctor invite email failed (invite row %s still issued): doctor_id=%s",
-            invite.id, doctor.doctor_id,
-        )
 
 
 _ONBOARDING_STATUSES = frozenset(
@@ -783,7 +816,12 @@ def get_doctor(doctor_id: int, db: Session = Depends(db_dep)) -> DoctorDetailOut
 
 @router.patch("/{doctor_id}", response_model=DoctorOut,
               dependencies=[Depends(require_role("admin", "sys-admin"))])
-def update_doctor(doctor_id: int, payload: DoctorUpdate, db: Session = Depends(db_dep)) -> DoctorOut:
+def update_doctor(
+    doctor_id: int,
+    payload: DoctorUpdate,
+    db: Session = Depends(db_dep),
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> DoctorOut:
     doctor = db.get(Doctor, doctor_id)
     if not doctor:
         raise not_found("doctor_not_found")
@@ -813,31 +851,25 @@ def update_doctor(doctor_id: int, payload: DoctorUpdate, db: Session = Depends(d
     else:
         data.pop("rubberStampImage", None)
 
+    account = db.get(Account, doctor.username)
+    email_change = nullcontext()
     if "email" in data:
         email = data.pop("email")
         if email is None:
             raise unprocessable("email_required")
-        account = db.get(Account, doctor.username)
         if doctor.rejected_at is not None or account is None:
             # A tombstone's email is only the audit copy; it holds no login.
             doctor.email = email
         else:
-            # A live doctor's login email changes with the profile copy (D22).
-            try:
-                change_email(db, account, email)
-            except EmailTaken:
-                raise conflict("email_already_used")
-            doctor.email = email
+            # A live doctor's login email changes with the profile copy
+            # (D22), Kratos's first (plan §3.4); entered below, around the
+            # commit, so a failed commit puts Kratos's copy back.
+            email_change = login_email_change(db, idp, account, email)
 
-    if "password" in data and data["password"]:
-        account = db.get(Account, doctor.username)
-        if account:
-            account.password = hash_password(data.pop("password"))
-            revoke_sessions(account)
-    else:
-        data.pop("password", None)
-
-    if data.get("active") is False:
+    # Deactivating ends the doctor's sessions with the commit; the identity
+    # goes inactive after it (D4).
+    active_change = data.get("active")
+    if active_change is False:
         revoke_sessions_of(db, doctor.username)
 
     # clearDefaultSignature wins over a supplied image, same as update_me.
@@ -855,16 +887,18 @@ def update_doctor(doctor_id: int, payload: DoctorUpdate, db: Session = Depends(d
             superseded.append(doctor.default_signature_key)
         doctor.default_signature_key = sig_key
 
-    for k, v in data.items():
-        col = field_map.get(k)
-        if col is not None:
-            setattr(doctor, col, v)
-
     try:
-        commit(db)
+        with email_change:
+            for k, v in data.items():
+                col = field_map.get(k)
+                if col is not None:
+                    setattr(doctor, col, v)
+            commit(db)
     except EmailTaken:
         raise conflict("email_already_used")
     db.refresh(doctor)
+    if active_change is not None and account is not None:
+        _set_doctor_identity_active(idp, account, bool(active_change))
     # Drop superseded objects only after the new keys are committed — a failed
     # commit rolls back to old keys, so we must not delete them pre-commit.
     for key in superseded:
@@ -876,20 +910,48 @@ def update_doctor(doctor_id: int, payload: DoctorUpdate, db: Session = Depends(d
 
 @router.delete("/{doctor_id}", status_code=status.HTTP_204_NO_CONTENT,
                dependencies=[Depends(require_role("admin", "sys-admin"))])
-def delete_doctor(doctor_id: int, db: Session = Depends(db_dep)):
+def delete_doctor(
+    doctor_id: int,
+    db: Session = Depends(db_dep),
+    idp: IdentityProvider = Depends(get_identity_provider),
+):
     # Soft delete — preserve FK references on past appointments/consultations.
+    # The app commits first, then the identity goes inactive (D4, §3.4).
     doctor = db.get(Doctor, doctor_id)
     if not doctor:
         raise not_found("doctor_not_found")
     doctor.active = False
     revoke_sessions_of(db, doctor.username)
     db.commit()
+    account = db.get(Account, doctor.username)
+    if account is not None:
+        _set_doctor_identity_active(idp, account, False)
     return None
+
+
+def _set_doctor_identity_active(idp: IdentityProvider, account: Account, active: bool) -> None:
+    identity_id = account.kratos_identity_id
+    if identity_id is None:
+        return
+    after_commit(
+        f"set {account.username} {'active' if active else 'inactive'}",
+        lambda: idp.set_active(identity_id, active),
+    )
+    if not active:
+        # Inactive ends Kratos's sessions; Hydra's go separately.
+        after_commit(
+            f"revoke the sessions of {account.username}",
+            lambda: idp.revoke_sessions(identity_id),
+        )
 
 
 @router.delete("/{doctor_id}/purge", status_code=status.HTTP_204_NO_CONTENT,
                dependencies=[Depends(require_role("admin", "sys-admin"))])
-def purge_doctor(doctor_id: int, db: Session = Depends(db_dep)):
+def purge_doctor(
+    doctor_id: int,
+    db: Session = Depends(db_dep),
+    idp: IdentityProvider = Depends(get_identity_provider),
+):
     """Hard-delete a *rejected* doctor record — the right-to-erasure path.
 
     Removes the Doctor row (cascading its invites), the backing Account,
@@ -913,11 +975,16 @@ def purge_doctor(doctor_id: int, db: Session = Depends(db_dep)):
     # ORM delete, no double-delete warning. Fall back to deleting the
     # doctor directly in the (shouldn't-happen) case the account is gone.
     account = db.get(Account, username)
+    # Rejecting already deleted the identity; one is only left here if
+    # the doctor predates that.
+    identity_id = account.kratos_identity_id if account is not None else None
     if account is not None:
         db.delete(account)
     else:
         db.delete(doctor)
     db.commit()
+    if identity_id is not None:
+        _forget_identity(idp, identity_id, f"purged doctor {doctor_id}")
     # Best-effort object cleanup once the row is gone. A storage failure
     # here leaves an orphan object (harmless) but mustn't fail the purge.
     if stamp_key:

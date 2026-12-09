@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-from .services.credentials import NewEmail, NewPassword
+from .services.credentials import NewEmail
 
 
 class ApiErrorDetail(BaseModel):
@@ -67,6 +67,37 @@ class MeOut(BaseModel):
     role: Literal["admin", "doctor", "healthworker", "sys-admin"]
 
 
+# ── Setup codes ───────────────────────────────────────────────────────
+
+
+class SetupCodeIn(BaseModel):
+    """How to hand over a setup code (plan §3.3, D25)."""
+    # Email it to the account's address instead of showing it. Ignored, and
+    # the code shown, for admin accounts, placeholder addresses, or when
+    # email isn't configured, or if sending fails: `delivery` says which.
+    emailSetupCode: bool = False
+
+
+class ReissueSetupCodeIn(SetupCodeIn):
+    """A doctor's new setup code is emailed unless the request says not
+    to, with or without a body."""
+    emailSetupCode: bool = True
+
+
+class SetupCodeOut(BaseModel):
+    """A setup code: a Kratos recovery code the user redeems to choose a
+    password (D28). Shown once; the app keeps no copy."""
+    # "shown": `code` and `link` are here, to hand over in person.
+    # "emailed": they went to `emailedTo` and are not in this response.
+    delivery: Literal["shown", "emailed"]
+    code: str | None = None
+    # The frontend page that takes the code, relative to its origin:
+    # `/recovery?flow=<id>`. The code only works in that flow.
+    link: str | None = None
+    emailedTo: str | None = None
+    expiresAt: datetime
+
+
 # ── Doctors ───────────────────────────────────────────────────────────
 
 class DoctorBase(BaseModel):
@@ -85,11 +116,10 @@ class DoctorBase(BaseModel):
 
 
 class DoctorCreate(DoctorBase):
-    # Optional — if omitted/empty, the system creates the account with a
-    # random password and emails the doctor an invite link to set their
-    # own. Requires the email service to be configured; the endpoint will
-    # 422 `email_not_configured` otherwise.
-    password: Optional[NewPassword] = None
+    # The doctor chooses their password with a setup code: shown to the
+    # admin, or emailed when this is set and the address can receive mail
+    # (SetupCodeIn).
+    emailSetupCode: bool = False
     # Optional saved e-signature, base64 data URL (same shape as the rubber
     # stamp). When present the doctor can finalise consultations without
     # drawing a signature each time.
@@ -106,21 +136,17 @@ class DoctorOnboardingPeek(BaseModel):
       - "rotation" → an existing doctor is just setting a new password.
                      Frontend renders the slim password-only form.
     """
-    mode: str  # "new" | "rotation"
+    # Only new-doctor invites have this page. An existing doctor sets a
+    # password with a setup code on /recovery instead.
+    mode: Literal["new"] = "new"
     email: str
-    # Populated in "new" mode when the admin supplied a family-name hint
-    # at invite time, and in "rotation" mode from the existing Doctor row.
+    # The family-name hint the admin supplied at invite time, if any.
     familyName: str | None = None
-    givenName: str | None = None  # only in rotation mode
-
-
-class DoctorOnboardingComplete(BaseModel):
-    """Rotation-flow payload — just a new password."""
-    password: NewPassword
 
 
 class DoctorOnboardingSubmit(BaseModel):
-    """New-doctor payload — full profile + chosen password.
+    """New-doctor payload — the full profile. No password: the response
+    carries a setup code, and the doctor chooses one in Kratos (D28).
 
     Note: there is deliberately NO email field. The invite already binds
     an email address; the server uses that value when creating the
@@ -132,7 +158,6 @@ class DoctorOnboardingSubmit(BaseModel):
     Server validates §1.7 mandatory fields are present. RubberStampImage
     is a base64 data URL (the same shape the admin form already uses).
     """
-    password: NewPassword
     givenName: str
     familyName: str
     contact: str
@@ -190,7 +215,6 @@ class DoctorUpdate(BaseModel):
     contact: Optional[str] = None
     # Changing a live doctor's email changes their login too (D22).
     email: Optional[NewEmail] = None
-    password: Optional[NewPassword] = None
     slmcRegistrationNumber: Optional[str] = None
     qualifications: Optional[str] = None
     practitionerAddress: Optional[str] = None
@@ -271,6 +295,20 @@ class DoctorOut(BaseModel):
     approvedBy: Optional[str] = Field(default=None, validation_alias="approved_by")
     rejectedBy: Optional[str] = Field(default=None, validation_alias="rejected_by")
     previousDoctorId: Optional[int] = Field(default=None, validation_alias="previous_doctor_id")
+
+
+class DoctorCreatedOut(DoctorOut):
+    """`POST /doctors`: the new doctor, and the setup code for their
+    password. `setup` is None when the doctor was created but Kratos
+    couldn't issue the code; reset the password to issue one."""
+    setup: SetupCodeOut | None = None
+
+
+class DoctorOnboardingDone(BaseModel):
+    """The submitting browser continues to /recovery with this code to
+    choose a password. None if it couldn't be issued: an administrator can
+    send a setup link once the profile is approved."""
+    setup: SetupCodeOut | None = None
 
 
 class DoctorSummaryOut(BaseModel):

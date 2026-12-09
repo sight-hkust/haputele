@@ -1,9 +1,15 @@
 """Operating-account management, shared by the two administrative roles.
 
 An "operating account" is a person who is *only* an `accounts` row —
-login email, derived username, password, display name, contact. Admins and healthworkers are
+login email, derived username, display name, contact — and the Kratos
+identity that holds their password (#220). Admins and healthworkers are
 operating accounts; that single row is the whole person, so create /
 edit / disable / delete on this surface is complete and correct.
+
+Nobody types a password here (D28). Creating an account or resetting its
+password issues a setup code (services/setup_codes.py), which the person
+redeems to choose one in Kratos. The order of the app and Kratos writes,
+and what happens when one fails, follows plan §3.4.
 
 Doctors are deliberately NOT managed here. A doctor is two rows — the
 `accounts` row plus a `doctors` row carrying the clinical profile,
@@ -31,15 +37,16 @@ from `manageable_roles()` so the rule is stated once rather than
 re-implemented seven times (and so the eighth endpoint someone adds
 inherits it).
 """
+import logging
+from contextlib import nullcontext
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Body, Depends, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from typing import Literal
 
-from ..config import settings
 from ..deps import CurrentUser, db_dep, require_role
 from ..errors import conflict, forbidden, not_found, unprocessable
 from ..models import (
@@ -50,16 +57,23 @@ from ..models import (
     DoctorAvailability,
     QueueEntry,
 )
-from ..security import (
-    create_token,
-    generate_csrf_token,
-    hash_password,
-    set_session_cookies,
+from ..schemas import SetupCodeIn, SetupCodeOut
+from ..services import setup_codes
+from ..services.accounts import (
+    EmailTaken,
+    add_account,
+    after_commit,
+    commit,
+    email_in_use,
+    login_email_change,
+    new_identity,
 )
-from ..services.accounts import EmailTaken, add_account, change_email, commit, email_in_use
-from ..services.credentials import NewEmail, NewPassword
+from ..services.credentials import NewEmail
+from ..services.identity import IdentityError, IdentityProvider, get_identity_provider
 from ..services.sessions import revoke_sessions
 
+
+_logger = logging.getLogger("haputele.accounts")
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
@@ -108,6 +122,11 @@ class AccountRow(BaseModel):
     # Account-level soft-disable stamp. Always None for doctors (their
     # lifecycle is the `active` flag below, not this column).
     disabledAt: datetime | None
+    # When the setup code given to this operating account expires, while
+    # the account hasn't chosen a password: "awaiting setup" until then,
+    # "setup expired" after. None once set up, and for doctors (whose
+    # setup shows in the doctor surface).
+    setupCodeExpiresAt: datetime | None = None
     # True only for rows THIS caller may mutate. The frontend uses it to
     # decide which rows show action buttons.
     manageable: bool
@@ -173,6 +192,7 @@ def list_accounts(
                 fullName=a.full_name,
                 contact=a.contact,
                 disabledAt=a.disabled_at,
+                setupCodeExpiresAt=_setup_pending(a),
                 manageable=a.role in allowed,
                 doctorActive=doc[0] if doc else None,
                 doctorId=doc[1] if doc else None,
@@ -184,10 +204,11 @@ def list_accounts(
 # ── creation ─────────────────────────────────────────────────────────
 
 
-class AccountCreateIn(BaseModel):
+class AccountCreateIn(SetupCodeIn):
     # The login email. The username is derived from it (D23) and returned.
+    # The person chooses a password with the setup code in the response,
+    # or the one emailed when `emailSetupCode` is set (D25).
     email: NewEmail
-    password: NewPassword
     # Pydantic rejects a role outside the literal with a 422 before the
     # handler runs; the handler then decides whether THIS caller may create
     # that role (403). The two are different failures: "no such role" vs
@@ -202,6 +223,9 @@ class AccountOut(BaseModel):
     username: str
     email: str
     role: Literal["admin", "healthworker"]
+    # None if the account was created but Kratos couldn't issue the code:
+    # reset the password to issue one.
+    setup: SetupCodeOut | None = None
 
 
 @router.post("", response_model=AccountOut, status_code=status.HTTP_201_CREATED)
@@ -209,30 +233,73 @@ def create_account(
     payload: AccountCreateIn,
     db: Session = Depends(db_dep),
     user: CurrentUser = Depends(admin_or_sysadmin),
+    idp: IdentityProvider = Depends(get_identity_provider),
 ) -> AccountOut:
+    """Create an operating account and its identity, and issue the setup
+    code the person uses to choose a password (plan §3.3, §3.4)."""
     # The escalation gate: an admin creating an `admin` stops here.
     if payload.role not in manageable_roles(user):
         raise forbidden("cannot_manage_role")
-    # Credential rules live on AccountCreateIn's field types — Pydantic has
-    # already rejected a bad payload before this handler runs.
     # Fast-path duplicate check; the unique index is authoritative against
     # races, and add_account / commit turn it into the same 422.
     if email_in_use(db, payload.email):
         raise unprocessable("email_taken")
     try:
-        account = add_account(
-            db,
-            email=payload.email,
-            role=payload.role,
-            password_hash=hash_password(payload.password),
-            full_name=_clean(payload.fullName),
-            contact=_clean(payload.contact),
-        )
-        username = account.username
-        commit(db)
+        # Kratos first; the identity is deleted again if the commit fails.
+        with new_identity(idp, payload.email) as identity_id:
+            account = add_account(
+                db,
+                email=payload.email,
+                role=payload.role,
+                kratos_identity_id=identity_id,
+                full_name=_clean(payload.fullName),
+                contact=_clean(payload.contact),
+            )
+            commit(db)
     except EmailTaken:
         raise unprocessable("email_taken")
-    return AccountOut(username=username, email=payload.email, role=payload.role)
+    return AccountOut(
+        username=account.username,
+        email=payload.email,
+        role=payload.role,
+        setup=_issue_setup_code(db, idp, account, payload, reset=False, created=True),
+    )
+
+
+def _issue_setup_code(
+    db: Session,
+    idp: IdentityProvider,
+    account: Account,
+    payload: SetupCodeIn,
+    *,
+    reset: bool,
+    created: bool = False,
+) -> SetupCodeOut | None:
+    """Issue and hand over a setup code. On a create, a Kratos failure
+    leaves the account without a code (None) rather than failing a request
+    whose account already exists; elsewhere it's a 503."""
+    try:
+        code = setup_codes.issue(db, idp, account)
+    except IdentityError:
+        if not created:
+            raise
+        _logger.exception("account %s created without a setup code", account.username)
+        return None
+    return setup_codes.deliver(
+        db,
+        code,
+        role=account.role,
+        to=account.email,
+        want_email=payload.emailSetupCode,
+        template="setup_code",
+        subject="Your password was reset" if reset else "Choose your password",
+        context={"name": account.full_name, "reset": reset},
+        tags={"kind": "account.setup_code", "username": account.username},
+    )
+
+
+def _setup_pending(account: Account) -> datetime | None:
+    return account.setup_code_expires_at if account.role != "doctor" else None
 
 
 # ── management (profile / password / disable / delete) ───────────────
@@ -256,14 +323,14 @@ def _manageable_account(db: Session, username: str, user: CurrentUser) -> Accoun
 
 def _self_editable_account(db: Session, username: str, user: CurrentUser) -> Account:
     """Like `_manageable_account`, but also lets the signed-in sys-admin edit
-    their OWN row (profile + password). The sys-admin is excluded from the
-    roster and from `manageable_roles`, so without this it could never
-    change its own password.
+    their OWN row (profile and login email). The sys-admin is excluded from
+    the roster and from `manageable_roles`, so without this it couldn't.
+    Its own password changes in Kratos's settings flow, like everyone's.
 
     Deliberately sys-admin only: admin self-service isn't part of this
     surface today, and widening it here would be an unrelated change.
-    Disable / enable / delete keep the stricter `_manageable_account` gate
-    so the ops account can never lock itself out.
+    Reset / disable / enable / delete keep the stricter
+    `_manageable_account` gate so the ops account can never lock itself out.
     """
     account = db.get(Account, username)
     if account is None:
@@ -283,6 +350,7 @@ def _row(account: Account, user: CurrentUser) -> AccountRow:
         fullName=account.full_name,
         contact=account.contact,
         disabledAt=account.disabled_at,
+        setupCodeExpiresAt=_setup_pending(account),
         manageable=account.role in manageable_roles(user),
     )
 
@@ -303,68 +371,56 @@ def update_account(
     payload: AccountUpdateIn,
     db: Session = Depends(db_dep),
     user: CurrentUser = Depends(admin_or_sysadmin),
+    idp: IdentityProvider = Depends(get_identity_provider),
 ) -> AccountRow:
     """Edit an operating account's login email and ops-managed profile
     (display name, contact); the sys-admin may also edit its own row.
-    Username (the PK) and role are immutable here; password is set via
-    reset-password and status via disable/enable."""
+    Username (the PK) and role are immutable here; the password is reset
+    via reset-password and status via disable/enable."""
     account = _self_editable_account(db, username, user)
     fields = payload.model_dump(exclude_unset=True)
+    if "email" in fields and payload.email is None:
+        raise unprocessable("email_required")
+    # Kratos's copy of the email changes first, and changes back if the
+    # commit fails (plan §3.4).
+    email_change = (
+        login_email_change(db, idp, account, payload.email)
+        if payload.email is not None
+        else nullcontext()
+    )
     try:
-        if "email" in fields:
-            if payload.email is None:
-                raise unprocessable("email_required")
-            change_email(db, account, payload.email)
-        if "fullName" in fields:
-            account.full_name = _clean(payload.fullName)
-        if "contact" in fields:
-            account.contact = _clean(payload.contact)
-        commit(db)
+        with email_change:
+            if "fullName" in fields:
+                account.full_name = _clean(payload.fullName)
+            if "contact" in fields:
+                account.contact = _clean(payload.contact)
+            commit(db)
     except EmailTaken:
         raise unprocessable("email_taken")
     db.refresh(account)
     return _row(account, user)
 
 
-class PasswordResetIn(BaseModel):
-    password: NewPassword
-
-
-@router.post("/{username}/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/{username}/reset-password", response_model=SetupCodeOut)
 def reset_password(
     username: str,
-    payload: PasswordResetIn,
+    payload: SetupCodeIn = Body(default_factory=SetupCodeIn),
     db: Session = Depends(db_dep),
     user: CurrentUser = Depends(admin_or_sysadmin),
-) -> Response:
-    """Set a new password for an operating account (handed to the user
-    out-of-band — operating accounts carry no email for a reset link), or
-    change the sys-admin's own password.
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> SetupCodeOut:
+    """Reset an operating account's password (plan §3.3): its sessions end
+    and its password stops working at once, and it gets a setup code to
+    choose a new one. The code is shown, to hand over in person, or emailed
+    (never for admin accounts, D25).
 
-    Either way every existing session of the account ends. When the
-    sys-admin changes their own password, this browser gets a fresh
-    session, so only the others are signed out."""
-    account = _self_editable_account(db, username, user)
-    # Password rules enforced by PasswordResetIn.password's type.
-    account.password = hash_password(payload.password)
-    revoke_sessions(account)
-    # Read the bumped value back while the UPDATE still holds the row lock.
-    # Read after commit, it could already include a concurrent reset from
-    # another browser, and this cookie would survive that reset.
-    db.flush()
-    db.refresh(account, ["session_version"])
-    new_session_version = account.session_version
-    db.commit()
-    response = Response(status_code=status.HTTP_204_NO_CONTENT)
-    if account.username == user.username:
-        token, _ = create_token(account.username, account.role, new_session_version)
-        set_session_cookies(
-            response,
-            session_token=token,
-            csrf_token=generate_csrf_token(),
-            max_age_seconds=settings.JWT_EXPIRE_MIN * 60,
-        )
-    return response
+    Kratos failing part-way is a 503 `identity_unavailable`: the person is
+    already signed out, and retrying is safe."""
+    account = _manageable_account(db, username, user)
+    setup_codes.reset_credentials(db, idp, account)
+    setup = _issue_setup_code(db, idp, account, payload, reset=True)
+    assert setup is not None  # only a create returns None
+    return setup
 
 
 @router.post("/{username}/disable", response_model=AccountRow)
@@ -372,16 +428,23 @@ def disable_account(
     username: str,
     db: Session = Depends(db_dep),
     user: CurrentUser = Depends(admin_or_sysadmin),
+    idp: IdentityProvider = Depends(get_identity_provider),
 ) -> AccountRow:
-    """Soft-disable an operating account — blocks /auth/login while
-    preserving every record it created. Idempotent: disabling an already-
-    disabled account leaves the original stamp untouched."""
+    """Soft-disable an operating account — blocks sign-in while preserving
+    every record it created. Idempotent: disabling an already-disabled
+    account leaves the original stamp untouched.
+
+    The app commits first, ending the account's sessions; then the
+    identity goes inactive, which ends its Kratos sessions. If Kratos
+    fails the app still blocks the account, and the reconcile job (#222)
+    catches Kratos up."""
     account = _manageable_account(db, username, user)
     if account.disabled_at is None:
         account.disabled_at = datetime.now(timezone.utc)
         revoke_sessions(account)
         db.commit()
         db.refresh(account)
+    _set_identity_active(idp, account, False)
     return _row(account, user)
 
 
@@ -390,6 +453,7 @@ def enable_account(
     username: str,
     db: Session = Depends(db_dep),
     user: CurrentUser = Depends(admin_or_sysadmin),
+    idp: IdentityProvider = Depends(get_identity_provider),
 ) -> AccountRow:
     """Re-enable a disabled operating account. Idempotent."""
     account = _manageable_account(db, username, user)
@@ -397,7 +461,19 @@ def enable_account(
         account.disabled_at = None
         db.commit()
         db.refresh(account)
+    _set_identity_active(idp, account, True)
     return _row(account, user)
+
+
+def _set_identity_active(idp: IdentityProvider, account: Account, active: bool) -> None:
+    """After the commit; repeated on every call, so retrying a disable or
+    enable also retries a Kratos write that failed the first time."""
+    identity_id = account.kratos_identity_id
+    if identity_id is not None:
+        after_commit(
+            f"set {account.username} {'active' if active else 'inactive'}",
+            lambda: idp.set_active(identity_id, active),
+        )
 
 
 def _account_is_referenced(db: Session, username: str) -> bool:
@@ -425,12 +501,18 @@ def delete_account(
     username: str,
     db: Session = Depends(db_dep),
     user: CurrentUser = Depends(admin_or_sysadmin),
+    idp: IdentityProvider = Depends(get_identity_provider),
 ) -> Response:
-    """Hard-delete an operating account. Refuses (409 `account_in_use`) if
-    the account is FK-referenced by data it created — disable it instead."""
+    """Hard-delete an operating account and then its identity. Refuses
+    (409 `account_in_use`) if the account is FK-referenced by data it
+    created — disable it instead. If the identity delete fails, the
+    orphan maps to no account, so it can't sign in; reconcile removes it."""
     account = _manageable_account(db, username, user)
     if _account_is_referenced(db, username):
         raise conflict("account_in_use")
+    identity_id = account.kratos_identity_id
     db.delete(account)
     db.commit()
+    if identity_id is not None:
+        after_commit(f"delete the identity of {username}", lambda: idp.delete(identity_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

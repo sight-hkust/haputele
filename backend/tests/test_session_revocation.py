@@ -13,7 +13,6 @@ import pytest
 from tests.cookies import use_cookies
 
 STRONG = "correct-horse-battery-staple"
-OTHER = "another-long-passphrase-42"
 
 
 def _code(resp) -> str:
@@ -24,14 +23,18 @@ def _csrf(client) -> dict[str, str]:
     return {"X-CSRF-Token": client.cookies.get("csrf_token")}
 
 
-def _seed_account(username: str, role: str, password: str = STRONG) -> None:
+def _seed_account(username: str, role: str, password: str = STRONG,
+                  email: str | None = None) -> None:
+    """An account with a local password, as the fixtures seed them. A reset
+    needs the login `email`: it gives the account its Kratos identity."""
     from app.database import SessionLocal
     from app.models import Account
     from app.security import hash_password
 
     db = SessionLocal()
     try:
-        db.add(Account(username=username, password=hash_password(password), role=role))
+        db.add(Account(username=username, password=hash_password(password), role=role,
+                       email=email))
         db.commit()
     finally:
         db.close()
@@ -44,14 +47,18 @@ def _seed_doctor(username: str, *, approved: bool = True, active: bool = True,
     from app.security import hash_password
 
     now = datetime.now(timezone.utc)
+    email = f"{username}@example.com"
     db = SessionLocal()
     try:
-        db.add(Account(username=username, password=hash_password(password), role="doctor"))
+        # A live doctor's login email (a reset needs it for the identity); a
+        # rejected doctor's account is a tombstone without one (plan §3.2).
+        db.add(Account(username=username, password=hash_password(password), role="doctor",
+                       email=None if rejected else email))
         doctor = Doctor(
             username=username,
             given_name="Test", family_name="Doctor",
             contact="+94 11 000 0000",
-            email=f"{username}@example.com",
+            email=email,
             slmc_registration_number=f"SLMC-{username}",
             qualifications="MBBS",
             practitioner_address="Test Address",
@@ -279,38 +286,19 @@ def test_an_admin_password_reset_ends_the_users_sessions(
     client, initialized_system, login_as,
 ):
     _seed_account("ops", "sys-admin")
-    _seed_account("nimal", "healthworker")
+    _seed_account("nimal", "healthworker", email="nimal@clinic.example")
     hw = login_as("nimal")
     login_as("ops")
 
-    r = client.post("/accounts/nimal/reset-password", json={"password": OTHER},
-                    headers=_csrf(client))
-    assert r.status_code == 204, r.text
+    r = client.post("/accounts/nimal/reset-password", headers=_csrf(client))
+    assert r.status_code == 200, r.text
+    assert r.json()["delivery"] == "shown"
     r = _me(client, hw)
     assert r.status_code == 401
     assert _code(r) == "session_revoked"
 
 
-def test_the_sysadmin_changing_their_password_stays_signed_in_here_only(
-    client, initialized_system, login_as,
-):
-    _seed_account("ops", "sys-admin")
-    other_browser = login_as("ops")
-    this_browser = login_as("ops")
-
-    r = client.post("/accounts/ops/reset-password", json={"password": OTHER},
-                    headers=_csrf(client))
-    assert r.status_code == 204, r.text
-    # The response re-mints this browser's cookies with the new version.
-    assert client.cookies.get("session") != this_browser["session"]
-    assert client.get("/auth/me").status_code == 200
-
-    r = _me(client, other_browser)
-    assert r.status_code == 401
-    assert _code(r) == "session_revoked"
-
-
-def test_an_admin_setting_a_doctors_password_ends_their_sessions(
+def test_an_admin_resetting_a_doctors_password_ends_their_sessions(
     client, initialized_system, login_as,
 ):
     _seed_account("adm", "admin")
@@ -318,9 +306,9 @@ def test_an_admin_setting_a_doctors_password_ends_their_sessions(
     doc = login_as("dr_perera")
     login_as("adm")
 
-    r = client.patch(f"/doctors/{doctor_id}", json={"password": OTHER},
-                     headers=_csrf(client))
+    r = client.post(f"/doctors/{doctor_id}/reset-password", headers=_csrf(client))
     assert r.status_code == 200, r.text
+    assert r.json()["delivery"] == "shown"
     r = _me(client, doc)
     assert r.status_code == 401
     assert _code(r) == "session_revoked"
@@ -356,22 +344,6 @@ def test_deactivating_a_doctor_ends_their_sessions(
         r = client.patch(f"/doctors/{doctor_id}", json={"active": False},
                          headers=_csrf(client))
         assert r.status_code == 200, r.text
-    r = _me(client, doc)
-    assert r.status_code == 401
-    assert _code(r) == "session_revoked"
-
-
-def test_deactivating_and_setting_a_password_at_once_ends_their_sessions(
-    client, initialized_system, login_as,
-):
-    _seed_account("adm", "admin")
-    doctor_id = _seed_doctor("dr_perera")
-    doc = login_as("dr_perera")
-    login_as("adm")
-
-    r = client.patch(f"/doctors/{doctor_id}", json={"active": False, "password": OTHER},
-                     headers=_csrf(client))
-    assert r.status_code == 200, r.text
     r = _me(client, doc)
     assert r.status_code == 401
     assert _code(r) == "session_revoked"
@@ -417,28 +389,6 @@ def test_purging_a_rejected_doctor_ends_their_sessions(
     login_as("adm")
 
     r = client.delete(f"/doctors/{doctor_id}/purge", headers=_csrf(client))
-    assert r.status_code == 204, r.text
-    r = _me(client, doc)
-    assert r.status_code == 401
-    assert _code(r) == "session_revoked"
-
-
-def test_a_password_set_through_a_rotation_invite_ends_old_sessions(
-    client, initialized_system, login_as,
-):
-    from app.database import SessionLocal
-    from app.services.doctor_invites import issue_rotation
-
-    doctor_id = _seed_doctor("dr_perera")
-    doc = login_as("dr_perera")
-    db = SessionLocal()
-    try:
-        _, raw = issue_rotation(db, doctor_id=doctor_id)
-    finally:
-        db.close()
-
-    client.cookies.clear()
-    r = client.post(f"/doctor-onboarding/{raw}", json={"password": OTHER})
     assert r.status_code == 204, r.text
     r = _me(client, doc)
     assert r.status_code == 401

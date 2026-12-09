@@ -150,6 +150,7 @@ Notable env vars (full schema and inline comments in `.env.example`):
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Object-store credentials. Dev defaults are `rustfsadmin`/`rustfsadmin` (the rustfs container's keys); set real values in prod. |
 | `S3_FORCE_PATH_STYLE` | Must be `true` for rustfs / minio / most non-AWS endpoints; set `false` for AWS S3. |
 | `NEXT_PUBLIC_API_URL` | Browser-facing API URL (inlined into the client bundle at build time). When empty, the frontend uses its `/api/*` rewrite to reach the API over the compose bridge. |
+| `NEXT_PUBLIC_KRATOS_PUBLIC_URL` | Browser-facing Ory Kratos public API for the recovery, setup-code and account-security screens (inlined at build time). Dev: `http://localhost:4433` (the `ory` profile). When empty, the frontend uses the same-origin `/.ory/kratos/public` path that Caddy proxies in production. |
 | `POSTGRES_PORT` / `API_PORT` / `FRONTEND_PORT` / `S3_PORT` / `S3_CONSOLE_PORT` | Host-side port mappings only — never read inside containers. |
 
 ### Runtime configuration after init

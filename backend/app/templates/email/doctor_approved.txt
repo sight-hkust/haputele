@@ -1,10 +1,10 @@
 Hi Dr. {{ family_name }},
 
 Your account at {{ institute_name | default("HapuTele") }} has been approved by
-an administrator. You can now sign in with the password you chose during
-onboarding and this username:
+an administrator. You can now sign in with this email address and the
+password you chose during onboarding:
 
-    {{ username }}
+    {{ email }}
 
     {{ login_link }}
 

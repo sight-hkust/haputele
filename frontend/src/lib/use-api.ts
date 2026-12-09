@@ -30,7 +30,8 @@ import type {
   AccountUpdateRequest,
   CreateOperatingAccountRequest,
   CreateOperatingAccountResponse,
-  ResetAccountPasswordRequest,
+  SetupCode,
+  SetupCodeRequest,
   DiagnosisEntry,
   Doctor,
   DoctorInvite,
@@ -257,11 +258,10 @@ export function useDoctor(id: number | null) {
 }
 
 export type DoctorCreateRequest = {
-  // No username: the server derives it from `email` (D23).
-  // Optional: when omitted the backend mints an invite token and emails the
-  // doctor a link to set their own password. Requires the email service to
-  // be configured server-side; otherwise the request 422s `email_not_configured`.
-  password?: string;
+  // No username: the server derives it from `email` (D23). No password
+  // either (#220): the doctor gets a setup code, shown in the response or
+  // emailed when this is set and allowed.
+  emailSetupCode?: boolean;
   givenName: string;
   familyName: string;
   contact: string;
@@ -278,9 +278,13 @@ export type DoctorCreateRequest = {
   defaultSignatureImage?: string;
 };
 
+// `setup` is null when the doctor was created but the code couldn't be
+// issued; resetting their password issues one.
+export type DoctorCreated = Doctor & { setup?: SetupCode | null };
+
 export function useCreateDoctor() {
   const qc = useQueryClient();
-  return useMutation<Doctor, ApiError, DoctorCreateRequest>({
+  return useMutation<DoctorCreated, ApiError, DoctorCreateRequest>({
     mutationFn: async (body) => {
       const { data } = await ApiClients.createDoctorDoctorsPost({
         client: generatedApiClient,
@@ -292,7 +296,7 @@ export function useCreateDoctor() {
   });
 }
 
-export type DoctorUpdateRequest = Partial<DoctorCreateRequest> & {
+export type DoctorUpdateRequest = Partial<Omit<DoctorCreateRequest, "emailSetupCode">> & {
   active?: boolean;
   clearDefaultSignature?: boolean;
 };
@@ -312,19 +316,46 @@ export function useUpdateDoctor(id: number) {
   });
 }
 
-// Fires the doctor invite email again. Any prior live invite for the same
-// doctor is revoked inside the backend `services.doctor_invites.issue()`,
-// so the old link stops working as soon as this resolves.
+// Doctor setup codes change the doctor list and the sys-admin's roster.
+const refreshDoctors = (qc: ReturnType<typeof useQueryClient>) =>
+  Promise.all([
+    qc.invalidateQueries({ queryKey: ["doctors"] }),
+    qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+  ]);
+
+// A fresh setup code for a doctor, emailed unless `emailSetupCode` is
+// false or emailing isn't allowed. It ends the earlier codes by replacing
+// the doctor's identity, so any password and session they had end too:
+// offered only while they're awaiting setup.
 export function useReissueDoctorInvite() {
   const qc = useQueryClient();
-  return useMutation<void, ApiError, number>({
-    mutationFn: async (id) => {
-      await ApiClients.reissueInviteDoctorsDoctorIdInvitesPost({
+  return useMutation<SetupCode, ApiError, { id: number } & SetupCodeRequest>({
+    mutationFn: async ({ id, emailSetupCode = true }) => {
+      const { data } = await ApiClients.reissueInviteDoctorsDoctorIdInvitesPost({
         client: generatedApiClient,
         path: { doctor_id: id },
+        body: { emailSetupCode },
       });
+      return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => refreshDoctors(qc),
+  });
+}
+
+// Reset a doctor's password: they're signed out and the old password stops
+// working at once, then they get a setup code (shown, or emailed).
+export function useResetDoctorPassword() {
+  const qc = useQueryClient();
+  return useMutation<SetupCode, ApiError, { id: number } & SetupCodeRequest>({
+    mutationFn: async ({ id, emailSetupCode = false }) => {
+      const { data } = await ApiClients.resetDoctorPasswordDoctorsDoctorIdResetPasswordPost({
+        client: generatedApiClient,
+        path: { doctor_id: id },
+        body: { emailSetupCode },
+      });
+      return data;
+    },
+    onSuccess: () => refreshDoctors(qc),
   });
 }
 
@@ -1265,18 +1296,22 @@ export function useUpdateAccount() {
   });
 }
 
-// Sys-admin sets a new password for an operating account. The account
-// owner is told the new secret out-of-band (operating accounts carry no
-// email). Returns void (204).
+// Reset an operating account's password: it's signed out and the old
+// password stops working at once, then it gets a setup code, shown once
+// or emailed (never for admin accounts, D25).
 export function useResetAccountPassword() {
-  return useMutation<void, ApiError, { username: string; password: string }>({
-    mutationFn: async ({ username, password }) => {
-      await ApiClients.resetPasswordAccountsUsernameResetPasswordPost({
+  const qc = useQueryClient();
+  return useMutation<SetupCode, ApiError, { username: string } & SetupCodeRequest>({
+    mutationFn: async ({ username, emailSetupCode = false }) => {
+      const { data } = await ApiClients.resetPasswordAccountsUsernameResetPasswordPost({
         client: generatedApiClient,
         path: { username },
-        body: { password } satisfies ResetAccountPasswordRequest,
+        body: { emailSetupCode },
       });
+      return data;
     },
+    // "Awaiting setup" changes with the new code.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
   });
 }
 

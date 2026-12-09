@@ -2,10 +2,14 @@
 
 Two invite shapes share this table:
 
-  rotation: doctor_id is set, the Doctor row already exists, and the
-            invite is just a way for the doctor to choose a new password.
-            email is also set (copied from the doctor row) so the same
-            "you can't double-invite the same address" guard works.
+  rotation: doctor_id is set and the Doctor row already exists. The row
+            records a setup code (a Kratos recovery code, D28) issued so
+            the doctor can choose a password on /recovery; its token_hash
+            is sha256("kratos-flow:" + flow id), so no raw token matches
+            it. While it's live the doctor shows "awaiting setup"; the
+            Kratos webhook (#222) marks it consumed. email is also set
+            (copied from the doctor row) so the same "you can't
+            double-invite the same address" guard works.
 
   new:      doctor_id is NULL until the invite is consumed. The admin
             captured only the email (+ optional family_name greeting
@@ -28,6 +32,7 @@ be used after rotation.
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
@@ -38,10 +43,13 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..errors import conflict, not_found, unprocessable
 from ..models import Account, Doctor, DoctorInvite
-from ..security import hash_password
-from .accounts import EmailTaken, add_account, commit, email_in_use
-from .sessions import revoke_sessions
+from . import setup_codes
+from .accounts import EmailTaken, add_account, commit, email_in_use, new_identity
+from .identity import IdentityError, IdentityProvider, SetupCode
 from .storage import object_key, put_bytes
+
+
+_logger = logging.getLogger("haputele.doctor_invites")
 
 
 def _sniff_stamp(data: bytes) -> tuple[str, str]:
@@ -56,34 +64,50 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def issue_rotation(db: Session, *, doctor_id: int) -> tuple[DoctorInvite, str]:
-    """Rotation mode: mint a new password-reset invite for an existing
-    doctor. Returns (row, raw_token).
+def _flow_hash(flow_id: str) -> str:
+    return _hash(f"kratos-flow:{flow_id}")
 
-    The raw token is what goes in the email link. The row is committed so
-    the caller can reference its id in logs. Any prior live invites for
-    this doctor are revoked so only the newest link works.
+
+def issue_rotation(
+    db: Session, idp: IdentityProvider, *, doctor_id: int, replace_identity: bool = True,
+) -> tuple[DoctorInvite, SetupCode]:
+    """A setup code for an existing doctor, recorded as a rotation invite.
+
+    Every new code ends the doctor's earlier ones, and with them their
+    password and sessions: Kratos can't revoke a code it has issued, so the
+    identity is replaced (`setup_codes.reset_credentials`). A reissue is
+    offered only while the doctor is awaiting setup, so normally there's no
+    password to lose. Any earlier live invite for this doctor is revoked so
+    only the newest shows. Commits.
+
+    `replace_identity=False` is for the doctor's first code, when the
+    identity was created moments ago and has issued none yet.
     """
     doctor = db.get(Doctor, doctor_id)
     if doctor is None:
         raise not_found("doctor_not_found")
+    account = db.get(Account, doctor.username)
+    if account is None or doctor.rejected_at is not None:
+        # A rejected doctor's tombstone has no login to set up.
+        raise conflict("doctor_rejected")
+
+    if replace_identity:
+        setup_codes.reset_credentials(db, idp, account)
+    code = setup_codes.issue(db, idp, account)
 
     now = datetime.now(timezone.utc)
     _revoke_live_invites(db, doctor_id=doctor_id, email=doctor.email, now=now)
-
-    raw = secrets.token_urlsafe(32)
-    ttl = timedelta(hours=settings.DOCTOR_INVITE_TTL_HOURS)
     invite = DoctorInvite(
         doctor_id=doctor_id,
         email=doctor.email,
         family_name=doctor.family_name,
-        token_hash=_hash(raw),
-        expires_at=now + ttl,
+        token_hash=_flow_hash(code.flow_id),
+        expires_at=code.expires_at,
     )
     db.add(invite)
     db.commit()
     db.refresh(invite)
-    return invite, raw
+    return invite, code
 
 
 def issue_new_doctor(
@@ -232,65 +256,44 @@ def resend_new_doctor(db: Session, *, invite_id: int) -> tuple[DoctorInvite, str
 
 
 def lookup_live(db: Session, *, raw_token: str) -> DoctorInvite:
-    """Resolve a raw token to its DoctorInvite row, asserting liveness.
+    """Resolve a raw token to its live new-doctor invite.
 
     Raises 404 `invite_not_found` for any of: unknown token, already
-    consumed, expired. We deliberately don't distinguish between those
-    in the user-facing error so an attacker can't probe for the
-    consumption state of arbitrary tokens.
+    consumed, expired, or a rotation invite. We deliberately don't
+    distinguish between those in the user-facing error so an attacker
+    can't probe for the consumption state of arbitrary tokens. Rotation
+    invites have no onboarding page: their setup code is redeemed on
+    /recovery, and "kratos-flow:<flow id>" must not work as a token.
     """
     row = db.scalar(
         select(DoctorInvite).where(DoctorInvite.token_hash == _hash(raw_token))
     )
     now = datetime.now(timezone.utc)
-    if row is None or row.consumed_at is not None or row.expires_at <= now:
+    if (
+        row is None
+        or row.doctor_id is not None
+        or row.consumed_at is not None
+        or row.expires_at <= now
+    ):
         raise not_found("invite_not_found")
     return row
 
 
-def consume_rotation(db: Session, *, raw_token: str, new_password: str) -> Doctor:
-    """Rotation mode: verify token, set the doctor's password, mark consumed.
-
-    Returns the Doctor row so the caller can log who got onboarded.
-    Caller is responsible for any password-policy checks (length etc.)
-    before calling here — we don't make assumptions about local rules.
-    """
-    if not new_password:
-        raise unprocessable("missing_password")
-
-    invite = lookup_live(db, raw_token=raw_token)
-    if invite.doctor_id is None:
-        # The token belongs to a new-doctor invite; call consume_new_doctor.
-        raise unprocessable("wrong_invite_mode")
-    doctor = db.get(Doctor, invite.doctor_id)
-    if doctor is None:
-        # Invite outlived the doctor row (cascaded delete should have
-        # caught this, but defensive in case of admin races).
-        raise not_found("doctor_not_found")
-
-    account = db.get(Account, doctor.username)
-    if account is None:
-        raise not_found("account_not_found")
-
-    account.password = hash_password(new_password)
-    # Whoever was signed in as this doctor before the reset is signed out.
-    revoke_sessions(account)
-    invite.consumed_at = datetime.now(timezone.utc)
-    db.commit()
-    db.refresh(doctor)
-    return doctor
-
-
 def consume_new_doctor(
     db: Session,
+    idp: IdentityProvider,
     *,
     raw_token: str,
-    password: str,
     profile: dict,
     rubber_stamp: bytes,
     default_signature: bytes | None = None,
-) -> Doctor:
+) -> tuple[Doctor, SetupCode | None]:
     """New mode: create Account + Doctor from the doctor's submission.
+
+    Returns the doctor and a setup code for the submitting browser, which
+    continues to /recovery to choose a password (plan §3.3). The code is
+    None if Kratos couldn't issue it after the doctor was created; an admin
+    can send a setup link later.
 
     `profile` carries the §1.7 fields (givenName, familyName, contact,
     slmcRegistrationNumber, qualifications, practitionerAddress,
@@ -302,15 +305,11 @@ def consume_new_doctor(
     Raises 409 email_already_used if the email became another account's
     login, or a live doctor's, after the invite was issued.
 
-    The whole thing happens in one DB commit so a crash between steps
-    can't leave an Account with no Doctor row.
+    The rows go in one DB commit so a crash between steps can't leave an
+    Account with no Doctor row. The identity is created just before it,
+    and deleted again if the commit fails (§3.4).
     """
-    if not password:
-        raise unprocessable("missing_password")
-
     invite = lookup_live(db, raw_token=raw_token)
-    if invite.doctor_id is not None:
-        raise unprocessable("wrong_invite_mode")
 
     if email_in_use(db, invite.email):
         raise conflict("email_already_used")
@@ -332,7 +331,6 @@ def consume_new_doctor(
         signature_key = object_key("doctors/signatures", "png")
         put_bytes(signature_key, default_signature, "image/png")
 
-    now = datetime.now(timezone.utc)
     # If this email was rejected before, link the fresh submission back to
     # the most recent rejected attempt so the audit trail across re-tries
     # is navigable. invite.email is already normalised lower-case.
@@ -346,15 +344,38 @@ def consume_new_doctor(
     )
 
     try:
-        account = add_account(
-            db,
-            email=invite.email,
-            role="doctor",
-            password_hash=hash_password(password),
-        )
+        with new_identity(idp, invite.email) as identity_id:
+            account = add_account(
+                db, email=invite.email, role="doctor", kratos_identity_id=identity_id,
+            )
+            doctor = _new_doctor_row(account, invite, profile, stamp_key, signature_key, predecessor)
+            db.add(doctor)
+            db.flush()  # populate doctor.doctor_id so we can link the invite
+            invite.doctor_id = doctor.doctor_id
+            invite.consumed_at = datetime.now(timezone.utc)
+            commit(db)
     except EmailTaken:
         raise conflict("email_already_used")
-    doctor = Doctor(
+    db.refresh(doctor)
+    try:
+        code = setup_codes.issue(db, idp, account)
+    except IdentityError:
+        _logger.exception(
+            "no setup code for new doctor %s; an admin can send one", doctor.doctor_id,
+        )
+        code = None
+    return doctor, code
+
+
+def _new_doctor_row(
+    account: Account,
+    invite: DoctorInvite,
+    profile: dict,
+    stamp_key: str,
+    signature_key: str | None,
+    predecessor: Doctor | None,
+) -> Doctor:
+    return Doctor(
         username=account.username,
         given_name=profile["givenName"],
         family_name=profile["familyName"],
@@ -369,19 +390,9 @@ def consume_new_doctor(
         default_signature_key=signature_key,
         active=True,
         approved_at=None,  # awaits admin approval before login is allowed
-        created_at=now,
+        created_at=datetime.now(timezone.utc),
         previous_doctor_id=predecessor.doctor_id if predecessor else None,
     )
-    db.add(doctor)
-    db.flush()  # populate doctor.doctor_id so we can link the invite
-    invite.doctor_id = doctor.doctor_id
-    invite.consumed_at = datetime.now(timezone.utc)
-    try:
-        commit(db)
-    except EmailTaken:
-        raise conflict("email_already_used")
-    db.refresh(doctor)
-    return doctor
 
 
 def build_invite_link(raw_token: str) -> str:
@@ -389,15 +400,3 @@ def build_invite_link(raw_token: str) -> str:
     if not settings.FRONTEND_BASE_URL:
         raise unprocessable("frontend_base_url_not_configured")
     return f"{settings.FRONTEND_BASE_URL}/doctor-onboarding/{quote(raw_token)}"
-
-
-# Backwards-compat aliases for code paths and tests that pre-date the
-# rotation/new-doctor split. Both forward to the rotation variant since
-# every legacy caller (admin POST /doctors, demo_invite) created the
-# Doctor row first and then issued an invite to set the password.
-def issue(db: Session, *, doctor_id: int) -> tuple[DoctorInvite, str]:
-    return issue_rotation(db, doctor_id=doctor_id)
-
-
-def consume(db: Session, *, raw_token: str, new_password: str) -> Doctor:
-    return consume_rotation(db, raw_token=raw_token, new_password=new_password)

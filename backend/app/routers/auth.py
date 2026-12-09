@@ -59,7 +59,13 @@ def login(
     db: Session = Depends(db_dep),
 ) -> LoginOut:
     account = db.get(Account, payload.username)
-    if not account or not verify_password(payload.password, account.password):
+    # Accounts created since #220 have no local password: theirs is in
+    # Kratos, and they sign in through it once #221 lands.
+    if (
+        not account
+        or account.password is None
+        or not verify_password(payload.password, account.password)
+    ):
         raise unauthorized(INVALID_CREDENTIALS)
     if payload.role and payload.role != account.role:
         raise unauthorized(INVALID_CREDENTIALS)

@@ -21,9 +21,13 @@ type DisableAccountAccountsUsernameDisablePostResponses = {
 
 /**
  * `POST /accounts/{username}/disable`
- * @description Soft-disable an operating account — blocks /auth/login while
- * preserving every record it created. Idempotent: disabling an already-
- * disabled account leaves the original stamp untouched.
+ * @description Soft-disable an operating account — blocks sign-in while preserving
+ * every record it created. Idempotent: disabling an already-disabled
+ * account leaves the original stamp untouched.
+ * The app commits first, ending the account's sessions; then the
+ * identity goes inactive, which ends its Kratos sessions. If Kratos
+ * fails the app still blocks the account, and the reconcile job (#222)
+ * catches Kratos up.
  * @summary Disable Account
  */
 export function disableAccountAccountsUsernameDisablePost<ThrowOnError extends boolean = true>(options: Options<({

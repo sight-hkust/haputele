@@ -5,10 +5,12 @@
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
 import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { ReissueSetupCodeIn } from '../types/ReissueSetupCodeIn'
+import type { SetupCodeOut } from '../types/SetupCodeOut'
 import { client, withUnwrap, resolveThrowOnError, securitySchemes } from '../.kubb/client'
 
 type ReissueInviteDoctorsDoctorIdInvitesPostResponses = {
-  '204': unknown;
+  '200': SetupCodeOut;
   '400': ApiErrorResponse;
   '401': ApiErrorResponse;
   '403': ApiErrorResponse;
@@ -20,14 +22,15 @@ type ReissueInviteDoctorsDoctorIdInvitesPostResponses = {
 
 /**
  * `POST /doctors/{doctor_id}/invites`
- * @description Issue a fresh password-rotation invite for an existing doctor.
- * Used when the original link expired, was lost, or the doctor's email
- * address has been corrected. Any prior live invite for the same
- * doctor is revoked inside `invites.issue_rotation()`.
+ * @description Issue a fresh setup code for an existing doctor, emailed by default.
+ * Used when the original code expired, was lost, or the doctor's email
+ * address has been corrected. Every earlier code stops working, and so
+ * does any password and session: the identity is replaced (§3.3). Any
+ * prior live invite for the same doctor is revoked.
  * @summary Reissue Invite
  */
 export function reissueInviteDoctorsDoctorIdInvitesPost<ThrowOnError extends boolean = true>(options: Options<({
-  body?: never | undefined;
+  body?: (ReissueSetupCodeIn | undefined) | undefined;
   path: ({
   doctor_id: number;
 });
@@ -38,5 +41,5 @@ export function reissueInviteDoctorsDoctorIdInvitesPost<ThrowOnError extends boo
 }), ThrowOnError>): Unwrappable<RequestResult<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>> {
   const { client: apiClient = client, ...config } = options
 
-  return withUnwrap<RequestResult<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>>(apiClient<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/invites', security: [securitySchemes.SessionCookie], ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
+  return withUnwrap<RequestResult<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>>(apiClient<ReissueInviteDoctorsDoctorIdInvitesPostResponses, ThrowOnError>({ method: 'POST', url: '/doctors/{doctor_id}/invites', security: [securitySchemes.SessionCookie], contentType: { request: 'application/json' }, ...config, throwOnError: resolveThrowOnError(config.throwOnError, true) }))
 }

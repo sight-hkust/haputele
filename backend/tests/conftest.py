@@ -32,7 +32,6 @@ from urllib.parse import urlparse
 
 import pytest
 
-from tests.cookies import use_cookies
 from tests.dbguard import assert_test_database
 
 # Session cookies are Secure by default — browsers (and httpx) refuse to
@@ -126,6 +125,21 @@ def _bootstrap_test_db():
     _create_test_db_if_missing(url)
     _run_alembic_upgrade(url)
     yield
+
+
+@pytest.fixture(autouse=True)
+def identity():
+    """Every test talks to an in-memory Kratos (services/identity.py).
+
+    Request it by name to inspect identities or make calls fail:
+    `identity.fail.add("create")`.
+    """
+    from app.services.identity import FakeIdentityProvider, set_identity_provider
+
+    fake = FakeIdentityProvider()
+    set_identity_provider(fake)
+    yield fake
+    set_identity_provider(None)
 
 
 @pytest.fixture(autouse=True)
@@ -269,6 +283,8 @@ def captured_emails(monkeypatch):
     monkeypatch.setattr("app.services.email.send_templated", _fake_send_templated)
     monkeypatch.setattr("app.services.email.send_email", _fake_send_email)
     monkeypatch.setattr("app.routers.doctors.send_templated", _fake_send_templated)
+    # Setup codes (#220) go out from here, for accounts and doctors alike.
+    monkeypatch.setattr("app.services.setup_codes.send_templated", _fake_send_templated)
     return calls
 
 
@@ -339,29 +355,12 @@ def admin_client(client, admin_account):
 
 @pytest.fixture
 def login_as(client):
-    """Sign `client` in as an existing account without its password.
+    """Sign `client` in as an existing account without its password
+    (tests/cookies.sign_in). Returns the cookie pair, so a test can hold
+    several browsers' sessions and switch between them."""
+    from tests.cookies import sign_in
 
-    Mints the same session and CSRF cookie pair a login would, from the
-    account's current `session_version`. Returns the pair, so a test can
-    hold several browsers' sessions and switch between them.
-    """
-    from app.database import SessionLocal
-    from app.models import Account
-    from app.security import create_token, generate_csrf_token
-
-    def _login(username: str) -> dict[str, str]:
-        db = SessionLocal()
-        try:
-            account = db.get(Account, username)
-            assert account is not None, f"no account {username!r}"
-            token, _ = create_token(account.username, account.role, account.session_version)
-        finally:
-            db.close()
-        cookies = {"session": token, "csrf_token": generate_csrf_token()}
-        use_cookies(client, cookies)
-        return cookies
-
-    return _login
+    return lambda username: sign_in(client, username)
 
 
 @pytest.fixture

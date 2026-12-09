@@ -1,9 +1,9 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowRight, KeyRound, Plus, ServerCog, Trash2, Users } from "lucide-react";
+import { ArrowRight, KeyRound, Plus, ServerCog, Trash2 } from "lucide-react";
 
 import { BrandLogo } from "@/components/brand/brand-logo";
 import { Button } from "@/components/primitives/button";
@@ -13,23 +13,13 @@ import { SectionLabel } from "@/components/primitives/section-label";
 import { Select } from "@/components/primitives/select";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import {
-  MIN_PASSWORD_LEN,
-  PASSWORD_LENGTH_HINT,
-  newPasswordError,
-  passwordError,
-} from "@/lib/credentials";
+import { PASSWORD_LENGTH_HINT, newPasswordError, passwordError } from "@/lib/credentials";
 import { emailError } from "@/lib/login-email";
 import { EmailHint } from "@/components/primitives/email-hint";
 import { explainError } from "@/lib/error-codes";
 import { useCapsLock } from "@/lib/use-caps-lock";
 import { fadeIn, fadeInUp, staggerTight } from "@/lib/motion";
-import {
-  useCreateOperatingAccount,
-  useInitializeSystem,
-  useSetupStatus,
-  useVerifySetupToken,
-} from "@/lib/use-api";
+import { useInitializeSystem, useSetupStatus, useVerifySetupToken } from "@/lib/use-api";
 
 const DEFAULT_TZ = "Asia/Colombo";
 
@@ -75,7 +65,10 @@ export default function SetupPage() {
   );
 }
 
-type Stage = "token" | "configure" | "operating-accounts";
+// Two stages: creating the team's accounts happens on the System page,
+// where each gets a setup code (#220); #223 adds a getting-started
+// checklist there. "done" holds the wizard while it navigates away.
+type Stage = "token" | "configure" | "done";
 
 function SetupWizard() {
   const router = useRouter();
@@ -89,12 +82,11 @@ function SetupWizard() {
   // intentional: no stale cookie can desync against an in-flight session.
   const [setupSessionToken, setSetupSessionToken] = useState<string | null>(null);
 
-  // If the system is already initialized, bounce to login — but only
-  // while we're still in stages 1-2. Stage 3 ("operating accounts")
-  // runs *after* initialize flips status to true; the wizard owns that
-  // state and must not self-evict when React Query refetches status.
+  // If the system is already initialized, bounce to login — unless this
+  // wizard just initialized it and is on its way to the System page, so
+  // a status refetch doesn't race that navigation.
   useEffect(() => {
-    if (stage === "operating-accounts") return;
+    if (stage === "done") return;
     if (status.data?.initialized) router.replace("/login");
   }, [stage, status.data?.initialized, router]);
 
@@ -112,22 +104,12 @@ function SetupWizard() {
         >
           <motion.div variants={fadeInUp}>
             <SectionLabel pulse>
-              {stage === "token"
-                ? "Step 1 of 3 · Setup token"
-                : stage === "configure"
-                  ? "Step 2 of 3 · Configure"
-                  : "Step 3 of 3 · Operating accounts"}
+              {stage === "token" ? "Step 1 of 2 · Setup token" : "Step 2 of 2 · Configure"}
             </SectionLabel>
           </motion.div>
 
           <motion.h1 variants={fadeInUp} className="text-page-heading">
-            {stage === "token" ? (
-              <>Welcome to HapuTele.</>
-            ) : stage === "configure" ? (
-              <>Configure your clinic.</>
-            ) : (
-              <>Add your team.</>
-            )}
+            {stage === "token" ? <>Welcome to HapuTele.</> : <>Configure your clinic.</>}
           </motion.h1>
 
           <motion.p
@@ -136,9 +118,7 @@ function SetupWizard() {
           >
             {stage === "token"
               ? "Paste the one-time setup token printed when the api container started. Find it in the container logs or at /data/setup-token inside the api container."
-              : stage === "configure"
-                ? "Your sys-admin account, institute identity, and timezone defaults. You can change all of it later."
-                : "Optional — create the admins and healthworkers who will run day-to-day operations."}
+              : "Your sys-admin account, institute identity, and timezone defaults. You can change all of it later. You'll add your team's accounts next, from the System page."}
           </motion.p>
 
           {stage === "token" ? (
@@ -148,17 +128,18 @@ function SetupWizard() {
                 setStage("configure");
               }}
             />
-          ) : stage === "configure" ? (
+          ) : (
             <ConfigureStage
               setupSessionToken={setupSessionToken ?? ""}
               onSessionExpired={() => {
                 setSetupSessionToken(null);
                 setStage("token");
               }}
-              onInitialized={() => setStage("operating-accounts")}
+              onInitialized={() => {
+                setStage("done");
+                router.replace("/sysadmin");
+              }}
             />
-          ) : (
-            <OperatingAccountsStage />
           )}
 
           <motion.p variants={fadeIn} className="text-xs text-[var(--muted-foreground)]">
@@ -531,299 +512,6 @@ function ConfigureStage({
   );
 }
 
-// ── Step 3 — operating accounts (optional) ─────────────────────────
-
-type DraftAccount = {
-  id: number;
-  email: string;
-  password: string;
-  passwordConfirm: string;
-  // Per-row error. Populated by onSubmit's validation pass or by an API
-  // failure on this row; cleared at the start of every onSubmit so a fix
-  // and resubmit walks the rows from a clean slate.
-  error?: string;
-};
-
-function OperatingAccountsStage() {
-  const router = useRouter();
-  const create = useCreateOperatingAccount();
-  const seqRef = useRef(0);
-  const newDraft = useCallback((): DraftAccount => {
-    seqRef.current += 1;
-    return { id: seqRef.current, email: "", password: "", passwordConfirm: "" };
-  }, []);
-
-  const [admins, setAdmins] = useState<DraftAccount[]>(() => [newDraft()]);
-  const [healthworkers, setHealthworkers] = useState<DraftAccount[]>(() => [newDraft()]);
-  const [submitting, setSubmitting] = useState(false);
-
-  const updateDraft = (setter: typeof setAdmins, id: number, patch: Partial<DraftAccount>) =>
-    setter((rows) => rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-
-  const removeDraft = (setter: typeof setAdmins, id: number) =>
-    setter((rows) => (rows.length > 1 ? rows.filter((r) => r.id !== id) : rows));
-
-  const addDraft = (setter: typeof setAdmins) => setter((rows) => [...rows, newDraft()]);
-
-  const hasAnyFilled = (rows: DraftAccount[]) =>
-    rows.some((r) => r.email.trim() || r.password || r.passwordConfirm);
-
-  const onSkip = () => {
-    router.replace("/sysadmin");
-  };
-
-  // Pure validator — never touches state, returns the message or undefined.
-  const validateRow = (r: DraftAccount): string | undefined => {
-    const emailErr = emailError(r.email);
-    if (emailErr) return emailErr;
-
-    if (!r.password) return "Password is required.";
-    // newPasswordError checks edge whitespace BEFORE length: whitespace would
-    // otherwise pad a short secret past the gate ("1234 5678 " is ten
-    // characters, four of them real). Rejected rather than trimmed — see
-    // lib/credentials.ts.
-    const pwErr = newPasswordError(r.password);
-    if (pwErr) return pwErr;
-
-    if (r.password !== r.passwordConfirm) return "Passwords do not match.";
-    return undefined;
-  };
-
-  const onSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-
-    // A row counts as "intended" if the operator typed anything in it.
-    // Fully-empty rows are silently dropped — they're placeholder slots
-    // from the "+ Add another" button the operator didn't end up using.
-    const adminRows = admins.filter((r) => r.email.trim() || r.password || r.passwordConfirm);
-    const hwRows = healthworkers.filter((r) => r.email.trim() || r.password || r.passwordConfirm);
-    if (adminRows.length === 0 && hwRows.length === 0) {
-      onSkip();
-      return;
-    }
-
-    // Validation gate: collect every row's error in one pass and apply
-    // them all at once. If any row fails, no API calls fire — so partial
-    // success (some rows created, one row left over with an error) is
-    // impossible from the typo path.
-    const errors = new Map<number, string | undefined>();
-    for (const r of [...adminRows, ...hwRows]) errors.set(r.id, validateRow(r));
-    const hasInvalid = [...errors.values()].some((m) => m !== undefined);
-
-    setAdmins((rows) =>
-      rows.map((r) =>
-        errors.has(r.id) ? { ...r, error: errors.get(r.id) } : { ...r, error: undefined },
-      ),
-    );
-    setHealthworkers((rows) =>
-      rows.map((r) =>
-        errors.has(r.id) ? { ...r, error: errors.get(r.id) } : { ...r, error: undefined },
-      ),
-    );
-    if (hasInvalid) return;
-
-    // All validation passed — submit everything. If a row fails on the
-    // server (e.g., the email is already taken), put the message on that
-    // row and stop; already-created rows fall away from state so a retry
-    // doesn't replay them as email_taken.
-    setSubmitting(true);
-    try {
-      const submitOne = async (
-        r: DraftAccount,
-        role: "admin" | "healthworker",
-        setter: typeof setAdmins,
-      ): Promise<boolean> => {
-        try {
-          await create.mutateAsync({
-            // The password goes verbatim. validateRow above has already
-            // rejected anything the policy disallows, so there is nothing
-            // left to repair — and repairing here is what once produced
-            // accounts that could never authenticate. See lib/credentials.ts.
-            // The server derives the username from the email (D23).
-            email: r.email.trim(),
-            password: r.password,
-            role,
-          });
-          setter((rows) => rows.filter((existing) => existing.id !== r.id));
-          return true;
-        } catch (err) {
-          const msg =
-            err instanceof ApiError
-              ? explainError(err.error)
-              : "Couldn't reach the server. Try again in a moment.";
-          updateDraft(setter, r.id, { error: msg });
-          return false;
-        }
-      };
-
-      for (const r of adminRows) {
-        if (!(await submitOne(r, "admin", setAdmins))) return;
-      }
-      for (const r of hwRows) {
-        if (!(await submitOne(r, "healthworker", setHealthworkers))) return;
-      }
-      router.replace("/sysadmin");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <form onSubmit={onSubmit} className="flex w-full max-w-2xl flex-col gap-6">
-      <EmailHint email="" />
-      <FieldGroup title="Admins">
-        {admins.map((row, idx) => (
-          <AccountDraftRow
-            key={row.id}
-            idPrefix={`admin-${row.id}`}
-            value={row}
-            onChange={(patch) => updateDraft(setAdmins, row.id, patch)}
-            onRemove={admins.length > 1 ? () => removeDraft(setAdmins, row.id) : null}
-            showLabel={idx === 0}
-          />
-        ))}
-        <Button type="button" variant="ghost" onClick={() => addDraft(setAdmins)}>
-          <Plus className="size-4" aria-hidden /> Add another admin
-        </Button>
-      </FieldGroup>
-
-      <FieldGroup title="Healthworkers">
-        {healthworkers.map((row, idx) => (
-          <AccountDraftRow
-            key={row.id}
-            idPrefix={`hw-${row.id}`}
-            value={row}
-            onChange={(patch) => updateDraft(setHealthworkers, row.id, patch)}
-            onRemove={healthworkers.length > 1 ? () => removeDraft(setHealthworkers, row.id) : null}
-            showLabel={idx === 0}
-          />
-        ))}
-        <Button type="button" variant="ghost" onClick={() => addDraft(setHealthworkers)}>
-          <Plus className="size-4" aria-hidden /> Add another healthworker
-        </Button>
-      </FieldGroup>
-
-      <div className="flex items-center justify-between gap-3">
-        <Button type="button" variant="ghost" onClick={onSkip} disabled={submitting}>
-          Skip — finish setup
-        </Button>
-        <Button
-          type="submit"
-          disabled={submitting || (!hasAnyFilled(admins) && !hasAnyFilled(healthworkers))}
-        >
-          {submitting ? "Creating…" : "Create accounts & continue"}{" "}
-          <ArrowRight className="size-4" aria-hidden />
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function AccountDraftRow({
-  idPrefix,
-  value,
-  onChange,
-  onRemove,
-  showLabel,
-}: {
-  idPrefix: string;
-  value: DraftAccount;
-  onChange: (patch: Partial<DraftAccount>) => void;
-  onRemove: (() => void) | null;
-  showLabel: boolean;
-}) {
-  const passwordCaps = useCapsLock();
-  const confirmCaps = useCapsLock();
-
-  const emailInput = (
-    <Input
-      id={`${idPrefix}-email`}
-      aria-label="Email"
-      type="email"
-      value={value.email}
-      onChange={(e) => onChange({ email: e.target.value })}
-      autoComplete="off"
-    />
-  );
-  // Input + hint kept inside ONE element: in the !showLabel branch these
-  // variables drop straight into a 3-column grid, and a bare sibling hint
-  // would become a fourth grid cell and break the row's alignment.
-  const passwordInput = (
-    <div className="flex flex-col gap-1.5">
-      <Input
-        id={`${idPrefix}-pw`}
-        aria-label="Password"
-        type="password"
-        value={value.password}
-        onChange={(e) => onChange({ password: e.target.value })}
-        autoComplete="new-password"
-        minLength={MIN_PASSWORD_LEN}
-        {...passwordCaps.capsLockProps}
-      />
-      <CapsLockHint id={passwordCaps.hintId} show={passwordCaps.capsLockOn} />
-    </div>
-  );
-  const confirmInput = (
-    <div className="flex flex-col gap-1.5">
-      <Input
-        id={`${idPrefix}-pw2`}
-        aria-label="Confirm password"
-        type="password"
-        value={value.passwordConfirm}
-        onChange={(e) => onChange({ passwordConfirm: e.target.value })}
-        autoComplete="new-password"
-        {...confirmCaps.capsLockProps}
-      />
-      <CapsLockHint id={confirmCaps.hintId} show={confirmCaps.capsLockOn} />
-    </div>
-  );
-
-  // A stray space is invisible in a masked field, so surface it as the
-  // operator types rather than making them press submit to find out.
-  const liveCredentialError = passwordError(value.password);
-
-  return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-      {showLabel ? (
-        <>
-          <Field label="Email" htmlFor={`${idPrefix}-email`}>
-            {emailInput}
-          </Field>
-          <Field label="Password" htmlFor={`${idPrefix}-pw`}>
-            {passwordInput}
-          </Field>
-          <Field label="Confirm password" htmlFor={`${idPrefix}-pw2`}>
-            {confirmInput}
-          </Field>
-        </>
-      ) : (
-        <>
-          {emailInput}
-          {passwordInput}
-          {confirmInput}
-        </>
-      )}
-      {/* The public-provider warning or placeholder note, full width so it
-          doesn't become a fourth grid cell. */}
-      <EmailHint email={value.email} quiet className="md:col-span-3" />
-      {/* Live credential feedback, shown while the field is still on screen.
-          `value.error` (set at submit) wins when present. */}
-      {(value.error ?? liveCredentialError) && (
-        <div className="md:col-span-3">
-          <ErrorPill>{value.error ?? liveCredentialError}</ErrorPill>
-        </div>
-      )}
-      {onRemove && (
-        <div className="md:col-span-3">
-          <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
-            <Trash2 className="size-4" aria-hidden /> Remove
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ── Bits ───────────────────────────────────────────────────────────────
 
 function Field({
@@ -924,26 +612,18 @@ function SetupHeroGraphic({ stage }: { stage: Stage }) {
           <div className="rounded-2xl bg-gradient-to-br from-[var(--accent)] to-[var(--accent-secondary)] p-5 shadow-accent">
             {stage === "token" ? (
               <KeyRound className="h-10 w-10 text-white" />
-            ) : stage === "configure" ? (
-              <ServerCog className="h-10 w-10 text-white" />
             ) : (
-              <Users className="h-10 w-10 text-white" />
+              <ServerCog className="h-10 w-10 text-white" />
             )}
           </div>
           <div>
             <p className="text-section-heading">
-              {stage === "token"
-                ? "Bring the token"
-                : stage === "configure"
-                  ? "Seal the system"
-                  : "Build your team"}
+              {stage === "token" ? "Bring the token" : "Seal the system"}
             </p>
             <p className="mt-2 text-sm text-[var(--muted-foreground)]">
               {stage === "token"
                 ? "Single-use, printed in the api container logs."
-                : stage === "configure"
-                  ? "One transaction, then the system is live."
-                  : "Add admins and healthworkers, or skip for now."}
+                : "One transaction, then the system is live."}
             </p>
           </div>
         </motion.div>

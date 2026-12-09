@@ -6,7 +6,7 @@
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
 import type { ApiErrorResponse } from '../types/ApiErrorResponse'
 import type { DoctorCreate } from '../types/DoctorCreate'
-import type { DoctorOut } from '../types/DoctorOut'
+import type { DoctorCreatedOut } from '../types/DoctorCreatedOut'
 import { createDoctorDoctorsPost } from '../clients/createDoctorDoctorsPost'
 import { mutationOptions } from '@tanstack/react-query'
 
@@ -14,7 +14,7 @@ export const createDoctorDoctorsPostMutationKey = () => [{ url: '/doctors' }] as
 
 export function createDoctorDoctorsPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
         const mutationKey = createDoctorDoctorsPostMutationKey()
-        return mutationOptions<DoctorOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+        return mutationOptions<DoctorCreatedOut, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
     body: DoctorCreate;
     path?: never | undefined;
     query?: never | undefined;

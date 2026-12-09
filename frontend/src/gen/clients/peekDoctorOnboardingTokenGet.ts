@@ -21,12 +21,8 @@ type PeekDoctorOnboardingTokenGetResponses = {
 
 /**
  * `GET /doctor-onboarding/{token}`
- * @description Validate the token and return non-sensitive context for the page.
- * Two response shapes by mode:
- * - new      → {mode, email, familyName?}. The frontend renders the
- * full profile form. Email is shown read-only.
- * - rotation → {mode, email, givenName, familyName}. The frontend
- * renders the slim password-only form.
+ * @description Validate the token and return non-sensitive context for the page:
+ * the invited email (shown read-only) and the family-name hint.
  * A 404 here means the token is unknown / expired / already consumed —
  * the frontend should render a generic "this link isn't valid" screen.
  * @summary Peek

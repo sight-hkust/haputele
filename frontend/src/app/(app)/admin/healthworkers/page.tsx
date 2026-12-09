@@ -17,7 +17,7 @@ export default function AdminHealthworkersPage() {
       creatableRoles={["healthworker"]}
       addButtonLabel="Add health worker"
       createTitle="Add health worker"
-      createDescription="Creates a health worker account. There's no invite email: hand over the password, and the username the list shows once it's created."
+      createDescription="Creates a health worker account. They choose their own password with a one-time setup code, which you hand over in person or have emailed to them."
       emptyTitle="No health workers yet"
       emptyDescription="Create the first health worker account to get started."
     />

@@ -5,6 +5,7 @@
 
 import type { RequestConfig, ResponseErrorConfig } from '../.kubb/client'
 import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOnboardingDone } from '../types/DoctorOnboardingDone'
 import { completeDoctorOnboardingTokenPost } from '../clients/completeDoctorOnboardingTokenPost'
 import { mutationOptions } from '@tanstack/react-query'
 
@@ -12,7 +13,7 @@ export const completeDoctorOnboardingTokenPostMutationKey = () => [{ url: '/doct
 
 export function completeDoctorOnboardingTokenPostMutationOptions<TContext = unknown>(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
         const mutationKey = completeDoctorOnboardingTokenPostMutationKey()
-        return mutationOptions<unknown, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
+        return mutationOptions<DoctorOnboardingDone, ResponseErrorConfig<ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse | ApiErrorResponse>, ({
     body: ({
     [key: string]: unknown;
   });

@@ -20,6 +20,7 @@
     "@hookform/resolvers": "7.0.12",
     "@livekit/components-react": "2.9.26",
     "@livekit/components-styles": "1.2.0",
+    "@ory/client-fetch": "1.22.66",
     "@tailwindcss/postcss": "4.3.5",
     "@tanstack/react-query": "5.108.5",
     "class-variance-authority": "0.7.1",

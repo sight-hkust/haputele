@@ -6,7 +6,6 @@ import { useState } from "react";
 import {
   CheckCircle2,
   Mail,
-  RefreshCw,
   ShieldCheck,
   ShieldX,
   Trash2,
@@ -16,7 +15,9 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { DoctorSetupReissue } from "@/components/accounts/setup-code";
 import { DoctorForm } from "@/components/admin/doctor-form";
+import { DoctorPasswordSection } from "@/components/sysadmin/account-sections";
 import { BackLink } from "@/components/primitives/back-link";
 import { Button } from "@/components/primitives/button";
 import { Card } from "@/components/primitives/card";
@@ -31,7 +32,6 @@ import {
   useDoctor,
   usePurgeDoctor,
   useReinviteReapply,
-  useReissueDoctorInvite,
   useRejectDoctor,
   useUpdateDoctor,
 } from "@/lib/use-api";
@@ -47,7 +47,6 @@ export default function DoctorDetailPage() {
   const doctor = useDoctor(id);
   const update = useUpdateDoctor(id);
   const deactivate = useDeactivateDoctor();
-  const reissueInvite = useReissueDoctorInvite();
   const reapply = useReinviteReapply();
   const purge = usePurgeDoctor();
   const approve = useApproveDoctor();
@@ -59,7 +58,6 @@ export default function DoctorDetailPage() {
   // Lightweight one-shot ack after re-sending. Cleared when the user
   // navigates away (component unmount). No toast system in scope here,
   // so we render a small inline pill.
-  const [inviteJustSent, setInviteJustSent] = useState(false);
   const [reapplyJustSent, setReapplyJustSent] = useState(false);
 
   if (doctor.error) {
@@ -247,53 +245,26 @@ export default function DoctorDetailPage() {
         </Card>
       )}
 
-      {/* Awaiting-setup banner. Only renders when there's a live unconsumed
-          invite for this doctor; folds in the re-send affordance so the
-          admin doesn't have to dig for it. */}
+      {/* Awaiting-setup banner: the doctor has a setup code they haven't
+          used yet. Folds in issuing a new one so the admin doesn't have to
+          dig for it. */}
       {d.onboardingStatus === "awaiting_setup" && (
         <Card className="border-amber-200 bg-amber-50/50 p-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="rounded-lg bg-amber-100 p-2">
-                <Mail className="h-4 w-4 text-amber-700" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-amber-900">Awaiting onboarding</p>
-                <p className="mt-1 text-sm text-amber-800">
-                  This doctor hasn&rsquo;t set their password yet. The most recent invite link is
-                  still active.
-                </p>
-              </div>
+          <div className="flex items-start gap-3">
+            <div className="rounded-lg bg-amber-100 p-2">
+              <Mail className="h-4 w-4 text-amber-700" />
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {inviteJustSent && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs text-emerald-700">
-                  <CheckCircle2 className="h-3 w-3" />
-                  Sent
-                </span>
-              )}
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() =>
-                  reissueInvite.mutate(d.id, {
-                    onSuccess: () => {
-                      setInviteJustSent(true);
-                      // Hide the "Sent" pill after 4s so it doesn't sit there forever.
-                      setTimeout(() => setInviteJustSent(false), 4000);
-                    },
-                  })
-                }
-                disabled={reissueInvite.isPending}
-              >
-                <RefreshCw className={`h-4 w-4 ${reissueInvite.isPending ? "animate-spin" : ""}`} />
-                {reissueInvite.isPending ? "Sending…" : "Re-send invite"}
-              </Button>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-amber-900">Awaiting setup</p>
+              <p className="mt-1 text-sm text-amber-800">
+                This doctor hasn&rsquo;t chosen a password yet. Their latest setup code still works
+                until it expires.
+              </p>
+              <div className="mt-3">
+                <DoctorSetupReissue doctorId={d.id} email={d.email} />
+              </div>
             </div>
           </div>
-          {reissueInvite.error && (
-            <ErrorBanner className="mt-3">{explainError(reissueInvite.error.error)}</ErrorBanner>
-          )}
         </Card>
       )}
 
@@ -318,7 +289,6 @@ export default function DoctorDetailPage() {
               instituteName: payload.instituteName,
               instituteContact: payload.instituteContact,
             };
-            if (payload.password) body.password = payload.password;
             if (payload.rubberStampImage) body.rubberStampImage = payload.rubberStampImage;
             if (payload.defaultSignatureImage)
               body.defaultSignatureImage = payload.defaultSignatureImage;
@@ -328,6 +298,12 @@ export default function DoctorDetailPage() {
           onCancel={() => router.push("/admin")}
         />
       </Card>
+
+      {d.onboardingStatus !== "rejected" ? (
+        <Card variant="elevated" className="p-8">
+          <DoctorPasswordSection doctorId={d.id} email={d.email} />
+        </Card>
+      ) : null}
 
       <Modal
         open={rejectOpen}

@@ -135,7 +135,9 @@ export type QueueBookRequest = Generated.QueueBookIn;
 export type QueueCancelRequest = Generated.QueueCancelIn;
 export type AppointmentCancelRequest = Generated.AppointmentCancelIn;
 export type RequeueOnCancelInput = Generated.RequeueOnCancel;
-export type ResetAccountPasswordRequest = Generated.PasswordResetIn;
+// A setup code (#220): shown once to hand over in person, or emailed.
+export type SetupCodeRequest = Generated.SetupCodeIn;
+export type SetupCode = Generated.SetupCodeOut;
 export type CreateOperatingAccountRequest = Generated.AccountCreateIn;
 export type CreateOperatingAccountResponse = Generated.AccountOut;
 export type AccountUpdateRequest = Generated.AccountUpdateIn;

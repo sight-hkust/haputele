@@ -1,18 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import Link from "next/link";
+import { KeyRound, ShieldCheck } from "lucide-react";
 
+import { EmailSetupCodeOption, SetupCodeCard } from "@/components/accounts/setup-code";
 import { Button } from "@/components/primitives/button";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { Input, Label } from "@/components/primitives/input";
-import { CapsLockHint } from "@/components/primitives/caps-lock-hint";
 import { EmailHint } from "@/components/primitives/email-hint";
-import { newPasswordError, passwordError } from "@/lib/credentials";
+import { ApiError } from "@/lib/api";
 import { emailError } from "@/lib/login-email";
-import { useCapsLock } from "@/lib/use-caps-lock";
 import { explainError } from "@/lib/error-codes";
-import { useResetAccountPassword, useUpdateAccount } from "@/lib/use-api";
+import { useResetAccountPassword, useResetDoctorPassword, useUpdateAccount } from "@/lib/use-api";
+import type { SetupCode } from "@/types/api";
 
 // The slice of an account these editable sections need. Both the roster
 // entry and the /sysadmin/me payload are structurally compatible.
@@ -114,79 +115,164 @@ export function ProfileSection({
   );
 }
 
-// Set/change a password. `self` only tweaks the copy.
-export function PasswordSection({ username, self = false }: { username: string; self?: boolean }) {
-  const resetPw = useResetAccountPassword();
-  const [password, setPassword] = useState("");
-  const passwordCaps = useCapsLock();
-  const confirmCaps = useCapsLock();
-  const [confirm, setConfirm] = useState("");
-  const [pwError, setPwError] = useState<string | null>(null);
-  const [pwDone, setPwDone] = useState(false);
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwError(null);
-    setPwDone(false);
-    // Rejected, never repaired — see lib/credentials.ts.
-    const pwErr = newPasswordError(password);
-    if (pwErr) return setPwError(pwErr);
-    if (password !== confirm) return setPwError("Passwords do not match.");
-    resetPw.mutate(
-      { username, password },
-      {
-        onSuccess: () => {
-          setPassword("");
-          setConfirm("");
-          setPwDone(true);
-        },
-      },
-    );
-  };
-
+// The signed-in sys-admin changes their own password in Kratos's settings
+// flow, like everyone else (plan §3.3); the app never sees it.
+export function SelfPasswordSection() {
   return (
     <Section title="Password">
-      <form onSubmit={submit} className="flex flex-col gap-3">
-        <p className="text-sm text-[var(--muted-foreground)]">
-          {self
-            ? "Change your own password. You'll keep your current session."
-            : "Set a new password and share it with them directly — they can sign in with it immediately."}
-        </p>
-        <Field label="New password" error={passwordError(password) ?? undefined}>
-          <Input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-            {...passwordCaps.capsLockProps}
-          />
-          <CapsLockHint id={passwordCaps.hintId} show={passwordCaps.capsLockOn} />
-        </Field>
-        <Field label="Confirm password">
-          <Input
-            type="password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            autoComplete="new-password"
-            {...confirmCaps.capsLockProps}
-          />
-          <CapsLockHint id={confirmCaps.hintId} show={confirmCaps.capsLockOn} />
-        </Field>
-        {pwError ? <ErrorBanner>{pwError}</ErrorBanner> : null}
-        {resetPw.error ? <ErrorBanner>{explainError(resetPw.error.error)}</ErrorBanner> : null}
-        <div className="flex items-center gap-3">
-          <Button type="submit" variant="secondary" disabled={resetPw.isPending || !password}>
-            {resetPw.isPending ? "Saving…" : self ? "Change password" : "Set new password"}
-          </Button>
-          {pwDone ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Updated
-            </span>
-          ) : null}
-        </div>
-      </form>
+      <Hint>
+        You change your password on the Account security page. It asks for your current password
+        again if you signed in more than a few minutes ago.
+      </Hint>
+      <div>
+        <Link
+          href="/settings"
+          className="inline-flex h-9 items-center gap-2 rounded-xl border border-[var(--border)] px-4 text-sm font-medium transition-colors hover:bg-[var(--muted)]/60"
+        >
+          <ShieldCheck className="size-4" aria-hidden />
+          Account security
+        </Link>
+      </div>
     </Section>
+  );
+}
+
+// Reset an operating account's password (plan §3.3).
+export function PasswordSection({
+  username,
+  role,
+  email,
+}: {
+  username: string;
+  role: string;
+  email?: string | null;
+}) {
+  const reset = useResetAccountPassword();
+  return (
+    <Section title="Password">
+      <ResetPasswordFlow
+        accountRole={role}
+        email={email}
+        onReset={(emailSetupCode) => reset.mutateAsync({ username, emailSetupCode })}
+      />
+    </Section>
+  );
+}
+
+// Reset a doctor's password: the same flow on the doctor's endpoint.
+export function DoctorPasswordSection({
+  doctorId,
+  email,
+}: {
+  doctorId: number;
+  email?: string | null;
+}) {
+  const reset = useResetDoctorPassword();
+  return (
+    <Section title="Password">
+      <ResetPasswordFlow
+        accountRole="doctor"
+        email={email}
+        onReset={(emailSetupCode) => reset.mutateAsync({ id: doctorId, emailSetupCode })}
+      />
+    </Section>
+  );
+}
+
+/** Reset → confirm (and choose how the code goes out) → the setup code.
+ *  Nobody types the new password: the person chooses it with the code. */
+function ResetPasswordFlow({
+  accountRole,
+  email,
+  onReset,
+}: {
+  accountRole: string;
+  email?: string | null;
+  onReset: (emailSetupCode: boolean) => Promise<SetupCode>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [emailIt, setEmailIt] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [setup, setSetup] = useState<SetupCode | null>(null);
+
+  const run = async () => {
+    setPending(true);
+    setError(null);
+    try {
+      setSetup(await onReset(emailIt));
+      setConfirming(false);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? explainError(err.error)
+          : "Couldn't reach the server. Try again in a moment.",
+      );
+    } finally {
+      setPending(false);
+    }
+  };
+
+  if (setup) {
+    return (
+      <div className="flex flex-col gap-3">
+        <SetupCodeCard setup={setup} />
+        <div>
+          <Button variant="ghost" size="sm" onClick={() => setSetup(null)}>
+            Done
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!confirming) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Hint>
+          They&rsquo;re signed out everywhere and their current password stops working. They then
+          choose a new one with a one-time setup code.
+        </Hint>
+        <div>
+          <Button variant="secondary" onClick={() => setConfirming(true)}>
+            <KeyRound className="size-4" aria-hidden />
+            Reset password
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50/50 p-4">
+      <p className="text-sm font-medium text-rose-900">
+        Reset this password? They&rsquo;re signed out now, and can&rsquo;t sign in until they use
+        the setup code.
+      </p>
+      <EmailSetupCodeOption
+        accountRole={accountRole}
+        email={email}
+        checked={emailIt}
+        onChange={setEmailIt}
+      />
+      {error ? <ErrorBanner>{error}</ErrorBanner> : null}
+      <div className="flex gap-2">
+        <Button variant="destructive" size="sm" onClick={run} disabled={pending}>
+          {pending ? "Resetting…" : "Reset password"}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setConfirming(false);
+            setError(null);
+          }}
+          disabled={pending}
+        >
+          Cancel
+        </Button>
+      </div>
+    </div>
   );
 }
 
