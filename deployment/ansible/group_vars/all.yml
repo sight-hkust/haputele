@@ -25,6 +25,7 @@ operator_authorized_keys:
 # Container images.
 docker_image_backend: ghcr.io/sight-hkust/haputele-backend:latest
 docker_image_frontend: ghcr.io/sight-hkust/haputele-frontend:latest
+docker_image_caddy: caddy:2.11.9-alpine
 
 # Public-facing.
 domain: haputele.sightprojects.app

@@ -134,7 +134,8 @@ services:
   # at the image's default config path; /data persists ACME certs across restarts
   # so Caddy doesn't re-provision from Let's Encrypt (rate limits) every boot.
   caddy:
-    image: caddy:2-alpine
+    # Caddy with the rate-limit module (deployment/caddy/, #235).
+    image: ${DOCKER_IMAGE_CADDY}
     restart: unless-stopped
     volumes:
       - /opt/haputele/Caddyfile:/etc/caddy/Caddyfile:ro

@@ -15,3 +15,9 @@
 # wait for the "Build Docker images" workflow to go green first.
 docker_image_backend  = "ghcr.io/sight-hkust/haputele-backend:2611.0.0"
 docker_image_frontend = "ghcr.io/sight-hkust/haputele-frontend:2611.0.0"
+
+# Caddy (deployment/caddy/, #235) is pinned on its own: CI builds it only when
+# deployment/caddy/ changes and on release tags, so its tags don't follow every
+# app commit, and the image_tag override in deploy.yml leaves it alone. Pin the
+# :sha-<commit> of the build that landed it. Unset, it runs the stock Caddy of
+# the same release (variables.tf), which lacks the rate-limit module.
