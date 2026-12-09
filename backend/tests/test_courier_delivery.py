@@ -1,0 +1,298 @@
+"""Kratos's mail, delivered by the app (#222, plan §3.5, D24, D25).
+
+Kratos's HTTP courier posts each message to `POST /internal/kratos/courier`
+on the internal listener (the body is ory/kratos/courier.jsonnet). The app
+drops placeholder and suppressed addresses, renders its own template, logs
+the message in notification_log and sends it as it sends all mail: through
+Resend, or in dev over SMTP to Mailpit. Nothing here reaches a real mail
+service: `send_templated` is replaced, or smtplib is.
+"""
+import pytest
+from sqlalchemy import select, text
+
+from app.config import settings
+from app.database import SessionLocal
+from app.models import EmailSuppression, NotificationLog
+from tests.kratos_support import (  # noqa: F401  (fixtures)
+    HEADERS,
+    internal_client,
+    kratos_secret,
+)
+
+
+IDENTITY = "4a3c2b9e-5d61-4d1f-9a43-2d0f6b8e1c77"
+
+
+@pytest.fixture(autouse=True)
+def _clean_log():
+    db = SessionLocal()
+    try:
+        db.execute(text("DELETE FROM notification_log WHERE kind LIKE 'kratos.%'"))
+        db.execute(text("DELETE FROM email_suppressions"))
+        db.commit()
+    finally:
+        db.close()
+
+
+@pytest.fixture
+def sent(monkeypatch, email_env):
+    """Every send the courier makes, with Resend configured but replaced."""
+    calls = []
+
+    def fake(db, **kwargs):
+        calls.append(kwargs)
+        return f"fake-msg-{len(calls)}"
+
+    monkeypatch.setattr("app.services.courier.send_templated", fake)
+    return calls
+
+
+def _message(recipient="nimal@clinic.example", code="482913", **extra):
+    return {
+        "template_type": "recovery_code_valid",
+        "recipient": recipient,
+        "identity_id": IDENTITY,
+        "recovery_code": code,
+        "expires_in_minutes": 15,
+        **extra,
+    }
+
+
+def _post(client, body, headers=HEADERS):
+    return client.post("/internal/kratos/courier", json=body, headers=headers)
+
+
+def _log() -> list[NotificationLog]:
+    db = SessionLocal()
+    try:
+        rows = list(db.scalars(
+            select(NotificationLog).where(NotificationLog.kind.like("kratos.%")).order_by(NotificationLog.id)
+        ).all())
+        for row in rows:
+            db.expunge(row)
+        return rows
+    finally:
+        db.close()
+
+
+# ── the secret ───────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Kratos-Webhook-Secret": "nope"}])
+def test_a_message_without_the_secret_is_refused(internal_client, sent, headers):
+    r = _post(internal_client, _message(), headers=headers)
+    assert r.status_code == 401
+    assert sent == []
+    assert _log() == []
+
+
+# ── delivering a recovery code ───────────────────────────────────────
+
+
+def test_a_recovery_code_is_rendered_by_the_app_and_sent(internal_client, sent):
+    r = _post(internal_client, _message("Nimal@Clinic.Example"))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"outcome": "sent"}
+
+    [call] = sent
+    assert call["to"] == "nimal@clinic.example"
+    assert call["template"] == "kratos_recovery_code"
+    assert call["subject"] == "Your password reset code"
+    assert call["context"] == {"code": "482913", "expires_minutes": 15}
+    assert call["tags"] == {"kind": "kratos.recovery_code"}
+
+    [row] = _log()
+    assert row.kind == "kratos.recovery_code"
+    assert row.recipient == "nimal@clinic.example"
+    assert row.status == "sent"
+    assert row.resend_msg_id == "fake-msg-1"
+    # The code itself is never stored.
+    assert "482913" not in row.dedup_key
+
+
+def test_the_template_renders_the_code_and_its_lifetime():
+    from app.services.email import render
+
+    html, txt = render("kratos_recovery_code", code="482913", expires_minutes=15)
+    for body in (html, txt):
+        assert "482913" in body
+        assert "15 minutes" in body
+
+
+def test_kratos_retrying_a_sent_message_doesnt_send_it_twice(internal_client, sent):
+    assert _post(internal_client, _message()).json() == {"outcome": "sent"}
+    r = _post(internal_client, _message())
+    assert r.status_code == 200
+    assert r.json() == {"outcome": "duplicate"}
+    assert len(sent) == 1
+    assert len(_log()) == 1
+
+
+def test_a_new_code_for_the_same_address_is_a_new_message(internal_client, sent):
+    _post(internal_client, _message(code="111111"))
+    _post(internal_client, _message(code="222222"))
+    assert [c["context"]["code"] for c in sent] == ["111111", "222222"]
+    assert len(_log()) == 2
+
+
+def test_extra_fields_from_kratos_are_ignored(internal_client, sent):
+    r = _post(internal_client, _message(subject="Kratos's subject", body="Kratos's body"))
+    assert r.json() == {"outcome": "sent"}
+    assert sent[0]["subject"] == "Your password reset code"
+
+
+# ── what is never mailed ─────────────────────────────────────────────
+
+
+def test_a_placeholder_address_is_never_mailed(internal_client, sent):
+    # Kratos still posts for a placeholder address it knows [verified-live].
+    r = _post(internal_client, _message(f"nimal@{settings.PLACEHOLDER_EMAIL_DOMAIN}"))
+    assert r.status_code == 200
+    assert r.json() == {"outcome": "placeholder"}
+    assert sent == []
+    [row] = _log()
+    assert row.status == "placeholder"
+    assert row.resend_msg_id is None
+
+
+def test_a_suppressed_address_is_never_mailed(internal_client, sent):
+    db = SessionLocal()
+    db.add(EmailSuppression(email="bounced@clinic.example", reason="email.bounced"))
+    db.commit()
+    db.close()
+
+    r = _post(internal_client, _message("Bounced@clinic.example"))
+    assert r.json() == {"outcome": "suppressed"}
+    assert sent == []
+    assert _log()[0].status == "suppressed"
+
+
+def test_a_template_the_app_hasnt_designed_is_dropped(internal_client, sent):
+    r = _post(internal_client, _message(template_type="verification_code_valid"))
+    assert r.status_code == 200
+    assert r.json() == {"outcome": "unsupported"}
+    assert sent == []
+    assert _log()[0].kind == "kratos.verification_code_valid"
+
+
+def test_with_no_mail_configured_the_message_is_dropped_not_retried(
+    internal_client, monkeypatch,
+):
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "")
+    monkeypatch.setattr(settings, "SMTP_URL", "")
+    r = _post(internal_client, _message())
+    assert r.status_code == 200
+    assert r.json() == {"outcome": "not_configured"}
+    assert _log()[0].status == "not_configured"
+
+
+# ── failures ─────────────────────────────────────────────────────────
+
+
+def test_a_failed_send_is_a_502_and_kratos_retry_sends_it(internal_client, monkeypatch, email_env):
+    attempts = []
+
+    def flaky(db, **kwargs):
+        attempts.append(kwargs)
+        if len(attempts) == 1:
+            raise RuntimeError("resend is down")
+        return "fake-msg-ok"
+
+    monkeypatch.setattr("app.services.courier.send_templated", flaky)
+
+    r = _post(internal_client, _message())
+    assert r.status_code == 502
+    assert r.json()["detail"]["error"] == "mail_delivery_failed"
+    # The claim is released, so the retry isn't taken for a duplicate.
+    assert _log() == []
+
+    r = _post(internal_client, _message())
+    assert r.json() == {"outcome": "sent"}
+    assert len(attempts) == 2
+    assert _log()[0].resend_msg_id == "fake-msg-ok"
+
+
+@pytest.mark.parametrize("body", [
+    {"template_type": "recovery_code_valid"},
+    {"recipient": "a@clinic.example"},
+])
+def test_a_malformed_message_is_a_422(internal_client, sent, body):
+    r = _post(internal_client, body)
+    assert r.status_code == 422
+    assert sent == []
+
+
+# ── the dev transport: SMTP to Mailpit ───────────────────────────────
+
+
+class _FakeSMTP:
+    sent: list = []
+
+    def __init__(self, host, port, timeout=None):
+        self.host, self.port = host, port
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def send_message(self, msg):
+        _FakeSMTP.sent.append((self.host, self.port, msg))
+
+
+@pytest.fixture
+def smtp(monkeypatch):
+    _FakeSMTP.sent = []
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "")
+    monkeypatch.setattr(settings, "RESEND_FROM", "")
+    monkeypatch.setattr(settings, "SMTP_URL", "smtp://mailpit:1025")
+    monkeypatch.setattr("app.services.email.smtplib.SMTP", _FakeSMTP)
+    return _FakeSMTP.sent
+
+
+def test_without_resend_mail_goes_over_smtp_to_mailpit(internal_client, smtp):
+    r = _post(internal_client, _message())
+    assert r.json() == {"outcome": "sent"}
+
+    [(host, port, msg)] = smtp
+    assert (host, port) == ("mailpit", 1025)
+    assert msg["To"] == "nimal@clinic.example"
+    assert msg["Subject"] == "Your password reset code"
+    assert "haputele.local" in msg["From"]
+    text_part = msg.get_body(preferencelist=("plain",)).get_content()
+    html_part = msg.get_body(preferencelist=("html",)).get_content()
+    assert "482913" in text_part and "482913" in html_part
+    assert _log()[0].resend_msg_id == msg["Message-ID"]
+
+
+def test_smtp_never_sends_to_a_placeholder(internal_client, smtp):
+    _post(internal_client, _message(f"x@{settings.PLACEHOLDER_EMAIL_DOMAIN}"))
+    assert smtp == []
+
+
+def test_smtp_cant_schedule(smtp):
+    from datetime import datetime, timedelta, timezone
+
+    from fastapi import HTTPException
+
+    from app.services.email import send_email
+
+    db = SessionLocal()
+    try:
+        with pytest.raises(HTTPException) as exc:
+            send_email(
+                db, to="a@clinic.example", subject="s", html="<p>h</p>",
+                scheduled_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            )
+        assert exc.value.status_code == 422
+    finally:
+        db.close()
+    assert smtp == []
+
+
+def test_a_malformed_smtp_url_fails_the_send(internal_client, smtp, monkeypatch):
+    monkeypatch.setattr(settings, "SMTP_URL", "mailpit:1025")
+    r = _post(internal_client, _message())
+    assert r.status_code == 502
+    assert smtp == []
