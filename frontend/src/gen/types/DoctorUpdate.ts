@@ -8,7 +8,6 @@ export type DoctorUpdate = {
   familyName?: (string | null) | undefined;
   contact?: (string | null) | undefined;
   email?: (string | null) | undefined;
-  password?: (string | null) | undefined;
   slmcRegistrationNumber?: (string | null) | undefined;
   qualifications?: (string | null) | undefined;
   practitionerAddress?: (string | null) | undefined;

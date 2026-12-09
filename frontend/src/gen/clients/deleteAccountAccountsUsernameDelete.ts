@@ -20,8 +20,10 @@ type DeleteAccountAccountsUsernameDeleteResponses = {
 
 /**
  * `DELETE /accounts/{username}`
- * @description Hard-delete an operating account. Refuses (409 `account_in_use`) if
- * the account is FK-referenced by data it created — disable it instead.
+ * @description Hard-delete an operating account and then its identity. Refuses
+ * (409 `account_in_use`) if the account is FK-referenced by data it
+ * created — disable it instead. If the identity delete fails, the
+ * orphan maps to no account, so it can't sign in; reconcile removes it.
  * @summary Delete Account
  */
 export function deleteAccountAccountsUsernameDelete<ThrowOnError extends boolean = true>(options: Options<({

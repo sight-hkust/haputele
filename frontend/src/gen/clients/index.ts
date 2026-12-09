@@ -69,6 +69,7 @@ export { reissueInviteDoctorsDoctorIdInvitesPost } from './reissueInviteDoctorsD
 export { rejectDoctorDoctorsDoctorIdRejectPost } from './rejectDoctorDoctorsDoctorIdRejectPost'
 export { resendOpenInviteDoctorsInvitesInviteIdResendPost } from './resendOpenInviteDoctorsInvitesInviteIdResendPost'
 export { resendWebhookResendWebhookPost } from './resendWebhookResendWebhookPost'
+export { resetDoctorPasswordDoctorsDoctorIdResetPasswordPost } from './resetDoctorPasswordDoctorsDoctorIdResetPasswordPost'
 export { resetPasswordAccountsUsernameResetPasswordPost } from './resetPasswordAccountsUsernameResetPasswordPost'
 export { revokeConsentPatientsPatientIdConsentsRevokePost } from './revokeConsentPatientsPatientIdConsentsRevokePost'
 export { revokeOpenInviteDoctorsInvitesInviteIdDelete } from './revokeOpenInviteDoctorsInvitesInviteIdDelete'

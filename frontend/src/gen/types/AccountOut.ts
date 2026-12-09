@@ -3,6 +3,8 @@
 * Do not edit manually.
 */
 
+import type { SetupCodeOut } from './SetupCodeOut'
+
 export const accountOutRoleEnum = {
   admin: 'admin',
   healthworker: 'healthworker',
@@ -14,4 +16,5 @@ export type AccountOut = {
   username: string;
   email: string;
   role: AccountOutRoleEnumKey;
+  setup?: (SetupCodeOut | null) | undefined;
 }

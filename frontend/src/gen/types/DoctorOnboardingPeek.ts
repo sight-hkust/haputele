@@ -13,8 +13,10 @@
  *                  Frontend renders the slim password-only form.
  */
 export type DoctorOnboardingPeek = {
-  mode: string;
+  /**
+   * @default 'new'
+   */
+  mode?: 'new' | undefined;
   email: string;
   familyName?: (string | null) | undefined;
-  givenName?: (string | null) | undefined;
 }

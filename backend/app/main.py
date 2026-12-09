@@ -51,7 +51,6 @@ _COMMON_ERROR_RESPONSES = {
     409: {"model": ApiErrorResponse, "description": "Conflict"},
     422: {"model": ApiErrorResponse, "description": "Validation failed"},
     500: {"model": ApiErrorResponse, "description": "Internal server error"},
-    503: {"model": ApiErrorResponse, "description": "Kratos is unavailable"},
 }
 
 

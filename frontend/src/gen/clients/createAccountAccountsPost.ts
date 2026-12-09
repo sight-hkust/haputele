@@ -22,6 +22,8 @@ type CreateAccountAccountsPostResponses = {
 
 /**
  * `POST /accounts`
+ * @description Create an operating account and its identity, and issue the setup
+ * code the person uses to choose a password (plan §3.3, §3.4).
  * @summary Create Account
  */
 export function createAccountAccountsPost<ThrowOnError extends boolean = true>(options: Options<({

@@ -5,10 +5,11 @@
 
 import type { Options, Unwrappable, RequestResult } from '../.kubb/client'
 import type { ApiErrorResponse } from '../types/ApiErrorResponse'
+import type { DoctorOnboardingDone } from '../types/DoctorOnboardingDone'
 import { client, withUnwrap, resolveThrowOnError } from '../.kubb/client'
 
 type CompleteDoctorOnboardingTokenPostResponses = {
-  '204': unknown;
+  '200': DoctorOnboardingDone;
   '400': ApiErrorResponse;
   '401': ApiErrorResponse;
   '403': ApiErrorResponse;
@@ -20,15 +21,11 @@ type CompleteDoctorOnboardingTokenPostResponses = {
 
 /**
  * `POST /doctor-onboarding/{token}`
- * @description Consume the token. Body shape depends on the invite mode.
- * Rotation: {password}. We just set the new password on the existing
- * Account; Doctor row + approval state unchanged.
- * New doctor: full DoctorOnboardingSubmit. We create the Account and
- * Doctor row (approved_at = NULL — admin must approve next) and link
- * the invite. Doctor can NOT log in until the admin clicks Approve.
- * We dispatch on the actual invite mode (not on the payload shape) so
- * a doctor can't accidentally send a new-doctor payload to a rotation
- * invite or vice versa.
+ * @description Consume the token: create the identity, the Account and the Doctor
+ * row (approved_at = NULL — admin must approve next), link the invite,
+ * and return a setup code to this browser (plan §3.3). The doctor
+ * chooses a password with it, but can NOT sign in until the admin
+ * clicks Approve.
  * @summary Complete
  */
 export function completeDoctorOnboardingTokenPost<ThrowOnError extends boolean = true>(options: Options<({

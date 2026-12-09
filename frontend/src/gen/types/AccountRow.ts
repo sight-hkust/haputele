@@ -19,6 +19,7 @@ export type AccountRow = {
   fullName?: (string | null) | undefined;
   contact?: (string | null) | undefined;
   disabledAt: string | null;
+  setupCodeExpiresAt?: (string | null) | undefined;
   manageable: boolean;
   doctorActive?: (boolean | null) | undefined;
   doctorId?: (number | null) | undefined;
