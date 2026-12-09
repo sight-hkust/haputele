@@ -5,6 +5,7 @@ import { Building2, UserCog } from "lucide-react";
 import { Card } from "@/components/primitives/card";
 import { ApiErrorBanner } from "@/components/primitives/error-banner";
 import { PageHeader } from "@/components/primitives/page-header";
+import { GettingStarted } from "@/components/sysadmin/getting-started";
 import { SelfAccountSettings } from "@/components/sysadmin/self-account-form";
 import { SystemConfigForm } from "@/components/sysadmin/system-config-form";
 import { fmtDateTime } from "@/lib/format";
@@ -20,6 +21,8 @@ export default function SysAdminHome() {
         title="Your account & system."
         subtitle="Manage your own ops account and the clinic configuration."
       />
+
+      <GettingStarted />
 
       <section className="flex flex-col gap-4">
         <div className="flex items-center gap-2">

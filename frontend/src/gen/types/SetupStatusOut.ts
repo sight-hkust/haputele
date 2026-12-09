@@ -3,6 +3,17 @@
 * Do not edit manually.
 */
 
+export const setupStatusOutStateEnum = {
+  unclaimed: 'unclaimed',
+  claimed: 'claimed',
+  ready: 'ready',
+} as const;
+
+export type SetupStatusOutStateEnumKey = (typeof setupStatusOutStateEnum)[keyof typeof setupStatusOutStateEnum]
+
 export type SetupStatusOut = {
+  state: SetupStatusOutStateEnumKey;
   initialized: boolean;
+  kratosReady?: (boolean | null) | undefined;
+  oidcClientReady?: (boolean | null) | undefined;
 }

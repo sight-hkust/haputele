@@ -25,7 +25,11 @@ export type ScenarioOptions = {
   needsReconsent?: boolean;
   doctorStatus?: NonNullable<Doctor["onboardingStatus"]>;
   inviteMode?: "new" | "expired";
+  // First-run setup (§3.8). `initialized: false` is the same as unclaimed.
   initialized?: boolean;
+  setupState?: "unclaimed" | "claimed" | "ready";
+  // Kratos and Hydra still starting: the wizard waits before a claim.
+  servicesStarting?: boolean;
   sessionConsent?: boolean;
   livekitUnavailable?: boolean;
   captureExpired?: boolean;
@@ -74,7 +78,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
     : options.role === undefined
       ? "healthworker"
       : options.role;
-  let initialized = options.initialized ?? true;
+  let setupState = options.setupState ?? (options.initialized === false ? "unclaimed" : "ready");
   const state = structuredClone({
     patients: options.empty ? ([] as Patient[]) : [fixtures.patient],
     profile: fixtures.profile,
@@ -214,21 +218,28 @@ export function createHandlers(options: ScenarioOptions = {}) {
           hostname: "isolated-preview",
           commit: "synthetic",
         });
-      if (path === "/setup/status" && method === "GET") return json({ initialized });
+      if (path === "/setup/status" && method === "GET")
+        return json({
+          state: setupState,
+          initialized: setupState !== "unclaimed",
+          // Checked only until setup is complete (§3.8).
+          kratosReady: setupState === "ready" ? null : !options.servicesStarting,
+          oidcClientReady: setupState === "ready" ? null : !options.servicesStarting,
+        });
+      // The setup token is the only credential, in each body (§3.8).
       if (path === "/setup/verify-token" && method === "POST") {
+        if (setupState === "ready") return errorResponse("setup_already_completed", 409);
+        if ((await body()).token !== "storybook-setup-token")
+          return errorResponse("setup_token_invalid", 401);
+        return json({ state: setupState });
+      }
+      if (path === "/setup/claim" && method === "POST") {
         const input = await body();
+        if (setupState !== "unclaimed") return errorResponse("setup_already_claimed", 409);
         if (input.token !== "storybook-setup-token")
           return errorResponse("setup_token_invalid", 401);
-        return json({
-          setupSessionToken: "storybook-session",
-          expiresAt: new Date(Date.now() + 900000).toISOString(),
-        });
-      }
-      if (path === "/setup/initialize" && method === "POST") {
-        const input = await body();
-        initialized = true;
-        role = "sys-admin";
-        const admin = input.sysAdmin as { email?: string } | undefined;
+        setupState = "claimed";
+        const email = (input.sysAdmin as { email: string }).email.trim().toLowerCase();
         const institute = input.instituteIdentity as {
           name: string;
           addressLines: string[];
@@ -244,13 +255,20 @@ export function createHandlers(options: ScenarioOptions = {}) {
           exportTimezone: input.exportTimezone,
           masterConsentVersion: input.masterConsentVersion,
         });
-        return json({
-          ok: true,
-          username: admin?.email ? derivedUsername(admin.email) : "demo.sysadmin",
-          email: admin?.email ?? "demo.sysadmin@example.test",
-          role,
-          expiresAt: new Date(Date.now() + 28800000).toISOString(),
-        });
+        // The sys-admin's code is shown, never emailed (D25).
+        return json(
+          { username: derivedUsername(email), email, setup: setupCode() },
+          { status: 201 },
+        );
+      }
+      if (path === "/setup/reissue" && method === "POST") {
+        const input = await body();
+        if (setupState !== "claimed") return errorResponse("setup_not_claimed", 409);
+        if (input.token !== "storybook-setup-token")
+          return errorResponse("setup_token_invalid", 401);
+        const email =
+          typeof input.email === "string" ? input.email.trim().toLowerCase() : "ops@example.test";
+        return json({ username: "ops", email, setup: setupCode() });
       }
       if (path === "/auth/me" && method === "GET")
         return role

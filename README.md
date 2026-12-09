@@ -57,28 +57,44 @@ Use `./scripts/local-livekit down` to stop the stack and keep its volumes. The l
 
 ### First-run setup
 
-Until `/setup/initialize` succeeds, the API is **uninitialized**: every non-`/health`, non-`/setup/*`, non-`/docs|/redoc|/openapi.json` route returns `409 setup_required`. On a fresh `docker compose up` (empty volumes), the api container prints a banner to stdout with a one-time setup token, and also writes it to `/data/setup-token` inside the container:
+First-run setup names the sys-admin; it never signs anyone in (plan §3.8). It has three states:
 
-```bash
-docker compose logs api | grep -A1 "first-run setup token"
-# or
-docker compose exec api cat /data/setup-token
+```text
+unclaimed ──POST /setup/claim──▶ claimed ──sys-admin's first sign-in──▶ ready
 ```
 
-POST that token to `/setup/verify-token` to receive a 15-minute setup-session JWT, then POST the institute identity, sys-admin credentials, timezone, and master consent version to `/setup/initialize`. After init the token file is deleted and `/setup/*` routes (except `/setup/status`) return `409 setup_already_completed`. The exact request/response shapes are in Swagger at `/docs`.
+- **unclaimed:** only `/setup/*` (and `/health`, `/docs`, `/redoc`, `/openapi.json`, the webhooks) answer; everything else returns `409 setup_required`. On a fresh `docker compose up` (empty volumes), the api container prints a banner to stdout with a setup token, and also writes it to `/data/setup-token` inside the container:
+
+  ```bash
+  docker compose logs api | grep -A3 "setup token"
+  # or
+  docker compose exec api cat /data/setup-token
+  ```
+
+  Open `/setup` and paste it. The wizard waits until Kratos and the OIDC client are ready, then `POST /setup/claim` takes the token, the institute identity, the timezones, the master consent version and the sys-admin's email (no password). It creates the sys-admin's account and a setup code, shown once.
+- **claimed:** `/auth/*` opens too. The sys-admin enters the code on `/recovery`, chooses a password in Kratos, and signs in. The token still works until then: `POST /setup/reissue` gives a new code, optionally for a corrected email.
+- **ready:** the sys-admin's first sign-in completes setup. The token is spent and its file deleted; `/setup/*` (except `/setup/status`) returns `409 setup_already_completed`. The sys-admin's home has a getting-started checklist for the team's accounts.
+
+The request/response shapes are in Swagger at `/docs`.
+
+**Emergency access.** If the sys-admin is locked out, a shell on the server can give them a new setup code (it ends their sessions and their old password):
+
+```bash
+docker compose exec api python -m app.scripts.sysadmin_setup_code [--email new@clinic.example]
+```
 
 ### Default credentials
 
-There are no pre-seeded accounts by default — account creation is owned entirely by the first-run wizard and the sys-admin UI (the old `seed.py` was removed in favour of this flow). The sys-admin is created when the operator finishes the first-run wizard; everyone else is created afterwards:
+There are no pre-seeded accounts by default — account creation is owned entirely by the first-run wizard and the sys-admin UI (the old `seed.py` was removed in favour of this flow). Every account has a login email, and its username is derived from it. Nobody types a password into the app: each new account gets a setup code, and its person chooses a password in Kratos (D28).
 
-| Role         | Username          | Password                              | Created by |
-|--------------|-------------------|----------------------------------------|-----|
-| sys-admin    | (operator-chosen) | (operator-chosen, min 10 chars)        | `/setup/initialize` |
-| admin        | (operator-chosen) | (operator-chosen)                      | wizard stage 3 (optional) or `POST /accounts` (sys-admin only) |
-| healthworker | (operator-chosen) | (operator-chosen)                      | wizard stage 3 (optional) or `POST /accounts` (sys-admin or admin) |
-| doctor       | (operator-chosen) | (operator-chosen)                      | `POST /doctors` from the admin or sys-admin UI |
+| Role         | Created by |
+|--------------|-----|
+| sys-admin    | `POST /setup/claim`, in the first-run wizard |
+| admin        | `POST /accounts` (sys-admin only) |
+| healthworker | `POST /accounts` (sys-admin or admin) |
+| doctor       | an email invite, or `POST /doctors`, from the admin or sys-admin UI |
 
-All four roles are unified behind a single `/login` form — there are no role tabs. The backend looks up the account by username alone and the response carries the resolved role, which decides where the client lands.
+All four roles sign in on the same `/login` page, with their email, through Kratos and Hydra; the account's role decides where they land.
 
 **Who may create and manage whom.** `/accounts` serves both administrative roles, but the target roles each may touch are derived from the caller, not from a fixed list:
 
@@ -89,7 +105,7 @@ All four roles are unified behind a single `/login` form — there are no role t
 
 An admin gets no reach over `admin` or `sys-admin` rows — not create, not reset-password, not even roster visibility, since `GET /accounts` withholds those rows rather than flagging them. That boundary is the point: an admin able to mint admins or reset an admin's password would have promoted itself to sys-admin. Every endpoint derives its gate from `manageable_roles()` in `routers/accounts.py`, and `tests/test_account_role_matrix.py` checks the whole caller × target × endpoint grid.
 
-`sys-admin` is platform-administrative (logs, backups, observability) and is the **only** DB-enforced singleton (`accounts_one_sysadmin_idx`); it can only be minted by `/setup/initialize`, never by `/accounts`. As of migration `0007_relax_role_singletons`, **admin and healthworker are no longer singletons** — the operator can create as many of each as needed via the wizard or `POST /accounts`. (The old `accounts_one_admin_idx` / `accounts_one_healthworker_idx` indexes were a relic of the shared-kiosk `seed.py` era and have been dropped.)
+`sys-admin` is platform-administrative (logs, backups, observability) and is the **only** DB-enforced singleton (`accounts_one_sysadmin_idx`); it can only be minted by `/setup/claim`, never by `/accounts`. As of migration `0007_relax_role_singletons`, **admin and healthworker are no longer singletons** — the operator can create as many of each as needed via `POST /accounts`. (The old `accounts_one_admin_idx` / `accounts_one_healthworker_idx` indexes were a relic of the shared-kiosk `seed.py` era and have been dropped.)
 
 ### Common operations
 
@@ -140,7 +156,7 @@ Notable env vars (full schema and inline comments in `.env.example`):
 | Var | Purpose |
 |---|---|
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | Database init + composed into `DATABASE_URL` by `docker-compose.yml`. |
-| `JWT_SECRET` / `JWT_ALG` / `JWT_EXPIRE_MIN` | Token signing (HS256, 8 h default). Also signs the 15-min setup-session JWT. The JWT is delivered to the browser as an HttpOnly `session` cookie, not in the response body. |
+| `JWT_SECRET` / `JWT_ALG` / `JWT_EXPIRE_MIN` | Token signing (HS256, 8 h default). Also signs the short-lived sign-in-in-progress token. The JWT is delivered to the browser as an HttpOnly `session` cookie, not in the response body. |
 | `COOKIE_SECURE` / `COOKIE_SAMESITE` / `COOKIE_DOMAIN` | Session cookie attributes. `COOKIE_SECURE=true` is the safe default — browsers refuse to send `Secure` cookies over plain HTTP, so production deploys work out of the box; set to `false` only for local HTTP dev. `COOKIE_SAMESITE=lax` blocks cross-site CSRF vectors. `COOKIE_DOMAIN` empty means host-only cookies (recommended). |
 | `CORS_ALLOW_ORIGINS` | Comma-separated list of origins permitted to make credentialed requests. Empty (default) is correct when the frontend uses the built-in `/api` rewrite. Populate with explicit origins for cross-origin deploys — wildcard is forbidden in credentialed mode. |
 | `MASTER_CONSENT_VERSION` | First-run prefill default for the setup wizard. Runtime value lives in `system_config.master_consent_version` after init; this env var is **not** consulted at request time post-init. |
@@ -155,7 +171,7 @@ Notable env vars (full schema and inline comments in `.env.example`):
 
 ### Runtime configuration after init
 
-Env/YAML config covers secrets and pre-boot infrastructure (DB URL, JWT secret, LiveKit keys, S3 endpoint/credentials, host ports). Everything else — institute identity, app timezone, export timezone, master consent version — is operator-set during `/setup/initialize` and persisted in the `system_config` table. Consumers read from the cached `LiveConfig` (`backend/app/services/system_config.py`); the env vars `MASTER_CONSENT_VERSION` / `APP_TIMEZONE` only exist now to prefill the setup wizard's form.
+Env/YAML config covers secrets and pre-boot infrastructure (DB URL, JWT secret, LiveKit keys, S3 endpoint/credentials, host ports). Everything else — institute identity, app timezone, export timezone, master consent version — is operator-set during first-run setup (`/setup/claim`) and persisted in the `system_config` table. Consumers read from the cached `LiveConfig` (`backend/app/services/system_config.py`); the env vars `MASTER_CONSENT_VERSION` / `APP_TIMEZONE` only exist now to prefill the setup wizard's form.
 
 ## Hosting
 
@@ -168,9 +184,9 @@ The compose stack is portable — copy this directory to any Docker host and run
 - `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` and a real `LIVEKIT_URL` (LiveKit Cloud or self-hosted). Point your LiveKit project's webhook at `POST /livekit/webhook` so meetings auto-finalise when a room closes.
 - Object storage: set `S3_ENDPOINT_URL` to your S3 endpoint (or empty for AWS S3), a real `S3_BUCKET`, and real `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`. The bundled `rustfs` container is **dev-only** — don't expose it as your production store.
 
-No admin/healthworker accounts are auto-created — the sys-admin is created through `/setup/initialize`, and admin/healthworker accounts are created afterwards via the wizard's optional stage 3 or `POST /accounts`.
+No admin/healthworker accounts are auto-created — the sys-admin is created through `/setup/claim`, and admin/healthworker accounts are created afterwards from the sys-admin's getting-started checklist or `POST /accounts`.
 
-After deploy, run through the first-run wizard from a trusted machine. The setup token is printed to the api container's stdout and written to `/data/setup-token` (in the `api_data` named volume); a single `/setup/initialize` POST seals the system and the token becomes invalid.
+After deploy, run through the first-run wizard from a trusted machine. The setup token is printed to the api container's stdout and written to `/data/setup-token` (in the `api_data` named volume); it works until the sys-admin's first sign-in, then becomes invalid.
 
 ### Automated AWS deployment (Terraform + Ansible)
 

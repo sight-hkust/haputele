@@ -52,6 +52,11 @@ export const SystemConfiguration: Story = {
   args: { path: "/sysadmin" },
   parameters: scenario({ role: "sys-admin" }),
 };
+// Just after first-run setup: no team yet, so the getting-started checklist shows.
+export const SystemGettingStarted: Story = {
+  args: { path: "/sysadmin" },
+  parameters: scenario({ role: "sys-admin", empty: true }),
+};
 export const SystemConfigurationError: Story = {
   args: { path: "/sysadmin" },
   parameters: scenario({ role: "sys-admin", error: true }),

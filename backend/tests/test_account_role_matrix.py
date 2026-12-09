@@ -20,6 +20,7 @@ and test_sysadmin_account_management.py (lifecycle detail).
 import pytest
 
 from tests.cookies import sign_in
+from tests.setup_support import sysadmin_signed_in
 
 
 PASSWORD = "correct-horse-battery-staple"
@@ -35,30 +36,9 @@ def _csrf(client) -> dict[str, str]:
     return {"X-CSRF-Token": token}
 
 
-def _init_body() -> dict:
-    return {
-        "sysAdmin": {"email": "ops@clinic.example", "password": PASSWORD},
-        "instituteIdentity": {
-            "name": "HapuTele Demo Clinic",
-            "addressLines": ["12 Test Lane", "Colombo 03"],
-            "contactPhone": "+94 11 555 0100",
-            "contactEmail": "ops@example.com",
-        },
-        "appTimezone": "Asia/Colombo",
-        "exportTimezone": "Asia/Colombo",
-        "masterConsentVersion": "v1",
-    }
-
-
 def _initialize_and_login_sysadmin(client, seeded_setup_token):
-    r = client.post("/setup/verify-token", json={"token": seeded_setup_token})
-    assert r.status_code == 200
-    r = client.post(
-        "/setup/initialize",
-        json=_init_body(),
-        headers={"Authorization": f"Bearer {r.json()['setupSessionToken']}"},
-    )
-    assert r.status_code == 201
+    """Claim first-run setup and sign in as the sys-admin, `ops` (§3.8)."""
+    sysadmin_signed_in(client, seeded_setup_token)
 
 
 def _create(client, username, role):

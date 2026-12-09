@@ -55,7 +55,7 @@ from ..security import (
     set_session_cookies,
     verify_password,
 )
-from ..services import auth_events, oidc
+from ..services import auth_events, first_run, oidc
 from ..services.identity import IdentityError, IdentityProvider, get_identity_provider
 from ..services.oidc import (
     ChallengeAlreadyHandled,
@@ -296,9 +296,9 @@ def callback(
     kratos_session_ends = datetime.fromtimestamp(claims["auth_time"], tz=timezone.utc) + timedelta(
         minutes=settings.KRATOS_SESSION_LIFESPAN_MIN
     )
+    minted_version = account.session_version
     token, expires = create_token(
-        account.username, account.role, account.session_version,
-        expires_at=kratos_session_ends,
+        account.username, account.role, minted_version, expires_at=kratos_session_ends,
     )
     max_age = int((expires - now).total_seconds())
     if max_age < _MIN_SESSION_SECONDS:
@@ -308,12 +308,32 @@ def callback(
         _logger.warning("sign-in by %s: Kratos session too old (auth_time)", account.username)
         return fail(SIGN_IN_EXPIRED, subject, account)
 
+    # The sys-admin's first sign-in ends first-run setup (§3.8). Before any
+    # write: it waits for the setup lock, and a re-issue holding that lock
+    # may need this account's row (an undetectable deadlock, as the lock is
+    # on another connection).
+    try:
+        completed_setup = first_run.complete_on_sign_in(
+            db, account, subject=subject, session_version=minted_version,
+        )
+    except first_run.SignInVoided:
+        db.rollback()
+        _logger.warning("sign-in by %s voided by a setup-code re-issue", account.username)
+        return fail(SIGN_IN_EXPIRED, subject, account)
     amr = claims.get("amr")
     auth_events.record(
         db, auth_events.SIGNED_IN, account=account, actor=account.username,
         detail={"amr": amr} if isinstance(amr, list) else None,
     )
     db.commit()
+    if completed_setup:
+        try:
+            first_run.after_completion(db)
+            _logger.info("first-run setup complete: %s signed in", account.username)
+        except Exception:
+            # Setup is complete in the database; the gate here opens at the
+            # next sys-admin sign-in, or a restart.
+            _logger.exception("first-run setup complete, but the config reload failed")
     response = RedirectResponse(oidc.app_url(next_path), status_code=303)
     set_session_cookies(
         response,

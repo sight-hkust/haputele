@@ -88,7 +88,22 @@ export const SignInServiceDown: Story = {
 };
 export const FirstRunSetup: Story = {
   args: { path: "/setup" },
-  parameters: scenario({ role: null, path: "/setup", initialized: false }),
+  parameters: scenario({ role: null, path: "/setup", setupState: "unclaimed" }),
+};
+// A fresh deploy: the wizard waits for Kratos and Hydra before a claim.
+export const FirstRunSetupWaitingForServices: Story = {
+  args: { path: "/setup" },
+  parameters: scenario({
+    role: null,
+    path: "/setup",
+    setupState: "unclaimed",
+    servicesStarting: true,
+  }),
+};
+// Claimed: the sys-admin signs in, or gets a new code with the token.
+export const FirstRunSetupClaimed: Story = {
+  args: { path: "/setup" },
+  parameters: scenario({ role: null, path: "/setup", setupState: "claimed" }),
 };
 export const NewDoctorOnboarding: Story = {
   args: { path: "/doctor-onboarding/storybook-invite" },

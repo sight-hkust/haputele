@@ -204,17 +204,6 @@ def test_a_token_of_another_type_is_not_a_session(client, healthworker_account):
     assert _code(r) == "invalid_token"
 
 
-def test_a_session_token_is_not_a_setup_token(client, seeded_setup_token):
-    from app.routers.setup import SETUP_JWT_ROLE, SETUP_JWT_SUBJECT
-
-    token = _jwt({"sub": SETUP_JWT_SUBJECT, "role": SETUP_JWT_ROLE,
-                  "typ": "session", "sv": 0, "exp": _in(30)})
-    r = client.post("/setup/initialize", json={},
-                    headers={"Authorization": f"Bearer {token}"})
-    assert r.status_code == 401
-    assert _code(r) == "setup_session_invalid"
-
-
 # ── what ends a session ─────────────────────────────────────────────
 
 

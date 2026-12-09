@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     # is rejected because `allow_credentials=True` forbids it.
     CORS_ALLOW_ORIGINS: str = ""  # comma-separated; empty = no cross-origin
 
-    # First-run wizard prefill defaults. After /setup/initialize succeeds,
+    # First-run wizard prefill defaults. After /setup/claim succeeds,
     # runtime config (timezones, master_consent_version) is read from the
     # system_config table; these env vars are NOT consulted at request
     # time. See backend/app/services/system_config.py.

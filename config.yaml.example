@@ -44,7 +44,7 @@ KRATOS_SESSION_LIFESPAN_MIN: 480
 
 # --- First-run seed defaults ---
 # Only consulted by the /setup wizard and seed.py; runtime reads from the
-# system_config DB row after /setup/initialize succeeds.
+# system_config DB row after /setup/claim succeeds.
 ADMIN_USERNAME: admin
 ADMIN_PASSWORD: admin
 HEALTHWORKER_USERNAME: healthworker

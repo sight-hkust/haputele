@@ -134,10 +134,12 @@ def identity():
     Request it by name to inspect identities or make calls fail:
     `identity.fail.add("create")`.
     """
+    from app.routers.setup import clear_readiness_cache
     from app.services.identity import FakeIdentityProvider, set_identity_provider
 
     fake = FakeIdentityProvider()
     set_identity_provider(fake)
+    clear_readiness_cache()  # /setup/status caches Kratos's readiness
     yield fake
     set_identity_provider(None)
 
@@ -212,7 +214,7 @@ def _wipe_setup_state():
         # Reset system_config to uninitialized.
         db.execute(text(
             "UPDATE system_config SET "
-            "  initialized_at = NULL, institute_name = NULL, "
+            "  initialized_at = NULL, setup_completed_at = NULL, institute_name = NULL, "
             "  institute_address_lines = NULL, institute_contact_phone = NULL, "
             "  institute_contact_email = NULL, app_timezone = NULL, "
             "  export_timezone = NULL, master_consent_version = NULL, "
@@ -314,6 +316,7 @@ def _initialize_system_directly(db) -> None:
     db.execute(text(
         "UPDATE system_config SET "
         "  initialized_at = NOW(), "
+        "  setup_completed_at = NOW(), "
         "  institute_name = 'Test Clinic', "
         "  institute_address_lines = '[\"Test St\"]'::jsonb, "
         "  institute_contact_phone = '+94 11 000 0000', "

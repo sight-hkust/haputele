@@ -79,6 +79,8 @@ class FakeHydra:
     # (kind, challenge, body) for every accept or reject, in order.
     answers: list[tuple[str, str, Any]] = field(default_factory=list)
     requests: list[httpx.Request] = field(default_factory=list)
+    # OAuth2 clients registered, as the hydra-client job leaves them.
+    clients: set[str] = field(default_factory=lambda: {CLIENT_ID})
 
     @property
     def transport(self) -> httpx.MockTransport:
@@ -182,6 +184,10 @@ class FakeHydra:
             return self._token(request)
         if base == ADMIN_URL and path.startswith("/admin/oauth2/auth/requests/"):
             return self._admin(request, path.removeprefix("/admin/oauth2/auth/requests/"))
+        if base == ADMIN_URL and path.startswith("/admin/clients/") and request.method == "GET":
+            client_id = path.removeprefix("/admin/clients/")
+            if client_id in self.clients:
+                return httpx.Response(200, json={"client_id": client_id})
         return httpx.Response(404, json={"error": "not_found"})
 
     def _token(self, request: httpx.Request) -> httpx.Response:
