@@ -145,8 +145,8 @@ services:
       db:
         condition: service_healthy
 
-  # One-shot: the kratos and hydra roles and databases (init-databases.sh).
-  # In the `setup` profile, so only the playbook runs it.
+  # One-shot: the app's, Kratos's and Hydra's roles and databases
+  # (init-databases.sh). In the `setup` profile, so only the playbook runs it.
   db-init:
     profiles: [setup]
     image: postgres:16-alpine
@@ -155,6 +155,8 @@ services:
       PGUSER: ${POSTGRES_USER}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB}
+      APP_DB_USER: ${APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
       KRATOS_DB_PASSWORD: ${KRATOS_DB_PASSWORD}
       HYDRA_DB_PASSWORD: ${HYDRA_DB_PASSWORD}
     volumes:

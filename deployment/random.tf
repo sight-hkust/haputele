@@ -12,6 +12,13 @@ resource "random_password" "postgres" {
   special = false
 }
 
+# The app's own database role (#238). Alphanumeric, so DATABASE_URL needs no
+# escaping. Rotating it is safe: init-databases.sh sets it on every deploy.
+resource "random_password" "app_db" {
+  length  = 32
+  special = false
+}
+
 resource "random_password" "jwt_secret" {
   length  = 48
   special = false

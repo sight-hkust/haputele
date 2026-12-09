@@ -17,9 +17,15 @@ variable "postgres_db" {
 }
 
 variable "postgres_user" {
-  description = "PostgreSQL user"
+  description = "PostgreSQL superuser, the postgres image's POSTGRES_USER. Kept for maintenance; the app connects as app_db_user (#238)."
   type        = string
   default     = "hapu"
+}
+
+variable "app_db_user" {
+  description = "The app's own PostgreSQL role: owns the app database, not a superuser (#238, plan §8.2). DATABASE_URL connects as it."
+  type        = string
+  default     = "haputele_app"
 }
 
 variable "postgres_password" {

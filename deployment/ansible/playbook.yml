@@ -237,8 +237,10 @@
             chdir: "{{ app_dir }}"
           changed_when: false
 
-        # Idempotent; also sets the roles' passwords from .env again.
-        - name: Create the kratos and hydra roles and databases
+        # Idempotent; also sets the roles' passwords from .env again, and
+        # gives the app's role the app database before `up` starts the api
+        # with it (#238).
+        - name: Create the app, kratos and hydra roles and databases
           ansible.builtin.command:
             cmd: docker compose --env-file .env -f docker-compose.prod.yml run --rm db-init
             chdir: "{{ app_dir }}"
