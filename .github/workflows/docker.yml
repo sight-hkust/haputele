@@ -17,10 +17,13 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Cancel an in-flight run when a newer commit lands on the same ref.
+# Cancel an in-flight PR run when a newer commit lands on the same PR. Runs
+# for main and tags finish: every one pushes images tagged with its commit,
+# and a cancelled Caddy build wouldn't run again, because the next push's
+# path filter sees no change under deployment/caddy/ (#235).
 concurrency:
   group: docker-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
