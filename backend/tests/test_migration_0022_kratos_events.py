@@ -2,8 +2,9 @@
 
 - `accounts.sessions_revoked_at`: existing rows stay NULL (never accounted
   for, so reconcile signs them out once), new rows default to the insert.
+- `accounts.own_password_write_at`.
 - `auth_events` and its indexes.
-- `notification_log.status`.
+- `notification_log.status` and `claimed_at`.
 """
 from tests.migrations import alembic_output, connect, run_alembic, scratch_db  # noqa: F401  (fixture)
 
@@ -47,7 +48,8 @@ def test_auth_events_and_notification_status_are_created(scratch_db):
         "id", "occurred_at", "event", "username", "kratos_identity_id", "actor",
         "reason", "detail", "ip", "request_id",
     } <= _columns(scratch_db, "auth_events")
-    assert "status" in _columns(scratch_db, "notification_log")
+    assert {"status", "claimed_at"} <= _columns(scratch_db, "notification_log")
+    assert "own_password_write_at" in _columns(scratch_db, "accounts")
     indexes = {r[0] for r in _query(
         scratch_db, "SELECT indexname FROM pg_indexes WHERE tablename = 'auth_events'",
     )}
@@ -63,8 +65,8 @@ def test_auth_events_and_notification_status_are_created(scratch_db):
 def test_downgrade_removes_it_all_and_upgrade_comes_back(scratch_db):
     _ok(run_alembic(scratch_db, "upgrade", "head"))
     _ok(run_alembic(scratch_db, "downgrade", _REV_0021))
-    assert "sessions_revoked_at" not in _columns(scratch_db, "accounts")
-    assert "status" not in _columns(scratch_db, "notification_log")
+    assert not {"sessions_revoked_at", "own_password_write_at"} & _columns(scratch_db, "accounts")
+    assert not {"status", "claimed_at"} & _columns(scratch_db, "notification_log")
     assert _columns(scratch_db, "auth_events") == set()
     _ok(run_alembic(scratch_db, "upgrade", "head"))
-    assert "sessions_revoked_at" in _columns(scratch_db, "accounts")
+    assert {"sessions_revoked_at", "own_password_write_at"} <= _columns(scratch_db, "accounts")

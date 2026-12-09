@@ -30,8 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import Account, Doctor
-from .identity import IdentityConflict, IdentityError, IdentityProvider
-from .sessions import note_own_password_write
+from .identity import IdentityConflict, IdentityError, IdentityProvider, IdentityRecord
 
 
 _logger = logging.getLogger("haputele.accounts")
@@ -245,38 +244,69 @@ def login_email_change(
     """Change the login email in Kratos and in the app; the block commits.
 
     Kratos first, so a taken address fails before anything changes here.
-    If the block raises, the identity gets its old address back. Raises
+    The write moves the password's `updated_at`, so it goes through
+    `kratos_events.write_email`, which keeps the reconcile job (#222) from
+    taking it for a password. A password change it finds on the way is
+    applied with the block's commit (D26).
+
+    If the block raises, the identity gets its old address back, and that
+    is recorded in a commit of its own, since the block's is lost. Raises
     `EmailTaken`.
     """
+    # Imported here: kratos_events → doctor_invites → this module.
+    from . import auth_events
+    from .kratos_events import write_email
+
     if email == account.email:
         yield
         return
     old = account.email
     change_email(db, account, email)
     identity_id = account.kratos_identity_id
+    before: IdentityRecord | None = None
     if identity_id is not None:
-        # The email is the password's identifier, so the change moves
-        # credentials.password.updated_at [verified-live, #222]: read it
-        # first, so the reconcile job (#222) can tell this from a password
-        # change (sessions.note_own_password_write).
-        before = idp.get(identity_id)
         try:
-            idp.set_email(identity_id, email)
+            # A password change found here was made in Kratos, discovered
+            # on reading it: recorded as Kratos's, like the webhook's.
+            before = write_email(db, idp, account, email, actor=auth_events.ACTOR_KRATOS).before
         except IdentityConflict as exc:
             raise EmailTaken from exc
-        note_own_password_write(account, before.password_changed_at if before else None)
     try:
         yield
     except BaseException:
-        if identity_id is not None and old is not None:
-            try:
-                idp.set_email(identity_id, old)
-            except IdentityError:
-                _logger.exception(
-                    "identity %s kept %r although the app rolled back to %r",
-                    identity_id, email, old,
-                )
+        if identity_id is not None:
+            _put_email_back(db, idp, account, identity_id, old, before)
         raise
+
+
+def _put_email_back(
+    db: Session, idp: IdentityProvider, account: Account, identity_id: uuid.UUID,
+    old: str | None, before: IdentityRecord | None,
+) -> None:
+    """The block of `login_email_change` raised after Kratos took the new
+    address. Give the identity its old address back, and record, in a
+    commit of its own, what the block's lost commit would have: that both
+    writes were the app's own, and any password change found before them.
+    Otherwise the reconcile job would take the writes for a password."""
+    from . import auth_events
+    from .kratos_events import apply_password_change, note_own_write
+
+    db.rollback()
+    if old is not None:
+        try:
+            idp.set_email(identity_id, old)
+        except IdentityError:
+            _logger.exception(
+                "identity %s kept the new address although the app rolled back", identity_id,
+            )
+    try:
+        if before is not None:
+            apply_password_change(db, account, before, actor=auth_events.ACTOR_KRATOS)
+        note_own_write(idp, account)
+        db.commit()
+    except Exception:
+        db.rollback()
+        _logger.exception("couldn't record the app's own writes to identity %s", identity_id)
 
 
 def after_commit(what: str, action: Callable[[], None]) -> bool:

@@ -297,12 +297,16 @@ def test_an_email_change_doesnt_sign_the_person_out(admin, identity):
 def test_an_email_change_doesnt_hide_a_missed_password_change(admin, identity):
     # The person changed their password and the webhook was lost; then an
     # admin changed their email before reconcile ran.
+    # The change reads the identity first and ends the sessions itself.
     identity_id = add_account(identity, "nimal", sessions_revoked_at=_ago(hours=1))
     identity.set_password(identity_id, at=_ago(minutes=2))
+    version = get_account("nimal").session_version
 
     _change_email(admin, "nimal", "nimal.new@clinic.example")
 
-    assert _run(identity).sessions_revoked == ["nimal"]
+    assert get_account("nimal").session_version == version + 1
+    assert _run(identity).sessions_revoked == []
+    assert get_account("nimal").session_version == version + 1
 
 
 def test_a_reset_doesnt_leave_reconcile_a_password_to_revoke_again(admin, identity):
@@ -313,6 +317,123 @@ def test_a_reset_doesnt_leave_reconcile_a_password_to_revoke_again(admin, identi
                    headers={"X-CSRF-Token": admin.cookies.get("csrf_token")})
     assert r.status_code == 200, r.text
     assert _run(identity).sessions_revoked == []
+
+
+# ── the app's own email writes don't end "awaiting setup" ────────────
+# Kratos moves the password's updated_at on any email change
+# [verified-live]: an admin correcting the address of someone who hasn't
+# chosen a password yet mustn't look like them choosing one.
+
+
+def _csrf(client) -> dict[str, str]:
+    return {"X-CSRF-Token": client.cookies.get("csrf_token")}
+
+
+def test_correcting_the_email_of_someone_awaiting_setup_doesnt_end_it(admin, identity, auth_trail):
+    issued = _ago(minutes=30)
+    identity_id = add_account(identity, "nimal", setup_code_issued_at=issued)
+
+    _change_email(admin, "nimal", "nimal.new@clinic.example")
+
+    report = _run(identity)
+    assert report.setups_completed == [] and report.sessions_revoked == []
+    assert get_account("nimal").setup_code_issued_at == issued
+    assert "setup_code_used" not in [e.event for e in auth_trail("nimal")]
+    # Choosing a password afterwards still ends it.
+    identity.set_password(identity_id)
+    assert _run(identity).setups_completed == ["nimal"]
+
+
+def test_correcting_a_doctors_email_doesnt_use_up_their_rotation_invite(admin, identity):
+    identity_id, doctor_id = add_doctor(identity, "dr_perera")
+    invite = add_rotation_invite(doctor_id, created_at=_ago(minutes=30))
+
+    r = admin.patch(f"/doctors/{doctor_id}", json={"email": "perera.new@clinic.example"},
+                    headers=_csrf(admin))
+    assert r.status_code == 200, r.text
+
+    assert _run(identity).setups_completed == []
+    assert get_invite(invite).consumed_at is None
+    listed = admin.get("/doctors").json()
+    assert next(d["onboardingStatus"] for d in listed if d["id"] == doctor_id) == "awaiting_setup"
+    identity.set_password(identity_id)
+    assert _run(identity).setups_completed == ["dr_perera"]
+    assert get_invite(invite).consumed_at is not None
+
+
+def test_a_password_chosen_before_an_email_correction_still_ends_setup(admin, identity):
+    # The webhook was lost, and the admin corrected the email before
+    # reconcile ran: the app's write mustn't hide the password.
+    identity_id = add_account(identity, "nimal", setup_code_issued_at=_ago(minutes=30))
+    identity.set_password(identity_id, at=_ago(minutes=2))
+
+    _change_email(admin, "nimal", "nimal.new@clinic.example")
+    _run(identity)
+
+    assert get_account("nimal").setup_code_issued_at is None
+
+
+def test_a_failed_email_change_isnt_taken_for_a_password(admin, identity, monkeypatch):
+    # The commit fails after Kratos took the new address, so the app puts
+    # the old one back: two writes of its own, neither a password.
+    from app.services.accounts import EmailTaken
+
+    issued = _ago(minutes=30)
+    identity_id = add_account(identity, "nimal", setup_code_issued_at=issued)
+    version = get_account("nimal").session_version
+
+    def lost(db):
+        db.rollback()
+        raise EmailTaken
+
+    monkeypatch.setattr("app.routers.accounts.commit", lost)
+    r = admin.patch("/accounts/nimal", json={"email": "nimal.new@clinic.example"}, headers=_csrf(admin))
+    assert r.status_code == 422
+    assert identity.identities[identity_id].email == "nimal@clinic.example"
+
+    report = _run(identity)
+    assert report.setups_completed == [] and report.sessions_revoked == []
+    after = get_account("nimal")
+    assert after.setup_code_issued_at == issued
+    assert after.session_version == version
+    assert after.email == "nimal@clinic.example"
+
+
+def test_restoring_the_email_of_someone_awaiting_setup_doesnt_end_it(identity):
+    issued = _ago(minutes=30)
+    identity_id = add_account(identity, "nimal", email="nimal@clinic.example", setup_code_issued_at=issued)
+    # Drift without a password write (Kratos kept an address the app rolled back).
+    identity.identities[identity_id].email = "stale@clinic.example"
+
+    assert _run(identity).emails_restored == ["nimal"]
+    report = _run(identity)
+    assert report.setups_completed == [] and report.sessions_revoked == []
+    assert get_account("nimal").setup_code_issued_at == issued
+
+
+def test_a_password_change_after_the_listing_isnt_hidden_by_the_email_restore(identity, monkeypatch):
+    # The run lists every identity first and works from that snapshot. A
+    # password changed after the listing (its webhook lost) must still end
+    # the sessions, although the restore moves updated_at past it.
+    identity_id = add_account(identity, "nimal", email="nimal@clinic.example",
+                              sessions_revoked_at=_ago(hours=1))
+    identity.identities[identity_id].email = "stale@clinic.example"
+    version = get_account("nimal").session_version
+    listing = identity.list_all
+
+    def list_then_change():
+        records = list(listing())
+        identity.set_password(identity_id)
+        return iter(records)
+
+    monkeypatch.setattr(identity, "list_all", list_then_change)
+    first = _run(identity)
+    monkeypatch.setattr(identity, "list_all", listing)
+    second = _run(identity)
+
+    assert first.emails_restored == ["nimal"]
+    assert "nimal" in first.sessions_revoked + second.sessions_revoked
+    assert get_account("nimal").session_version == version + 1
 
 
 # ── identities with no account ───────────────────────────────────────

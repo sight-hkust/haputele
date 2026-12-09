@@ -81,8 +81,10 @@ class IdentityRecord:
     a password credential, a password-less one too, and the two are equal
     until the credential is first written [verified-live, #222]. Then
     `updated_at` moves whenever it's written: a password set in the
-    settings flow or after a recovery, an admin `PUT`, and any change of
-    the email, which is its identifier [verified-live, #222].
+    settings flow or after a recovery, and any change of the email, which
+    is its identifier. An admin `PUT` of a password recreates the
+    credential instead, so both move and it reads as never written; the
+    app makes none [verified-live, #222].
     """
     id: uuid.UUID
     email: str | None

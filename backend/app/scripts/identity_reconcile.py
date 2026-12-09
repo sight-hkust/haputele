@@ -15,13 +15,16 @@ fails. This job converges whatever is left, every 5 minutes:
    webhook leaves app sessions alive for at most one interval. A credential
    never written since its identity was created (its `updated_at` equals its
    `created_at`) holds no chosen password: a new account, or one a reset has
-   just replaced with a new identity (#220). "Awaiting setup" ends here too,
-   as in the webhook (services/kratos_events.py).
+   just replaced with a new identity (#220). Nor does one the app's own
+   email write moved last (`accounts.own_password_write_at`). "Awaiting
+   setup" ends here too, as in the webhook (services/kratos_events.py).
 2. **Kratos's state** follows the app: an identity is active unless its
    account is disabled or its doctor is deactivated or rejected (a disable
    or enable whose Kratos write failed).
 3. **Kratos's email** follows `accounts.email` (an email change whose
-   rollback couldn't put Kratos's copy back).
+   rollback couldn't put Kratos's copy back). The identity is read again
+   just before, so the write can't hide a password changed since the
+   listing.
 4. **Identities with no account** are deleted, once older than
    IDENTITY_RECONCILE_ORPHAN_GRACE_MINUTES (a create makes the identity just
    before its commit): what's left of a delete, a rejection or a purge
@@ -72,8 +75,7 @@ from app.services.identity import (
     IdentityUnavailable,
     get_identity_provider,
 )
-from app.services.kratos_events import account_for, end_setup_if_done
-from app.services.sessions import note_own_password_write, revoke_sessions
+from app.services.kratos_events import account_for, apply_password_change, write_email
 
 
 _logger = logging.getLogger("haputele.identity_reconcile")
@@ -134,14 +136,12 @@ def _converge(
 ) -> None:
     username = account.username
 
-    # 1. A password change the app hasn't accounted for (D26).
-    changed = identity.password_changed_at
-    if changed is not None and (
-        account.sessions_revoked_at is None or changed > account.sessions_revoked_at
-    ):
-        revoke_sessions(account, reason=auth_events.PASSWORD_CHANGED, actor=ACTOR)
+    # 1. A password change the app hasn't accounted for (D26), and the end
+    # of "awaiting setup".
+    revoked, setup_done = apply_password_change(db, account, identity, actor=ACTOR)
+    if revoked:
         report.sessions_revoked.append(username)
-    if end_setup_if_done(db, account, identity, actor=ACTOR):
+    if setup_done:
         report.setups_completed.append(username)
     db.commit()
 
@@ -160,11 +160,16 @@ def _converge(
         report.states_restored.append(username)
 
     # 3. Kratos's email follows the app's. The write moves the password's
-    # updated_at (the email is its identifier); step 1 has accounted for
-    # everything before it, so this one is the app's own.
+    # updated_at (the email is its identifier), so it's recorded as the
+    # app's own. Step 1 worked from the listing, which may be minutes old:
+    # write_email reads the identity again first, so a password changed
+    # since (its webhook lost) still ends the sessions.
     if account.email and identity.email != account.email:
-        idp.set_email(identity.id, account.email)
-        note_own_password_write(account, identity.password_changed_at)
+        written = write_email(db, idp, account, account.email, actor=ACTOR)
+        if written.sessions_ended:
+            report.sessions_revoked.append(username)
+        if written.setup_ended:
+            report.setups_completed.append(username)
         auth_events.record(
             db, auth_events.IDENTITY_EMAIL_RESTORED, account=account, actor=ACTOR,
             detail={"from": identity.email, "to": account.email},

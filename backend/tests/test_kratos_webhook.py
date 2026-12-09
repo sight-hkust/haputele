@@ -230,6 +230,25 @@ def test_a_password_older_than_the_code_keeps_awaiting_setup(internal_client, id
     assert get_account("nimal").setup_code_issued_at == issued
 
 
+def test_redeeming_a_code_after_an_email_correction_keeps_awaiting_setup(
+    internal_client, client, identity, auth_trail,
+):
+    # The admin's email correction moved the password's updated_at
+    # [verified-live]; redeeming the code then isn't choosing a password.
+    issued = datetime.now(timezone.utc) - timedelta(minutes=5)
+    identity_id = add_account(identity, "nimal", setup_code_issued_at=issued)
+    add_account(identity, "ops", role="sys-admin")
+    sign_in(client, "ops")
+    r = client.patch("/accounts/nimal", json={"email": "nimal.new@clinic.example"},
+                     headers={"X-CSRF-Token": client.cookies.get("csrf_token")})
+    assert r.status_code == 200, r.text
+
+    _event(internal_client, "recovered", identity_id)
+
+    assert get_account("nimal").setup_code_issued_at == issued
+    assert "setup_code_used" not in [e.event for e in auth_trail("nimal")]
+
+
 def test_a_doctor_choosing_a_password_uses_up_their_rotation_invite(internal_client, identity):
     now = datetime.now(timezone.utc)
     identity_id, doctor_id = add_doctor(identity, "dr_perera")

@@ -14,7 +14,9 @@ plan §8.7).
 
 Each bump also stamps `sessions_revoked_at`. The reconcile job compares it
 with Kratos's `credentials.password.updated_at` and bumps again if a
-password changed later without the webhook reaching the app (D26).
+password changed later without the webhook reaching the app (D26); the
+app's own writes to that timestamp are told apart in
+services/kratos_events.py.
 """
 from datetime import datetime, timezone
 
@@ -51,23 +53,3 @@ def revoke_sessions_of(
     account = db.get(Account, username)
     if account is not None:
         revoke_sessions(account, reason=reason, actor=actor)
-
-
-def note_own_password_write(account: Account, unaccounted_since: datetime | None = None) -> None:
-    """The app itself just made Kratos move the identity's
-    `credentials.password.updated_at`: an email change, since the email is
-    the password's identifier [verified-live, #222]. (The app writes no
-    password: a reset replaces the identity, #220.) Mark the move accounted
-    for, so the reconcile job doesn't take it for the person changing their
-    password and end their sessions.
-
-    `unaccounted_since` is the identity's `password_changed_at` from before
-    the write. If that was already newer than `sessions_revoked_at`, a real
-    change is still unaccounted for (its webhook was lost): leave the stamp
-    alone, and reconcile ends the sessions as it should (D26). Lands with
-    the caller's commit.
-    """
-    revoked = account.sessions_revoked_at
-    if unaccounted_since is not None and (revoked is None or unaccounted_since > revoked):
-        return
-    account.sessions_revoked_at = datetime.now(timezone.utc)

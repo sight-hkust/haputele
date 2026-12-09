@@ -7,22 +7,26 @@ Create Date: 2026-12-09
 Issue #222 (plan §3.5, §5.2(r), §8.7, D26).
 
 - `accounts.sessions_revoked_at`: every password change up to this moment
-  has been accounted for (the last `session_version` bump, or a reset's own
-  overwrite). The reconcile job bumps `session_version` when Kratos's
+  has been accounted for (the last `session_version` bump). The reconcile
+  job bumps `session_version` when Kratos's
   `credentials.password.updated_at` is newer, in case the webhook was lost.
   New rows default to their creation time; existing rows stay NULL, which
   counts as never, so the first reconcile ends their sessions once if
   their identity has a password.
+- `accounts.own_password_write_at`: that `updated_at` as the app's own last
+  write left it. An email change moves it, so only a newer one is a person
+  choosing a password.
 - `auth_events`: the app's half of the auth audit trail. No foreign key to
   `accounts`, so the trail outlives a deleted account.
-- `notification_log.status`: what became of a message, including why one
-  wasn't sent (a placeholder or suppressed address). Kratos's recovery
-  mail, delivered by the app, is logged here.
+- `notification_log.status` and `claimed_at`: what became of a message,
+  including why one wasn't sent (a placeholder or suppressed address), and
+  when the attempt sending it claimed it. Kratos's recovery mail, delivered
+  by the app, is logged here.
 
 Schema only.
 
-Rolling back: `alembic downgrade 0021_account_identity` drops the three; the
-audit trail goes with it.
+Rolling back: `alembic downgrade 0021_account_identity` drops them all; the
+audit trail goes with them.
 """
 from typing import Sequence, Union
 
@@ -41,6 +45,7 @@ def upgrade() -> None:
     op.execute(
         "ALTER TABLE accounts ALTER COLUMN sessions_revoked_at SET DEFAULT clock_timestamp()"
     )
+    op.execute("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS own_password_write_at TIMESTAMPTZ")
 
     op.execute(
         """
@@ -70,9 +75,12 @@ def upgrade() -> None:
     )
 
     op.execute("ALTER TABLE notification_log ADD COLUMN IF NOT EXISTS status TEXT")
+    op.execute("ALTER TABLE notification_log ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ")
 
 
 def downgrade() -> None:
+    op.execute("ALTER TABLE notification_log DROP COLUMN IF EXISTS claimed_at")
     op.execute("ALTER TABLE notification_log DROP COLUMN IF EXISTS status")
     op.execute("DROP TABLE IF EXISTS auth_events")
+    op.execute("ALTER TABLE accounts DROP COLUMN IF EXISTS own_password_write_at")
     op.execute("ALTER TABLE accounts DROP COLUMN IF EXISTS sessions_revoked_at")

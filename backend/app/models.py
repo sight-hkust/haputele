@@ -68,15 +68,22 @@ class Account(Base):
         server_default=text("(floor(random() * 1073741824)::int)"),
     )
     # Every password change up to this moment has been accounted for: the
-    # last `session_version` bump, or the app's own overwrite in a reset
-    # (0022). The reconcile job (D26) bumps again when Kratos reports a
-    # newer `credentials.password.updated_at`. New rows start at their
-    # creation; NULL (rows from before 0022) counts as never.
-    # clock_timestamp(), not NOW(): the insert follows the identity's
-    # creation in Kratos, but its transaction may have begun before it.
+    # last `session_version` bump (0022). The reconcile job (D26) bumps
+    # again when Kratos reports a newer `credentials.password.updated_at`.
+    # New rows start at their creation; NULL (rows from before 0022)
+    # counts as never. clock_timestamp(), not NOW(): the insert follows
+    # the identity's creation in Kratos, but its transaction may have
+    # begun before it.
     sessions_revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), server_default=text("clock_timestamp()")
     )
+    # Kratos's `credentials.password.updated_at` as the app's own last
+    # write to the identity left it (0022). The app writes no password,
+    # but changing the email moves it: the email is the password's
+    # identifier [verified-live, #222]. Only a newer `updated_at` is
+    # someone choosing a password (services/kratos_events.py). An older
+    # identity's value is harmless: a reset's new identity is younger.
+    own_password_write_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Doctor(Base):
@@ -514,6 +521,10 @@ class NotificationLog(Base):
     # nothing went out (`placeholder`, `suppressed`, `not_configured`,
     # `unsupported`). NULL on rows from before 0022.
     status: Mapped[str | None] = mapped_column(Text)
+    # When the attempt that holds a `sending` row claimed it (0022): set
+    # by the claim and again by a takeover (services/courier.py). NULL on
+    # rows written by other senders.
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AuthEvent(Base):
