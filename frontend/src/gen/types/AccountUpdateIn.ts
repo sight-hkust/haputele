@@ -6,4 +6,5 @@
 export type AccountUpdateIn = {
   fullName?: (string | null) | undefined;
   contact?: (string | null) | undefined;
+  email?: (string | null) | undefined;
 }

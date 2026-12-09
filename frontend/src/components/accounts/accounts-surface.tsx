@@ -28,7 +28,9 @@ import { PageHeader } from "@/components/primitives/page-header";
 import { Select } from "@/components/primitives/select";
 import { cn } from "@/lib/cn";
 import { CapsLockHint } from "@/components/primitives/caps-lock-hint";
-import { newPasswordError, passwordError, usernameError } from "@/lib/credentials";
+import { EmailHint } from "@/components/primitives/email-hint";
+import { newPasswordError, passwordError } from "@/lib/credentials";
+import { emailError } from "@/lib/login-email";
 import { useCapsLock } from "@/lib/use-caps-lock";
 import { explainError } from "@/lib/error-codes";
 import { useAccountRoster, useCreateOperatingAccount } from "@/lib/use-api";
@@ -69,7 +71,13 @@ export type AccountsSurfaceProps = {
   manualDoctorHref?: string;
 };
 
-type SortKey = "username" | "role" | "status";
+type SortKey = "account" | "role" | "status";
+
+/** What a row is listed and sorted by: the login email. Doctors created
+ *  before migration 0020, and rejected doctors' tombstones, have none. */
+function loginOf(a: AccountRosterEntry): string {
+  return a.email ?? a.username;
+}
 type SortDir = "asc" | "desc";
 
 // Normalised status, unifying the account-level `disabled_at` flag (admins,
@@ -128,6 +136,7 @@ export function AccountsSurface({
       if (
         q &&
         !a.username.toLowerCase().includes(q) &&
+        !(a.email ?? "").includes(q) &&
         !(a.fullName ?? "").toLowerCase().includes(q)
       )
         return false;
@@ -141,15 +150,13 @@ export function AccountsSurface({
     });
     const dir = sortDir === "asc" ? 1 : -1;
     const cmp = (a: AccountRosterEntry, b: AccountRosterEntry): number => {
-      if (sortKey === "username") return a.username.localeCompare(b.username) * dir;
+      const byLogin = loginOf(a).localeCompare(loginOf(b));
+      if (sortKey === "account") return byLogin * dir;
       if (sortKey === "role")
-        return (
-          (ROLE_LABEL[a.role].localeCompare(ROLE_LABEL[b.role]) ||
-            a.username.localeCompare(b.username)) * dir
-        );
+        return (ROLE_LABEL[a.role].localeCompare(ROLE_LABEL[b.role]) || byLogin) * dir;
       const sa = deriveStatus(a).active ? 0 : 1;
       const sb = deriveStatus(b).active ? 0 : 1;
-      return (sa - sb || a.username.localeCompare(b.username)) * dir;
+      return (sa - sb || byLogin) * dir;
     };
     return [...filtered].sort(cmp);
   }, [accounts, query, roleFilter, statusFilter, sortKey, sortDir]);
@@ -192,7 +199,7 @@ export function AccountsSurface({
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search by username or name…"
+                  placeholder="Search by email, name or username…"
                   className="h-11 pl-10"
                   aria-label="Search accounts"
                 />
@@ -267,7 +274,7 @@ export function AccountsSurface({
                   <tr className="border-b border-[var(--border)] text-left">
                     <SortableTh
                       label="Account"
-                      sortKey="username"
+                      sortKey="account"
                       active={sortKey}
                       dir={sortDir}
                       onSort={toggleSort}
@@ -459,10 +466,14 @@ function AccountRow({
             <Icon className="h-4 w-4 text-[var(--muted-foreground)]" />
           </div>
           <div className="min-w-0">
-            <p className="truncate font-medium text-[var(--foreground)]">{account.username}</p>
-            {account.fullName ? (
-              <p className="truncate text-xs text-[var(--muted-foreground)]">{account.fullName}</p>
-            ) : null}
+            <p className="truncate font-medium text-[var(--foreground)]">{loginOf(account)}</p>
+            {/* The username is how they sign in until #224 moves sign-in
+                to the email, so it stays visible. */}
+            <p className="truncate text-xs text-[var(--muted-foreground)]">
+              {[account.fullName, account.email ? account.username : null]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
           </div>
         </div>
       </td>
@@ -499,7 +510,7 @@ function CreateAccountModal({
   manualDoctorHref?: string;
 }) {
   const create = useCreateOperatingAccount();
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [contact, setContact] = useState("");
   const [password, setPassword] = useState("");
@@ -510,7 +521,7 @@ function CreateAccountModal({
   const [localError, setLocalError] = useState<string | null>(null);
 
   const reset = () => {
-    setUsername("");
+    setEmail("");
     setFullName("");
     setContact("");
     setPassword("");
@@ -531,17 +542,17 @@ function CreateAccountModal({
     // Doctors never reach here — that branch renders the invite panel, which
     // owns its own submit. Guarding also narrows `role` for POST /accounts.
     if (role === "doctor") return;
-    if (!username) return setLocalError("Username is required.");
+    const emailErr = emailError(email);
+    if (emailErr) return setLocalError(emailErr);
     // Credentials are rejected, never repaired — see lib/credentials.ts.
-    const nameErr = usernameError(username);
-    if (nameErr) return setLocalError(nameErr);
     const pwErr = newPasswordError(password);
     if (pwErr) return setLocalError(pwErr);
     if (password !== confirm) return setLocalError("Passwords do not match.");
     create.mutate(
       {
-        // Verbatim; fullName/contact keep trimming — they aren't credentials.
-        username,
+        // The password goes verbatim. The email isn't a credential: the
+        // server trims and lowercases it, and derives the username (D23).
+        email: email.trim(),
         password,
         role,
         fullName: fullName.trim() || undefined,
@@ -596,13 +607,16 @@ function CreateAccountModal({
           />
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-4">
-            <Field label="Username">
+            <Field label="Email">
               <Input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@clinic.lk"
                 autoComplete="off"
                 autoFocus
               />
+              <EmailHint email={email} />
             </Field>
             <Field label="Full name (optional)">
               <Input

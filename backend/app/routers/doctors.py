@@ -3,7 +3,7 @@ import logging
 import secrets
 
 from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from datetime import datetime, timezone
@@ -26,6 +26,8 @@ from ..schemas import (
 )
 from ..security import hash_password
 from ..services import doctor_invites as invites
+from ..services.accounts import EmailTaken, add_account, change_email, commit, email_in_use
+from ..services.credentials import is_placeholder_email
 from ..services.email import is_configured as email_configured, send_templated
 from ..services.sessions import revoke_sessions, revoke_sessions_of
 from ..services.signature import decode_rubber_stamp, decode_signature
@@ -132,24 +134,20 @@ def create_doctor(
     if missing:
         raise unprocessable("missing_prescription_fields", missing=missing)
 
-    if db.get(Account, payload.username):
-        raise unprocessable("username_taken")
-
     invite_mode = not payload.password
     if invite_mode and not email_configured():
         raise unprocessable("email_not_configured")
 
-    # Normalise the email so the case-insensitive uniqueness checks (and
-    # the partial unique index) see a consistent value regardless of how
-    # the admin typed it.
-    email = payload.email.strip().lower()
-    # Block reuse of a *live* email up front with a friendly 409 rather
-    # than letting the partial unique index surface a raw IntegrityError.
-    if db.scalar(
-        select(Doctor).where(
-            func.lower(Doctor.email) == email, Doctor.rejected_at.is_(None)
-        )
-    ):
+    # NewEmail has already trimmed and lowercased it, so the uniqueness
+    # checks and the unique indexes all see one form.
+    email = payload.email
+    # The invite would go to an address that receives no mail (§3.2).
+    if invite_mode and is_placeholder_email(email):
+        raise unprocessable("placeholder_email_needs_password")
+    # Block reuse of a login email (another account's, or a *live*
+    # doctor's) up front with a friendly 409 rather than letting a unique
+    # index surface a raw IntegrityError.
+    if email_in_use(db, email):
         raise conflict("email_already_used")
 
     stamp = decode_rubber_stamp(payload.rubberStampImage)
@@ -170,14 +168,18 @@ def create_doctor(
     # the value never leaves this function (no log, no return).
     initial_password = payload.password or secrets.token_urlsafe(48)
 
-    account = Account(
-        username=payload.username,
-        password=hash_password(initial_password),
-        role="doctor",
-    )
+    try:
+        account = add_account(
+            db,
+            email=email,
+            role="doctor",
+            password_hash=hash_password(initial_password),
+        )
+    except EmailTaken:
+        raise conflict("email_already_used")
     now = datetime.now(timezone.utc)
     doctor = Doctor(
-        username=payload.username,
+        username=account.username,
         given_name=payload.givenName,
         family_name=payload.familyName,
         contact=payload.contact,
@@ -196,9 +198,11 @@ def create_doctor(
         approved_at=now,
         approved_by=user.username,
     )
-    db.add(account)
     db.add(doctor)
-    db.commit()
+    try:
+        commit(db)
+    except EmailTaken:
+        raise conflict("email_already_used")
     db.refresh(doctor)
 
     if invite_mode:
@@ -400,6 +404,9 @@ def _send_approval_notification(db: Session, doctor: Doctor) -> None:
             template="doctor_approved",
             context={
                 "family_name": doctor.family_name,
+                # Derived from their email (D23), so they never chose it.
+                # Sign-in moves to the email in #224.
+                "username": doctor.username,
                 "login_link": login_link,
             },
             tags={"kind": "doctor.approved", "doctor_id": str(doctor.doctor_id)},
@@ -445,6 +452,11 @@ def reject_doctor(
     doctor.rejected_by = user.username
     doctor.rejected_reason = (payload.reason or "").strip() or None
     doctor.active = False
+    # The account row becomes a tombstone and frees the login email for a
+    # reapply; `doctor.email` keeps the audit copy (plan §3.2).
+    account = db.get(Account, doctor.username)
+    if account is not None:
+        account.email = None
     revoke_sessions_of(db, doctor.username)
     db.commit()
     db.refresh(doctor)
@@ -780,7 +792,6 @@ def update_doctor(doctor_id: int, payload: DoctorUpdate, db: Session = Depends(d
         "givenName": "given_name",
         "familyName": "family_name",
         "contact": "contact",
-        "email": "email",
         "slmcRegistrationNumber": "slmc_registration_number",
         "qualifications": "qualifications",
         "practitionerAddress": "practitioner_address",
@@ -801,6 +812,22 @@ def update_doctor(doctor_id: int, payload: DoctorUpdate, db: Session = Depends(d
         doctor.rubber_stamp_key = new_key
     else:
         data.pop("rubberStampImage", None)
+
+    if "email" in data:
+        email = data.pop("email")
+        if email is None:
+            raise unprocessable("email_required")
+        account = db.get(Account, doctor.username)
+        if doctor.rejected_at is not None or account is None:
+            # A tombstone's email is only the audit copy; it holds no login.
+            doctor.email = email
+        else:
+            # A live doctor's login email changes with the profile copy (D22).
+            try:
+                change_email(db, account, email)
+            except EmailTaken:
+                raise conflict("email_already_used")
+            doctor.email = email
 
     if "password" in data and data["password"]:
         account = db.get(Account, doctor.username)
@@ -833,7 +860,10 @@ def update_doctor(doctor_id: int, payload: DoctorUpdate, db: Session = Depends(d
         if col is not None:
             setattr(doctor, col, v)
 
-    db.commit()
+    try:
+        commit(db)
+    except EmailTaken:
+        raise conflict("email_already_used")
     db.refresh(doctor)
     # Drop superseded objects only after the new keys are committed — a failed
     # commit rolls back to old keys, so we must not delete them pre-commit.

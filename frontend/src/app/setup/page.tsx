@@ -18,8 +18,9 @@ import {
   PASSWORD_LENGTH_HINT,
   newPasswordError,
   passwordError,
-  usernameError,
 } from "@/lib/credentials";
+import { emailError } from "@/lib/login-email";
+import { EmailHint } from "@/components/primitives/email-hint";
 import { explainError } from "@/lib/error-codes";
 import { useCapsLock } from "@/lib/use-caps-lock";
 import { fadeIn, fadeInUp, staggerTight } from "@/lib/motion";
@@ -136,7 +137,7 @@ function SetupWizard() {
             {stage === "token"
               ? "Paste the one-time setup token printed when the api container started. Find it in the container logs or at /data/setup-token inside the api container."
               : stage === "configure"
-                ? "Your sys-admin account, institute identity, and timezone defaults. You can change everything except the sys-admin username later."
+                ? "Your sys-admin account, institute identity, and timezone defaults. You can change all of it later."
                 : "Optional — create the admins and healthworkers who will run day-to-day operations."}
           </motion.p>
 
@@ -245,7 +246,10 @@ const BACKEND_ERROR_TO_FIELD: Record<string, string> = {
   setup_password_too_short: "password",
   password_too_long: "password",
   setup_password_weak: "password",
-  setup_username_taken: "username",
+  email_taken: "email",
+  email_invalid: "email",
+  email_too_long: "email",
+  email_required: "email",
   setup_address_required: "addressLines",
   setup_institute_name_required: "instituteName",
   setup_institute_phone_required: "contactPhone",
@@ -264,7 +268,7 @@ function ConfigureStage({
   const initialize = useInitializeSystem();
   const timezones = useMemo(listTimezones, []);
 
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const passwordCaps = useCapsLock();
@@ -288,16 +292,13 @@ function ConfigureStage({
     // in one pass. If anything is wrong, no API call fires.
     const next: Record<string, string> = {};
 
+    // The server derives the sys-admin's username from this (D23).
+    const emailErr = emailError(email);
+    if (emailErr) next.email = emailErr;
+
     // Credentials are validated, never repaired — see lib/credentials.ts.
     // What the operator types is exactly what gets stored and exactly what
     // they will type at login.
-    if (!username) {
-      next.username = "Username is required.";
-    } else {
-      const err = usernameError(username);
-      if (err) next.username = err;
-    }
-
     if (!password) {
       next.password = "Password is required.";
     } else {
@@ -323,8 +324,9 @@ function ConfigureStage({
     try {
       const result = await initialize.mutateAsync({
         body: {
-          // Verbatim — credentials are validated above, never rewritten.
-          sysAdmin: { username, password },
+          // The password goes verbatim; the server trims and lowercases the
+          // email, which isn't a credential.
+          sysAdmin: { email: email.trim(), password },
           instituteIdentity: {
             name: instituteName.trim(),
             addressLines: lines,
@@ -366,18 +368,16 @@ function ConfigureStage({
     >
       {/* Sys-admin account */}
       <FieldGroup title="Sys-admin account">
-        <Field
-          label="Username"
-          htmlFor="sa-user"
-          error={errors.username ?? usernameError(username) ?? undefined}
-        >
+        <Field label="Email" htmlFor="sa-email" error={errors.email}>
           <Input
-            id="sa-user"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="e.g. ops"
+            id="sa-email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="e.g. it@clinic.lk"
             autoComplete="off"
           />
+          <EmailHint email={email} />
         </Field>
         <Field
           label="Password"
@@ -535,7 +535,7 @@ function ConfigureStage({
 
 type DraftAccount = {
   id: number;
-  username: string;
+  email: string;
   password: string;
   passwordConfirm: string;
   // Per-row error. Populated by onSubmit's validation pass or by an API
@@ -550,7 +550,7 @@ function OperatingAccountsStage() {
   const seqRef = useRef(0);
   const newDraft = useCallback((): DraftAccount => {
     seqRef.current += 1;
-    return { id: seqRef.current, username: "", password: "", passwordConfirm: "" };
+    return { id: seqRef.current, email: "", password: "", passwordConfirm: "" };
   }, []);
 
   const [admins, setAdmins] = useState<DraftAccount[]>(() => [newDraft()]);
@@ -566,7 +566,7 @@ function OperatingAccountsStage() {
   const addDraft = (setter: typeof setAdmins) => setter((rows) => [...rows, newDraft()]);
 
   const hasAnyFilled = (rows: DraftAccount[]) =>
-    rows.some((r) => r.username.trim() || r.password || r.passwordConfirm);
+    rows.some((r) => r.email.trim() || r.password || r.passwordConfirm);
 
   const onSkip = () => {
     router.replace("/sysadmin");
@@ -574,9 +574,8 @@ function OperatingAccountsStage() {
 
   // Pure validator — never touches state, returns the message or undefined.
   const validateRow = (r: DraftAccount): string | undefined => {
-    if (!r.username) return "Username is required.";
-    const nameErr = usernameError(r.username);
-    if (nameErr) return nameErr;
+    const emailErr = emailError(r.email);
+    if (emailErr) return emailErr;
 
     if (!r.password) return "Password is required.";
     // newPasswordError checks edge whitespace BEFORE length: whitespace would
@@ -596,10 +595,8 @@ function OperatingAccountsStage() {
     // A row counts as "intended" if the operator typed anything in it.
     // Fully-empty rows are silently dropped — they're placeholder slots
     // from the "+ Add another" button the operator didn't end up using.
-    const adminRows = admins.filter((r) => r.username.trim() || r.password || r.passwordConfirm);
-    const hwRows = healthworkers.filter(
-      (r) => r.username.trim() || r.password || r.passwordConfirm,
-    );
+    const adminRows = admins.filter((r) => r.email.trim() || r.password || r.passwordConfirm);
+    const hwRows = healthworkers.filter((r) => r.email.trim() || r.password || r.passwordConfirm);
     if (adminRows.length === 0 && hwRows.length === 0) {
       onSkip();
       return;
@@ -626,9 +623,9 @@ function OperatingAccountsStage() {
     if (hasInvalid) return;
 
     // All validation passed — submit everything. If a row fails on the
-    // server (e.g., username collides with a pre-existing DB row), put
-    // the message on that row and stop; already-created rows fall away
-    // from state so a retry doesn't replay them as username_taken.
+    // server (e.g., the email is already taken), put the message on that
+    // row and stop; already-created rows fall away from state so a retry
+    // doesn't replay them as email_taken.
     setSubmitting(true);
     try {
       const submitOne = async (
@@ -638,11 +635,12 @@ function OperatingAccountsStage() {
       ): Promise<boolean> => {
         try {
           await create.mutateAsync({
-            // Verbatim. validateRow above has already rejected anything the
-            // policy disallows, so there is nothing left to repair — and
-            // repairing here is what once produced accounts that could never
-            // authenticate. See lib/credentials.ts.
-            username: r.username,
+            // The password goes verbatim. validateRow above has already
+            // rejected anything the policy disallows, so there is nothing
+            // left to repair — and repairing here is what once produced
+            // accounts that could never authenticate. See lib/credentials.ts.
+            // The server derives the username from the email (D23).
+            email: r.email.trim(),
             password: r.password,
             role,
           });
@@ -672,6 +670,7 @@ function OperatingAccountsStage() {
 
   return (
     <form onSubmit={onSubmit} className="flex w-full max-w-2xl flex-col gap-6">
+      <EmailHint email="" />
       <FieldGroup title="Admins">
         {admins.map((row, idx) => (
           <AccountDraftRow
@@ -736,12 +735,13 @@ function AccountDraftRow({
   const passwordCaps = useCapsLock();
   const confirmCaps = useCapsLock();
 
-  const usernameInput = (
+  const emailInput = (
     <Input
-      id={`${idPrefix}-user`}
-      aria-label="Username"
-      value={value.username}
-      onChange={(e) => onChange({ username: e.target.value })}
+      id={`${idPrefix}-email`}
+      aria-label="Email"
+      type="email"
+      value={value.email}
+      onChange={(e) => onChange({ email: e.target.value })}
       autoComplete="off"
     />
   );
@@ -780,15 +780,14 @@ function AccountDraftRow({
 
   // A stray space is invisible in a masked field, so surface it as the
   // operator types rather than making them press submit to find out.
-  const liveCredentialError =
-    usernameError(value.username) ?? passwordError(value.password) ?? null;
+  const liveCredentialError = passwordError(value.password);
 
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
       {showLabel ? (
         <>
-          <Field label="Username" htmlFor={`${idPrefix}-user`}>
-            {usernameInput}
+          <Field label="Email" htmlFor={`${idPrefix}-email`}>
+            {emailInput}
           </Field>
           <Field label="Password" htmlFor={`${idPrefix}-pw`}>
             {passwordInput}
@@ -799,11 +798,14 @@ function AccountDraftRow({
         </>
       ) : (
         <>
-          {usernameInput}
+          {emailInput}
           {passwordInput}
           {confirmInput}
         </>
       )}
+      {/* The public-provider warning or placeholder note, full width so it
+          doesn't become a fourth grid cell. */}
+      <EmailHint email={value.email} quiet className="md:col-span-3" />
       {/* Live credential feedback, shown while the field is still on screen.
           `value.error` (set at submit) wins when present. */}
       {(value.error ?? liveCredentialError) && (

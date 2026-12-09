@@ -9,7 +9,8 @@ all seven places a credential can be set.
 
 The two rules differ deliberately:
 
-    username — no whitespace at all, internal or external
+    email    — trimmed and lowercased, then validated; the username is
+               derived from it (D23), never typed
     password — no leading/trailing whitespace; internal whitespace allowed
 
 And login is deliberately exempt from both: it *verifies* a credential, it
@@ -30,7 +31,7 @@ just drifts from the original, and "write the rule down once" is the whole
 point of this change:
 
     path 1  /setup/initialize
-      A1  test_setup_initialize_rejects_whitespace_username
+      A1  test_setup_initialize_rejects_malformed_email
           test_setup_initialize_rejects_edge_whitespace_password
       A2  test_setup_initialize_stores_credentials_verbatim
       A3  test_setup_initialize_rejects_short_password (min == 10)
@@ -38,8 +39,7 @@ point of this change:
       A4  test_setup_initialize_stores_credentials_verbatim
 
     paths 2 & 3  POST /accounts (admin | healthworker)
-      A1  test_create_account_rejects_username_with_leading_space
-          test_create_account_rejects_username_with_internal_space
+      A1  test_create_account_rejects_malformed_email
           test_create_account_rejects_trailing_space_password
           test_create_account_rejects_whitespace_padded_short_password
           test_create_account_policy_is_role_independent (both roles)
@@ -47,7 +47,7 @@ point of this change:
           test_create_account_policy_is_role_independent (both roles)
       A3  test_create_account_rejects_short_password (min == 10)
           test_create_account_rejects_weak_password
-      A4  test_create_account_stores_username_verbatim
+      A4  test_create_account_derives_the_username_from_the_email
           test_login_does_not_trim_the_submitted_password
 
     path 4  POST /accounts/{username}/reset-password
@@ -78,9 +78,9 @@ def _csrf(client) -> dict[str, str]:
     return {"X-CSRF-Token": token}
 
 
-def _init_body(username="ops", password="correct-horse-battery-staple") -> dict:
+def _init_body(email="ops@clinic.example", password="correct-horse-battery-staple") -> dict:
     return {
-        "sysAdmin": {"username": username, "password": password},
+        "sysAdmin": {"email": email, "password": password},
         "instituteIdentity": {
             "name": "HapuTele Demo Clinic",
             "addressLines": ["12 Test Lane"],
@@ -107,7 +107,7 @@ def _init_and_login(client, seeded_setup_token):
 
 def _create_account(client, **overrides):
     body = {
-        "username": "alice",
+        "email": "alice@clinic.example",
         "password": "correct-horse-battery-staple",
         "role": "admin",
     }
@@ -115,39 +115,28 @@ def _create_account(client, **overrides):
     return client.post("/accounts", json=body, headers=_csrf(client))
 
 
-# ── username: no whitespace anywhere ──────────────────────────────────
+# ── email: the login identifier ───────────────────────────────────────
 
 
-def test_create_account_rejects_username_with_leading_space(client, seeded_setup_token):
+@pytest.mark.parametrize("email", ["alice", "al ice@clinic.example", "alice@printer.local"])
+def test_create_account_rejects_malformed_email(client, seeded_setup_token, email):
     _init_and_login(client, seeded_setup_token)
-    r = _create_account(client, username=" alice")
+    r = _create_account(client, email=email)
     assert r.status_code == 422
-    assert _error_code(r) == "username_whitespace"
+    assert _error_code(r) == "email_invalid"
 
 
-def test_create_account_rejects_username_with_internal_space(client, seeded_setup_token):
-    """Unlike password, a username may not contain whitespace anywhere.
-
-    Login is an exact primary-key lookup and sends what was typed verbatim,
-    so a username nobody can reproduce is a username nobody can sign in as.
-    """
-    _init_and_login(client, seeded_setup_token)
-    r = _create_account(client, username="al ice")
-    assert r.status_code == 422
-    assert _error_code(r) == "username_whitespace"
-
-
-def test_setup_initialize_rejects_whitespace_username(client, seeded_setup_token):
+def test_setup_initialize_rejects_malformed_email(client, seeded_setup_token):
     """The very first account the system ever creates is covered too."""
     r = client.post("/setup/verify-token", json={"token": seeded_setup_token})
     setup_token = r.json()["setupSessionToken"]
     r = client.post(
         "/setup/initialize",
-        json=_init_body(username="op s"),
+        json=_init_body(email="op s@clinic.example"),
         headers={"Authorization": f"Bearer {setup_token}"},
     )
     assert r.status_code == 422
-    assert _error_code(r) == "username_whitespace"
+    assert _error_code(r) == "email_invalid"
 
 
 # ── path 1: POST /setup/initialize ────────────────────────────────────
@@ -188,7 +177,7 @@ def test_setup_initialize_rejects_weak_password(client, seeded_setup_token):
 def test_setup_initialize_stores_credentials_verbatim(client, seeded_setup_token):
     """The sys-admin is the one account that cannot be recreated if it is
     unreachable — there is no other operator to reset it."""
-    r = _initialize(client, seeded_setup_token, username="ops", password=_PASSPHRASE)
+    r = _initialize(client, seeded_setup_token, email="ops@clinic.example", password=_PASSPHRASE)
     assert r.status_code == 201, r.text
 
     db = SessionLocal()
@@ -235,7 +224,7 @@ def test_create_account_rejects_whitespace_padded_short_password(client, seeded_
 def test_internal_whitespace_password_is_accepted_and_usable(client, seeded_setup_token):
     """Passphrases must survive end to end — set, stored, and logged in with."""
     _init_and_login(client, seeded_setup_token)
-    r = _create_account(client, username="bob", password="correct horse battery")
+    r = _create_account(client, email="bob@clinic.example", password="correct horse battery")
     assert r.status_code == 201, r.text
 
     client.post("/auth/logout", headers=_csrf(client))
@@ -257,15 +246,15 @@ def test_create_account_policy_is_role_independent(client, seeded_setup_token, r
     """
     _init_and_login(client, seeded_setup_token)
 
-    bad_name = _create_account(client, username="al ice", role=role)
-    assert bad_name.status_code == 422
-    assert _error_code(bad_name) == "username_whitespace"
+    bad_email = _create_account(client, email="al ice@clinic.example", role=role)
+    assert bad_email.status_code == 422
+    assert _error_code(bad_email) == "email_invalid"
 
-    bad_pw = _create_account(client, username="alice", password="secret ", role=role)
+    bad_pw = _create_account(client, email="alice@clinic.example", password="secret ", role=role)
     assert bad_pw.status_code == 422
     assert _error_code(bad_pw) == "password_whitespace"
 
-    ok = _create_account(client, username="alice", password=_PASSPHRASE, role=role)
+    ok = _create_account(client, email="alice@clinic.example", password=_PASSPHRASE, role=role)
     assert ok.status_code == 201, ok.text
 
     client.post("/auth/logout", headers=_csrf(client))
@@ -292,17 +281,19 @@ def test_create_account_rejects_weak_password(client, seeded_setup_token):
     assert _error_code(r) == "setup_password_weak"
 
 
-def test_create_account_stores_username_verbatim(client, seeded_setup_token):
-    """No case-folding, no normalising. Login is an exact primary-key
-    lookup, so any transformation here is a lockout there.
-    """
+def test_create_account_derives_the_username_from_the_email(client, seeded_setup_token):
+    """The email is lowercased (Kratos compares it that way) and the
+    username derived from its local part (D23) is returned, since nobody
+    typed it."""
     _init_and_login(client, seeded_setup_token)
-    assert _create_account(client, username="Bob.Smith_1").status_code == 201
+    r = _create_account(client, email=" Bob.Smith_1@Clinic.Example ")
+    assert r.status_code == 201, r.text
+    assert r.json()["username"] == "bob.smith_1"
+    assert r.json()["email"] == "bob.smith_1@clinic.example"
 
     db = SessionLocal()
     try:
-        assert db.get(Account, "Bob.Smith_1") is not None
-        assert db.get(Account, "bob.smith_1") is None
+        assert db.get(Account, "bob.smith_1").email == "bob.smith_1@clinic.example"
     finally:
         db.close()
 
@@ -339,7 +330,7 @@ def _reset_password(client, username, password):
 @pytest.mark.parametrize("password", [" new-password-1234", "new-password-1234 "])
 def test_reset_password_rejects_edge_whitespace(client, seeded_setup_token, password):
     _init_and_login(client, seeded_setup_token)
-    assert _create_account(client, username="bob").status_code == 201
+    assert _create_account(client, email="bob@clinic.example").status_code == 201
 
     r = _reset_password(client, "bob", password)
     assert r.status_code == 422, r.text
@@ -348,7 +339,7 @@ def test_reset_password_rejects_edge_whitespace(client, seeded_setup_token, pass
 
 def test_reset_password_rejects_short_password(client, seeded_setup_token):
     _init_and_login(client, seeded_setup_token)
-    assert _create_account(client, username="bob").status_code == 201
+    assert _create_account(client, email="bob@clinic.example").status_code == 201
 
     r = _reset_password(client, "bob", "short")
     assert r.status_code == 422, r.text
@@ -363,7 +354,7 @@ def test_reset_password_passphrase_round_trips(client, seeded_setup_token):
     verbatim at the login prompt.
     """
     _init_and_login(client, seeded_setup_token)
-    assert _create_account(client, username="bob").status_code == 201
+    assert _create_account(client, email="bob@clinic.example").status_code == 201
     assert _reset_password(client, "bob", _PASSPHRASE).status_code == 204
 
     client.post("/auth/logout", headers=_csrf(client))
@@ -388,7 +379,7 @@ def test_login_does_not_trim_the_submitted_password(client, seeded_setup_token):
     first-run account unable to authenticate at all.
     """
     _init_and_login(client, seeded_setup_token)
-    assert _create_account(client, username="carol", password="pass word here").status_code == 201
+    assert _create_account(client, email="carol@clinic.example", password="pass word here").status_code == 201
     client.post("/auth/logout", headers=_csrf(client))
 
     exact = client.post(
@@ -439,7 +430,7 @@ def test_non_credential_fields_still_trim(client, seeded_setup_token):
     by `_clean()`. Guards the boundary of the credential-policy change.
     """
     _init_and_login(client, seeded_setup_token)
-    r = _create_account(client, username="dave", fullName="  Dave Smith  ", contact="  +94 77  ")
+    r = _create_account(client, email="dave@clinic.example", fullName="  Dave Smith  ", contact="  +94 77  ")
     assert r.status_code == 201, r.text
 
     roster = client.get("/accounts").json()

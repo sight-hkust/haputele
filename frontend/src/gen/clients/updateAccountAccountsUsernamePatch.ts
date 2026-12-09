@@ -22,10 +22,10 @@ type UpdateAccountAccountsUsernamePatchResponses = {
 
 /**
  * `PATCH /accounts/{username}`
- * @description Edit an operating account's ops-managed profile (display name,
- * contact); the sys-admin may also edit its own row. Username (the PK)
- * and role are immutable here; password is set via reset-password and
- * status via disable/enable.
+ * @description Edit an operating account's login email and ops-managed profile
+ * (display name, contact); the sys-admin may also edit its own row.
+ * Username (the PK) and role are immutable here; password is set via
+ * reset-password and status via disable/enable.
  * @summary Update Account
  */
 export function updateAccountAccountsUsernamePatch<ThrowOnError extends boolean = true>(options: Options<({

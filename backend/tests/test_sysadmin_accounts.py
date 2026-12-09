@@ -21,7 +21,7 @@ def _csrf(client) -> dict[str, str]:
 
 def _init_body() -> dict:
     return {
-        "sysAdmin": {"username": "ops", "password": "correct-horse-battery-staple"},
+        "sysAdmin": {"email": "ops@clinic.example", "password": "correct-horse-battery-staple"},
         "instituteIdentity": {
             "name": "HapuTele Demo Clinic",
             "addressLines": ["12 Test Lane", "Colombo 03"],
@@ -59,11 +59,11 @@ def test_create_admin_account(client, seeded_setup_token):
 
     r = client.post(
         "/accounts",
-        json={"username": "alice", "password": "correct-horse-battery-staple", "role": "admin"},
+        json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
         headers=_csrf(client),
     )
     assert r.status_code == 201, r.text
-    assert r.json() == {"username": "alice", "role": "admin"}
+    assert r.json() == {"username": "alice", "email": "alice@clinic.example", "role": "admin"}
 
 
 def test_create_healthworker_account(client, seeded_setup_token):
@@ -71,11 +71,11 @@ def test_create_healthworker_account(client, seeded_setup_token):
 
     r = client.post(
         "/accounts",
-        json={"username": "bob", "password": "correct-horse-battery-staple", "role": "healthworker"},
+        json={"email": "bob@clinic.example", "password": "correct-horse-battery-staple", "role": "healthworker"},
         headers=_csrf(client),
     )
     assert r.status_code == 201, r.text
-    assert r.json() == {"username": "bob", "role": "healthworker"}
+    assert r.json() == {"username": "bob", "email": "bob@clinic.example", "role": "healthworker"}
 
 
 def test_multiple_admins_and_healthworkers_allowed(client, seeded_setup_token):
@@ -88,7 +88,7 @@ def test_multiple_admins_and_healthworkers_allowed(client, seeded_setup_token):
     for name in ("alice", "bob"):
         r = client.post(
             "/accounts",
-            json={"username": name, "password": "correct-horse-battery-staple", "role": "admin"},
+            json={"email": f"{name}@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
             headers=_csrf(client),
         )
         assert r.status_code == 201, f"second admin failed: {r.text}"
@@ -96,7 +96,7 @@ def test_multiple_admins_and_healthworkers_allowed(client, seeded_setup_token):
     for name in ("carol", "dave"):
         r = client.post(
             "/accounts",
-            json={"username": name, "password": "correct-horse-battery-staple", "role": "healthworker"},
+            json={"email": f"{name}@clinic.example", "password": "correct-horse-battery-staple", "role": "healthworker"},
             headers=_csrf(client),
         )
         assert r.status_code == 201, f"second healthworker failed: {r.text}"
@@ -111,7 +111,7 @@ def test_rejects_disallowed_role(client, seeded_setup_token):
     for bad_role in ("doctor", "sys-admin", "patient", ""):
         r = client.post(
             "/accounts",
-            json={"username": "alice", "password": "correct-horse-battery-staple", "role": bad_role},
+            json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": bad_role},
             headers=_csrf(client),
         )
         assert r.status_code == 422, f"role={bad_role!r}: {r.text}"
@@ -122,7 +122,7 @@ def test_rejects_short_password(client, seeded_setup_token):
 
     r = client.post(
         "/accounts",
-        json={"username": "alice", "password": "short", "role": "admin"},
+        json={"email": "alice@clinic.example", "password": "short", "role": "admin"},
         headers=_csrf(client),
     )
     assert r.status_code == 422
@@ -134,30 +134,46 @@ def test_rejects_weak_password(client, seeded_setup_token):
 
     r = client.post(
         "/accounts",
-        json={"username": "alice", "password": "password1", "role": "admin"},
+        json={"email": "alice@clinic.example", "password": "password1", "role": "admin"},
         headers=_csrf(client),
     )
     assert r.status_code == 422
     assert _error_code(r) == "setup_password_weak"
 
 
-def test_rejects_duplicate_username(client, seeded_setup_token):
+def test_rejects_duplicate_email(client, seeded_setup_token):
     _initialize_and_login_sysadmin(client, seeded_setup_token)
 
     r = client.post(
         "/accounts",
-        json={"username": "alice", "password": "correct-horse-battery-staple", "role": "admin"},
+        json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
         headers=_csrf(client),
     )
     assert r.status_code == 201
 
     r = client.post(
         "/accounts",
-        json={"username": "alice", "password": "correct-horse-battery-staple", "role": "healthworker"},
+        json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": "healthworker"},
         headers=_csrf(client),
     )
     assert r.status_code == 422
-    assert _error_code(r) == "username_taken"
+    assert _error_code(r) == "email_taken"
+
+
+def test_derives_a_free_username_when_the_base_is_taken(client, seeded_setup_token):
+    """Two people called alice at different domains: the second becomes
+    alice-2, and a reserved base like `admin` is never derived (D23)."""
+    _initialize_and_login_sysadmin(client, seeded_setup_token)
+    usernames = []
+    for email in ("alice@clinic.example", "Alice@other.example", "admin@clinic.example"):
+        r = client.post(
+            "/accounts",
+            json={"email": email, "password": "correct-horse-battery-staple", "role": "healthworker"},
+            headers=_csrf(client),
+        )
+        assert r.status_code == 201, r.text
+        usernames.append(r.json()["username"])
+    assert usernames == ["alice", "alice-2", "admin-2"]
 
 
 def test_admin_cannot_create_another_admin(client, seeded_setup_token):
@@ -174,7 +190,7 @@ def test_admin_cannot_create_another_admin(client, seeded_setup_token):
     # Create an admin via the endpoint, then log in as them and try again.
     r = client.post(
         "/accounts",
-        json={"username": "alice", "password": "correct-horse-battery-staple", "role": "admin"},
+        json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
         headers=_csrf(client),
     )
     assert r.status_code == 201
@@ -191,7 +207,7 @@ def test_admin_cannot_create_another_admin(client, seeded_setup_token):
 
     r = client.post(
         "/accounts",
-        json={"username": "carol", "password": "correct-horse-battery-staple", "role": "admin"},
+        json={"email": "carol@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
         headers=_csrf(client),
     )
     assert r.status_code == 403
@@ -200,7 +216,7 @@ def test_admin_cannot_create_another_admin(client, seeded_setup_token):
     # …but the healthworker it IS allowed to create goes through.
     r = client.post(
         "/accounts",
-        json={"username": "carol", "password": "correct-horse-battery-staple", "role": "healthworker"},
+        json={"email": "carol@clinic.example", "password": "correct-horse-battery-staple", "role": "healthworker"},
         headers=_csrf(client),
     )
     assert r.status_code == 201, r.text
@@ -236,6 +252,6 @@ def test_requires_authentication(client):
     with TestClient(app_main.app) as fresh_client:
         r = fresh_client.post(
             "/accounts",
-            json={"username": "alice", "password": "correct-horse-battery-staple", "role": "admin"},
+            json={"email": "alice@clinic.example", "password": "correct-horse-battery-staple", "role": "admin"},
         )
         assert r.status_code == 401

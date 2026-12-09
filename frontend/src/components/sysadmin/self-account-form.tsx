@@ -11,7 +11,8 @@ import {
 } from "@/components/sysadmin/account-sections";
 import { useSysadminMe } from "@/lib/use-api";
 
-// The signed-in ops account managing itself: edit profile + change password.
+// The signed-in ops account managing itself: edit its login email and
+// profile, and change its password.
 // Deliberately no disable/delete — the singleton ops account can't lock
 // itself out. Lives on the System page; everyone else is on /accounts.
 export function SelfAccountSettings() {
@@ -30,6 +31,7 @@ export function SelfAccountSettings() {
       <StatusHeader active label="Active" sub="The ops super user — that's you" />
       <ProfileSection
         account={me.data}
+        self
         onSaved={() => qc.invalidateQueries({ queryKey: ["sysadmin", "me"] })}
       />
       <PasswordSection username={me.data.username} self />

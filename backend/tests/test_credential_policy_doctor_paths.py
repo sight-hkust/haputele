@@ -29,7 +29,7 @@ duplicated here — a second copy of an existing assertion just drifts from
 the original, and "write the rule down once" is the whole point:
 
     path 5  POST /doctors
-      A1  test_create_doctor_rejects_whitespace_username (3 positions)
+      A1  test_create_doctor_rejects_malformed_email
           test_create_doctor_rejects_edge_whitespace_password (both edges)
       A2  test_create_doctor_passphrase_round_trips
       A3  test_create_doctor_rejects_short_password (min == 10)
@@ -55,8 +55,7 @@ the original, and "write the rule down once" is the whole point:
       A4  test_rotation_passphrase_round_trips
 
     path 8  POST /doctor-onboarding/{token} — new doctor
-      A1  test_new_doctor_onboarding_rejects_whitespace_username
-          test_new_doctor_onboarding_rejects_edge_whitespace_password
+      A1  test_new_doctor_onboarding_rejects_edge_whitespace_password
       A2  test_new_doctor_onboarding_stores_credentials_verbatim
       A3  test_new_doctor_onboarding_rejects_short_password (min == 10)
           test_new_doctor_onboarding_rejects_weak_password
@@ -102,12 +101,11 @@ def _error_code(resp) -> str:
 
 def _doctor_payload(**overrides) -> dict:
     base = {
-        "username": "dr_policy",
         "password": "Doctor-Password-1234",
         "givenName": "Asha",
         "familyName": "Silva",
         "contact": "+94 11 555 0100",
-        "email": "asha.policy@example.com",
+        "email": "dr_policy@example.com",
         "slmcRegistrationNumber": "SLMC-123",
         "qualifications": "MBBS",
         "practitionerAddress": "1 Test St",
@@ -122,7 +120,6 @@ def _doctor_payload(**overrides) -> dict:
 def _submission(**overrides) -> dict:
     """Full new-doctor onboarding body (no email — the invite owns it)."""
     base = {
-        "username": "drnewbie",
         "password": "MyNewSecure-Password-123",
         "givenName": "Asha",
         "familyName": "Silva",
@@ -183,11 +180,11 @@ def _login(client, username: str, password: str):
 # ══ Path 5 — POST /doctors (admin creates a doctor with a password) ═══
 
 
-@pytest.mark.parametrize("username", [" dr_policy", "dr policy", "dr_policy "])
-def test_create_doctor_rejects_whitespace_username(admin_client, username):
-    r = _create_doctor(admin_client, username=username)
+@pytest.mark.parametrize("email", ["dr policy@example.com", "dr_policy", "dr_policy@printer.local"])
+def test_create_doctor_rejects_malformed_email(admin_client, email):
+    r = _create_doctor(admin_client, email=email)
     assert r.status_code == 422, r.text
-    assert _error_code(r) == "username_whitespace"
+    assert _error_code(r) == "email_invalid"
 
 
 @pytest.mark.parametrize("password", [" Doctor-Password-1234", "Doctor-Password-1234 "])
@@ -213,10 +210,10 @@ def test_create_doctor_rejects_weak_password(admin_client):
 
 def test_create_doctor_passphrase_round_trips(admin_client):
     """A2 + A4 for the manual-password create path."""
-    r = _create_doctor(admin_client, username="dr_alice", password=_PASSPHRASE)
+    r = _create_doctor(admin_client, email="dr_alice@example.com", password=_PASSPHRASE)
     assert r.status_code == 201, r.text
 
-    # Stored verbatim on both rows — no normalising, no case-folding.
+    # Both rows carry the username derived from the email (D23).
     assert _stored_username(Account, username="dr_alice") == "dr_alice"
     assert _stored_username(Doctor, username="dr_alice") == "dr_alice"
 
@@ -253,7 +250,7 @@ def test_create_doctor_explicit_empty_password_is_rejected_not_invite(
 def doctor_with_password(admin_client):
     """A doctor created with a known password. Returns (doctor_id, password)."""
     password = "Original-Password-123"
-    r = _create_doctor(admin_client, username="dr_patch", password=password)
+    r = _create_doctor(admin_client, email="dr_patch@example.com", password=password)
     assert r.status_code == 201, r.text
     return r.json()["id"], password
 
@@ -390,15 +387,19 @@ def new_doctor_token(initialized_system):
     return _new_doctor_token("newdoc@example.com", "Silva")
 
 
-@pytest.mark.parametrize("username", [" drnewbie", "dr newbie"])
-def test_new_doctor_onboarding_rejects_whitespace_username(
-    client, new_doctor_token, username,
-):
+def test_new_doctor_onboarding_ignores_a_submitted_username(client, new_doctor_token):
+    """The username is derived from the invite's email (D23); a client
+    can't choose one."""
     r = client.post(
-        f"/doctor-onboarding/{new_doctor_token}", json=_submission(username=username),
+        f"/doctor-onboarding/{new_doctor_token}", json=_submission(username="chosen"),
     )
-    assert r.status_code == 422, r.text
-    assert _error_code(r) == "username_whitespace"
+    assert r.status_code == 204, r.text
+    db = SessionLocal()
+    try:
+        assert db.get(Account, "chosen") is None
+        assert db.get(Account, "newdoc").email == "newdoc@example.com"
+    finally:
+        db.close()
 
 
 def test_new_doctor_onboarding_rejects_edge_whitespace_password(
@@ -441,29 +442,21 @@ def test_new_doctor_onboarding_rejects_non_string_password(
     assert _error_code(r) == "validation_failed"
 
 
-def test_new_doctor_onboarding_rejects_non_string_username(client, new_doctor_token):
-    r = client.post(
-        f"/doctor-onboarding/{new_doctor_token}", json=_submission(username=5),
-    )
-    assert r.status_code == 422, f"got {r.status_code}: {r.text}"
-    assert _error_code(r) == "validation_failed"
-
-
 def test_new_doctor_onboarding_stores_credentials_verbatim(
     admin_client, new_doctor_token, email_env, captured_emails,
 ):
     """A2 + A4 end to end: submit → admin approves → the doctor logs in."""
     r = admin_client.post(
         f"/doctor-onboarding/{new_doctor_token}",
-        json=_submission(username="dr.new_1", password=_PASSPHRASE),
+        json=_submission(password=_PASSPHRASE),
     )
     assert r.status_code == 204, r.text
 
-    assert _stored_username(Account, username="dr.new_1") == "dr.new_1"
+    assert _stored_username(Account, username="newdoc") == "newdoc"
 
     db = SessionLocal()
     try:
-        doctor_id = db.query(Doctor).filter_by(username="dr.new_1").one().doctor_id
+        doctor_id = db.query(Doctor).filter_by(username="newdoc").one().doctor_id
     finally:
         db.close()
     assert admin_client.post(
@@ -471,10 +464,10 @@ def test_new_doctor_onboarding_stores_credentials_verbatim(
     ).status_code == 200
 
     admin_client.post("/auth/logout", headers=_csrf(admin_client))
-    assert _login(admin_client, "dr.new_1", _PASSPHRASE).status_code == 200
+    assert _login(admin_client, "newdoc", _PASSPHRASE).status_code == 200
 
     admin_client.post("/auth/logout", headers=_csrf(admin_client))
-    assert _login(admin_client, "dr.new_1", _PASSPHRASE + " ").status_code == 401
+    assert _login(admin_client, "newdoc", _PASSPHRASE + " ").status_code == 401
 
 
 # ══ Dispatch invariant ═══════════════════════════════════════════════
@@ -520,5 +513,5 @@ def test_password_only_payload_against_a_new_doctor_invite_is_rejected(
     assert _error_code(r) == "validation_failed"
 
     fields = {tuple(e["loc"])[-1] for e in r.json()["detail"]["errors"]}
-    assert "username" in fields
+    assert "givenName" in fields
     assert "rubberStampImage" in fields

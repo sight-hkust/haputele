@@ -3,7 +3,6 @@
 // exist so a user is told about a stray space while they can still see the
 // field, instead of after a round-trip.
 //
-//   username — no whitespace at all, internal or external
 //   password — no leading/trailing whitespace; internal whitespace is fine,
 //              so passphrases stay usable
 //   password — at least MIN_PASSWORD_LEN characters
@@ -15,7 +14,9 @@
 // side trimming while the other didn't, so the rule is "reject, never repair".
 //
 // This module is the ONLY place any of these rules may be written down on the
-// client. Every credential form imports from here.
+// client. Every credential form imports from here. Usernames are no longer
+// typed (they derive from the login email, D23); the email's rules live in
+// lib/login-email.ts.
 
 /**
  * Mirrors MIN_PASSWORD_LEN in backend/app/services/credentials.py.
@@ -39,17 +40,11 @@ export const MIN_PASSWORD_LEN = 10;
  */
 export const MAX_PASSWORD_LEN = 72;
 
-export const USERNAME_WHITESPACE_MESSAGE = "Username cannot contain spaces.";
 export const PASSWORD_EDGE_WHITESPACE_MESSAGE = "Password cannot start or end with a space.";
 export const PASSWORD_TOO_SHORT_MESSAGE = `Choose a password at least ${MIN_PASSWORD_LEN} characters long.`;
 export const PASSWORD_TOO_LONG_MESSAGE = `Choose a password of at most ${MAX_PASSWORD_LEN} bytes — some characters count as more than one.`;
 /** Field-hint / placeholder copy, so the number in the UI can't drift either. */
 export const PASSWORD_LENGTH_HINT = `At least ${MIN_PASSWORD_LEN} characters`;
-
-/** Validation message for a username being *set*, or null when it's fine. */
-export function usernameError(value: string): string | null {
-  return /\s/.test(value) ? USERNAME_WHITESPACE_MESSAGE : null;
-}
 
 /**
  * Edge-whitespace message for a password being *set*, or null when it's fine.
@@ -101,9 +96,9 @@ export function newPasswordError(value: string): string | null {
  * because the field is masked.
  *
  * The two fields differ in how certain we can be:
- *  - username: no stored username can contain whitespace (enforced by the
- *    field type AND a DB constraint on every new or updated row), so
- *    whitespace here is definitely wrong.
+ *  - username: no stored username can contain whitespace (derived usernames
+ *    are `[a-z0-9._-]`, and a DB constraint covers every new or updated
+ *    row), so whitespace here is definitely wrong.
  *  - password: edge whitespace is only *probably* wrong — an account created
  *    before this policy may genuinely have it stored. Worded as a possibility
  *    so it doesn't mislead the very users it exists to help.

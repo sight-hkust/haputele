@@ -33,7 +33,6 @@ def _csrf(client) -> dict[str, str]:
 
 def _submission(**overrides) -> dict:
     base = {
-        "username": "drnewbie",
         "password": "MyNewSecure-Password-123",
         "givenName": "Asha",
         "familyName": "Silva",
@@ -152,11 +151,11 @@ def test_full_self_onboarding_flow(
     # Account + Doctor exist, doctor is awaiting_approval.
     r = admin_client.get("/doctors")
     by_username = {d["username"]: d for d in r.json()}
-    assert "drnewbie" in by_username
-    assert by_username["drnewbie"]["onboardingStatus"] == "awaiting_approval"
+    assert "asha.silva" in by_username
+    assert by_username["asha.silva"]["onboardingStatus"] == "awaiting_approval"
 
     # Doctor can't log in yet.
-    r = client.post("/auth/login", json={"username": "drnewbie", "password": "MyNewSecure-Password-123"})
+    r = client.post("/auth/login", json={"username": "asha.silva", "password": "MyNewSecure-Password-123"})
     assert r.status_code == 403
     assert r.json()["detail"]["error"] == "account_pending_approval"
 
@@ -171,7 +170,7 @@ def test_admin_approval_unlocks_login_and_sends_notification(
 
     # Find the doctor id, approve.
     r = admin_client.get("/doctors")
-    doctor_id = next(d["id"] for d in r.json() if d["username"] == "drnewbie")
+    doctor_id = next(d["id"] for d in r.json() if d["username"] == "asha.silva")
     r = admin_client.post(
         f"/doctors/{doctor_id}/approve", headers=_csrf(admin_client),
     )
@@ -187,12 +186,14 @@ def test_admin_approval_unlocks_login_and_sends_notification(
     assert kwargs["to"] == "asha.silva@example.com"
     assert kwargs["idempotency_key"] == f"doctor.approved:doctor-{doctor_id}"
     assert kwargs["context"]["family_name"] == "Silva"
+    # They never chose a username, so the email tells them the derived one.
+    assert kwargs["context"]["username"] == "asha.silva"
     assert "/login" in kwargs["context"]["login_link"]
 
     # Login now works.
     r = client.post(
         "/auth/login",
-        json={"username": "drnewbie", "password": "MyNewSecure-Password-123"},
+        json={"username": "asha.silva", "password": "MyNewSecure-Password-123"},
     )
     assert r.status_code == 200, r.text
 
@@ -207,7 +208,7 @@ def test_double_approve_does_not_resend_notification(
     client.post(f"/doctor-onboarding/{raw}", json=_submission())
     captured_emails.clear()
     r = admin_client.get("/doctors")
-    doctor_id = next(d["id"] for d in r.json() if d["username"] == "drnewbie")
+    doctor_id = next(d["id"] for d in r.json() if d["username"] == "asha.silva")
 
     admin_client.post(f"/doctors/{doctor_id}/approve", headers=_csrf(admin_client))
     admin_client.post(f"/doctors/{doctor_id}/approve", headers=_csrf(admin_client))
@@ -223,7 +224,7 @@ def test_admin_reject_blocks_login_with_reason(
     client.post(f"/doctor-onboarding/{raw}", json=_submission())
 
     r = admin_client.get("/doctors")
-    doctor_id = next(d["id"] for d in r.json() if d["username"] == "drnewbie")
+    doctor_id = next(d["id"] for d in r.json() if d["username"] == "asha.silva")
     r = admin_client.post(
         f"/doctors/{doctor_id}/reject",
         json={"reason": "SLMC number is invalid"},
@@ -237,7 +238,7 @@ def test_admin_reject_blocks_login_with_reason(
     # Login refused with account_rejected.
     r = client.post(
         "/auth/login",
-        json={"username": "drnewbie", "password": "MyNewSecure-Password-123"},
+        json={"username": "asha.silva", "password": "MyNewSecure-Password-123"},
     )
     assert r.status_code == 403
     assert r.json()["detail"]["error"] == "account_rejected"
@@ -249,7 +250,7 @@ def test_approve_after_reject_is_blocked(
     raw = _invite_via_admin(admin_client, email="asha.silva@example.com")
     client.post(f"/doctor-onboarding/{raw}", json=_submission())
     r = admin_client.get("/doctors")
-    doctor_id = next(d["id"] for d in r.json() if d["username"] == "drnewbie")
+    doctor_id = next(d["id"] for d in r.json() if d["username"] == "asha.silva")
 
     admin_client.post(
         f"/doctors/{doctor_id}/reject", json={"reason": "x"},
@@ -279,7 +280,7 @@ def test_healthworker_list_filters_out_awaiting_approval(
 
     # Admin sees the awaiting-approval doctor.
     r = admin_client.get("/doctors")
-    assert "drnewbie" in {d["username"] for d in r.json()}
+    assert "asha.silva" in {d["username"] for d in r.json()}
 
     # Switch roles: log out + log in as healthworker on the same client.
     admin_client.post("/auth/logout", headers=_csrf(admin_client))
@@ -289,7 +290,7 @@ def test_healthworker_list_filters_out_awaiting_approval(
 
     r = admin_client.get("/doctors")
     hw_usernames = {d["username"] for d in r.json()}
-    assert "drnewbie" not in hw_usernames
+    assert "asha.silva" not in hw_usernames
 
 
 def test_doctor_account_email_always_uses_invite_email(
@@ -308,5 +309,6 @@ def test_doctor_account_email_always_uses_invite_email(
     assert r.status_code == 204, r.text
 
     r = admin_client.get("/doctors")
-    drnewbie = next(d for d in r.json() if d["username"] == "drnewbie")
-    assert drnewbie["email"] == "invited@example.com"
+    # The username derives from the invite's email, not the sneaked one.
+    doctor = next(d for d in r.json() if d["username"] == "invited")
+    assert doctor["email"] == "invited@example.com"

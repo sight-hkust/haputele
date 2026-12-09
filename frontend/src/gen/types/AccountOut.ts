@@ -12,5 +12,6 @@ export type AccountOutRoleEnumKey = (typeof accountOutRoleEnum)[keyof typeof acc
 
 export type AccountOut = {
   username: string;
+  email: string;
   role: AccountOutRoleEnumKey;
 }

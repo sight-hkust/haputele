@@ -248,7 +248,7 @@ This is `ory/kratos/identity.schema.json` [verified-live]:
 | **Deactivate a doctor** | App flag and `sv++`, then (D4) identity `inactive`. |
 | **Purge a rejected doctor** | Delete the app rows, then the identity if one still exists, revoke sessions, then delete the S3 objects. |
 | **Admin changes a doctor's email or password** | Email: update the trait and `accounts.email`; it is now their login. Password: as in "Reset a password". |
-| **"Awaiting setup" status** | Doctors: the existing `DoctorInvite` rows. Operating accounts: new `accounts.setup_code_issued_at` and `setup_code_expires_at` columns (Alembic `0020`). Both are marked done by the Kratos webhook after recovery, or by the reconcile job once the identity's password changes, in case the webhook's attempts all failed (§5.1). The payload `{event, identity_id}` is verified (Appendix C). |
+| **"Awaiting setup" status** | Doctors: the existing `DoctorInvite` rows. Operating accounts: new `accounts.setup_code_issued_at` and `setup_code_expires_at` columns (Alembic, #220). Both are marked done by the Kratos webhook after recovery, or by the reconcile job once the identity's password changes, in case the webhook's attempts all failed (§5.1). The payload `{event, identity_id}` is verified (Appendix C). |
 | **First-run sys-admin setup** | §3.8. The setup token names the sys-admin, who gets a setup code and signs in through Kratos like everyone else. Setup no longer mints the app cookie (D14), and creating other accounts moves out of the wizard to a getting-started checklist. |
 
 ### 3.4 Order of operations and compensation
@@ -486,10 +486,11 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 - **(e) `models.py`**
   - **Phase 1 (done):** `Account.session_version`, random at creation, so a recreated username can't match an old token.
   - **Phase 2:** `Account` adds `email` (nullable, lowercased, partial unique index `WHERE email IS NOT NULL`), `kratos_identity_id` (UUID, nullable, unique), `setup_code_issued_at` and `setup_code_expires_at`, and `sessions_revoked_at` (stamped by `services/sessions.revoke_sessions`, read by the reconcile job), and drops `password`. `SystemConfig` adds `setup_completed_at` (§3.8). New `AuthEvent` (`auth_events`, §8.7).
-- **(f) Alembic** (head is `0019`). Schema only; no data is migrated:
+- **(f) Alembic** (head is `0019`). Schema only; no data is migrated. Phase 2 adds one revision per sub-issue, numbered in the order they merge into the integration branch:
   - `0019_account_session_version` (Phase 1, done);
-  - `0020_account_identity` (Phase 2);
-  - `0021_institutions` (SSO-1).
+  - `0020_account_email` (#219): `accounts.email`, and `doctor.email` widened to 320;
+  - then #220's identity and setup-code columns, #222's `auth_events`, #223's `setup_completed_at` and #224's drop of `accounts.password`;
+  - the institutions revision (SSO-1) after them.
 - **(g) New `services/identity.py`**
   - **`IdentityProvider` protocol:** `create(email)`, `set_email`, `set_active`, `delete`, `revoke_sessions`, `issue_setup_code(expires_in)`, `invalidate_password`. No method takes a person's password (D28).
   - `set_email` writes `accounts.email`, and `doctor.email` for a live doctor.
@@ -674,7 +675,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 ### 7.2 Building and releasing it
 
 - **Phase 1 ships to production on its own.** It doesn't touch Ory.
-- **Phase 2 lands on an integration branch** (`feature/ory-auth`), with one PR per issue targeting it. It merges to `main` only once Phase 3 is live and the Phase 4 runbook is ready: the merge itself ships nothing, but every deploy after it is the cutover.
+- **Phase 2 lands on an integration branch** (`feature/issue-218-ory-auth`), with one PR per issue targeting it. CI runs the same checks on PRs into it as on PRs into `main`. It merges to `main` only once Phase 3 is live and the Phase 4 runbook is ready: the merge itself ships nothing, but every deploy after it is the cutover.
   - `main` then stays deployable for hotfixes in the meantime.
   - Deploys are manual (`deploy.yml` is `workflow_dispatch`), so nothing ships by accident either way.
 - **Cutover day:**
@@ -782,7 +783,7 @@ Recorded for when D1 is revisited (§8.5); not planned.
 ### 8.7 Audit trail
 
 After cutover, failed logins never reach the app: Kratos handles them. So the record is split, and each half needs a retention.
-- **The app** writes an `auth_events` row (Phase 2, Alembic `0020`) for: sign-in through the callback (with `amr`), refusals at the gate, sign-out, every `sv++` with its reason and actor, resets, disable and enable, deletes, setup codes (issued, and used per the webhook), and first-run setup: the claim, re-issues, its completion and the emergency command (§3.8). Proposed retention: a year. No policy exists yet.
+- **The app** writes an `auth_events` row (Phase 2, Alembic, #222) for: sign-in through the callback (with `amr`), refusals at the gate, sign-out, every `sv++` with its reason and actor, resets, disable and enable, deletes, setup codes (issued, and used per the webhook), and first-run setup: the claim, re-issues, its completion and the emergency command (§3.8). Proposed retention: a year. No policy exists yet.
 - **Kratos** logs login failures in its JSON logs [inferred: check which fields identify the account], and **Caddy** logs every 429. Ship both to the host's journal through the compose logging driver, size-capped, for about 90 days.
 - **Not covered:** a per-account history of failed logins inside the app. Add it only if an incident calls for it.
 

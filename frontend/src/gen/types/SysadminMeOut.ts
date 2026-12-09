@@ -8,6 +8,7 @@
  */
 export type SysadminMeOut = {
   username: string;
+  email?: (string | null) | undefined;
   role: 'sys-admin';
   fullName?: (string | null) | undefined;
   contact?: (string | null) | undefined;

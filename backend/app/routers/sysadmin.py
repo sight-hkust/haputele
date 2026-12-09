@@ -49,6 +49,7 @@ def me(
     account = db.get(Account, user.username)
     return {
         "username": user.username,
+        "email": account.email if account else None,
         "role": user.role,
         "fullName": account.full_name if account else None,
         "contact": account.contact if account else None,

@@ -14,6 +14,7 @@ export type AccountRowRoleEnumKey = (typeof accountRowRoleEnum)[keyof typeof acc
 
 export type AccountRow = {
   username: string;
+  email?: (string | null) | undefined;
   role: AccountRowRoleEnumKey;
   fullName?: (string | null) | undefined;
   contact?: (string | null) | undefined;

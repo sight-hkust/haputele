@@ -115,5 +115,12 @@ class Settings(BaseSettings):
     # enough that a leaked link doesn't sit usable for weeks.
     DOCTOR_INVITE_TTL_HOURS: int = 72
 
+    # Staff with no mailbox get an address at this domain (plan §3.2, D24).
+    # `.local` is reserved for local-network names (RFC 6762), so nobody can
+    # own it publicly and mail to it can't be delivered. The app never sends
+    # mail there (services/email.py), and NewEmail accepts exactly this
+    # domain although email-validator rejects every other `.local` address.
+    PLACEHOLDER_EMAIL_DOMAIN: str = "haputele.local"
+
 
 settings = Settings()

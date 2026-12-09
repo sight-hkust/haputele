@@ -11,7 +11,7 @@ export const accountCreateInRoleEnum = {
 export type AccountCreateInRoleEnumKey = (typeof accountCreateInRoleEnum)[keyof typeof accountCreateInRoleEnum]
 
 export type AccountCreateIn = {
-  username: string;
+  email: string;
   password: string;
   role: AccountCreateInRoleEnumKey;
   fullName?: (string | null) | undefined;

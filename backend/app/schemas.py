@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-from .services.credentials import NewPassword, NewUsername
+from .services.credentials import NewEmail, NewPassword
 
 
 class ApiErrorDetail(BaseModel):
@@ -73,7 +73,8 @@ class DoctorBase(BaseModel):
     givenName: str
     familyName: str
     contact: str
-    email: EmailStr
+    # The login email. The username is derived from it (D23).
+    email: NewEmail
     slmcRegistrationNumber: str
     qualifications: str
     practitionerAddress: str
@@ -84,7 +85,6 @@ class DoctorBase(BaseModel):
 
 
 class DoctorCreate(DoctorBase):
-    username: NewUsername
     # Optional — if omitted/empty, the system creates the account with a
     # random password and emails the doctor an invite link to set their
     # own. Requires the email service to be configured; the endpoint will
@@ -120,18 +120,18 @@ class DoctorOnboardingComplete(BaseModel):
 
 
 class DoctorOnboardingSubmit(BaseModel):
-    """New-doctor payload — full profile + chosen credentials.
+    """New-doctor payload — full profile + chosen password.
 
     Note: there is deliberately NO email field. The invite already binds
     an email address; the server uses that value when creating the
-    Account + Doctor row and ignores anything the client might send.
+    Account + Doctor row (and derives the username from it, D23) and
+    ignores anything the client might send.
     This makes the "doctor submitted a different email" case
     unrepresentable rather than something we'd need to validate against.
 
     Server validates §1.7 mandatory fields are present. RubberStampImage
     is a base64 data URL (the same shape the admin form already uses).
     """
-    username: NewUsername
     password: NewPassword
     givenName: str
     familyName: str
@@ -188,7 +188,8 @@ class DoctorUpdate(BaseModel):
     givenName: Optional[str] = None
     familyName: Optional[str] = None
     contact: Optional[str] = None
-    email: Optional[EmailStr] = None
+    # Changing a live doctor's email changes their login too (D22).
+    email: Optional[NewEmail] = None
     password: Optional[NewPassword] = None
     slmcRegistrationNumber: Optional[str] = None
     qualifications: Optional[str] = None
@@ -1116,6 +1117,8 @@ class SysadminMeOut(BaseModel):
     """GET /sysadmin/me."""
 
     username: str
+    # The login email; None only on a sys-admin created before Alembic 0020.
+    email: str | None = None
     role: Literal["sys-admin"]
     fullName: str | None = None
     contact: str | None = None

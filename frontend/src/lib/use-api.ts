@@ -257,7 +257,7 @@ export function useDoctor(id: number | null) {
 }
 
 export type DoctorCreateRequest = {
-  username: string;
+  // No username: the server derives it from `email` (D23).
   // Optional: when omitted the backend mints an invite token and emails the
   // doctor a link to set their own password. Requires the email service to
   // be configured server-side; otherwise the request 422s `email_not_configured`.

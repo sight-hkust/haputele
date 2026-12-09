@@ -8,6 +8,7 @@ import { BadgeCheck, ContactRound, IdCard, Mail, PenLine, Stamp } from "lucide-r
 
 import { Button } from "@/components/primitives/button";
 import { CapsLockHint } from "@/components/primitives/caps-lock-hint";
+import { EmailHint } from "@/components/primitives/email-hint";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { Input, Label } from "@/components/primitives/input";
 import { Textarea } from "@/components/primitives/select";
@@ -17,12 +18,15 @@ import {
   MIN_PASSWORD_LEN,
   newPasswordError as newPasswordRuleError,
   passwordError as passwordRuleError,
-  usernameError as usernameRuleError,
 } from "@/lib/credentials";
+import { explainError } from "@/lib/error-codes";
+import { isPlaceholderEmail } from "@/lib/login-email";
 import { useCapsLock } from "@/lib/use-caps-lock";
 import type { Doctor } from "@/types/api";
 
-// Mode-aware schema — username + password are required at create time, omitted/optional on edit.
+// Mode-aware schema — a password is required at create time (unless an invite
+// is sent), optional on edit. Nobody types a username: the server derives it
+// from the email (D23).
 // Rubber stamp is required on create; on edit it's optional (existing image stays unless replaced).
 const baseFields = {
   givenName: z.string().min(1, "Given name is required"),
@@ -43,7 +47,6 @@ const baseFields = {
 // for everything else while the mode toggle drives the password rule.
 const createSchema = z.object({
   ...baseFields,
-  username: z.string().min(1, "Username is required"),
   password: z.string().optional(),
   passwordConfirm: z.string().optional(),
 });
@@ -70,7 +73,6 @@ export type DoctorFormPayload = {
   // base64 PNG saved e-signature — set to replace, clearDefaultSignature to remove.
   defaultSignatureImage?: string;
   clearDefaultSignature?: boolean;
-  username?: string; // create only
   password?: string;
 };
 
@@ -88,8 +90,7 @@ export function DoctorForm({
   initial?: Partial<Doctor> | null;
   mode: "create" | "update";
   // "self-onboarding" hides the admin-only onboarding-mode toggle and
-  // requires both a username and a password (the doctor is creating
-  // their own login). Default (undefined) gives the regular admin
+  // requires a password (the doctor is creating their own login). Default (undefined) gives the regular admin
   // experience with the toggle.
   embedded?: "self-onboarding";
   submitting: boolean;
@@ -135,6 +136,7 @@ export function DoctorForm({
     // `watch` drives the live credential warnings below — a stray space is
     // invisible in a masked field, so we flag it as it's typed.
     watch,
+    setError,
     formState: { errors },
   } = useForm<Values>({
     resolver: zodResolver(isCreate ? createSchema : updateSchema) as never,
@@ -148,7 +150,6 @@ export function DoctorForm({
       practitionerAddress: initial?.practitionerAddress ?? "",
       instituteName: initial?.instituteName ?? "",
       instituteContact: initial?.instituteContact ?? "",
-      username: "",
       password: "",
       passwordConfirm: "",
     } as Values,
@@ -173,8 +174,8 @@ export function DoctorForm({
     // Invite mode → must NOT be sent (backend reads its absence as the
     // "issue an invite" signal). Edit mode keeps the legacy "leave blank
     // to keep" semantics regardless of the toggle (toggle isn't shown).
-    // In self-onboarding mode the doctor MUST provide both username
-    // and password; in admin-create mode the toggle decides.
+    // In self-onboarding mode the doctor MUST provide a password; in
+    // admin-create mode the toggle decides.
     if (isCreate && !isSelfOnboarding && onboardingMode === "manual" && !v.password) {
       setPasswordError("Password is required when sharing credentials manually.");
       return;
@@ -183,15 +184,18 @@ export function DoctorForm({
       setPasswordError("Pick a password.");
       return;
     }
+    // A placeholder address can't receive the invite (D24).
+    if (
+      isCreate &&
+      !isSelfOnboarding &&
+      onboardingMode === "invite" &&
+      isPlaceholderEmail(v.email)
+    ) {
+      setError("email", { message: explainError("placeholder_email_needs_password") });
+      return;
+    }
     // Credential rules — rejected, never repaired. What is typed is what gets
     // stored and what will be typed at login. See lib/credentials.ts.
-    if (isCreate && v.username) {
-      const nameErr = usernameRuleError(v.username);
-      if (nameErr) {
-        setPasswordError(nameErr);
-        return;
-      }
-    }
     if (v.password) {
       // Full policy, not just whitespace: this form is the create path, the
       // rotation path AND the embedded new-doctor onboarding path, and it
@@ -225,9 +229,8 @@ export function DoctorForm({
       rubberStampImage: stampToSend ?? undefined,
     };
     if (isCreate) {
-      // Credentials go verbatim; every other field above keeps its trim —
+      // The password goes verbatim; every other field above keeps its trim —
       // they aren't credentials and nobody types them at a login prompt.
-      payload.username = v.username;
       if (signature) payload.defaultSignatureImage = signature;
       if (isSelfOnboarding) {
         // Self-onboarding: password is always sent (validated above).
@@ -284,6 +287,11 @@ export function DoctorForm({
           {!isSelfOnboarding && (
             <Field label="Email *" htmlFor="email" error={errors.email?.message}>
               <Input id="email" type="email" {...register("email")} />
+              {/* Only while it's being set: a saved doctor on a public
+                  provider is the norm, and warning on every edit is noise. */}
+              {watch("email") !== (initial?.email ?? "") ? (
+                <EmailHint email={watch("email")} />
+              ) : null}
             </Field>
           )}
           <Field label="Contact number *" htmlFor="contact" error={errors.contact?.message}>
@@ -312,15 +320,7 @@ export function DoctorForm({
           </div>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
-          {isCreate ? (
-            <Field
-              label="Username *"
-              htmlFor="username"
-              error={usernameRuleError(watch("username") ?? "") ?? errors.username?.message}
-            >
-              <Input id="username" {...register("username")} autoComplete="off" />
-            </Field>
-          ) : (
+          {isCreate ? null : (
             <div className="flex flex-col gap-2">
               <Label>Username</Label>
               <div className="rounded-xl border border-[var(--border)] bg-[var(--muted)]/40 px-4 py-3 text-clinical-value">

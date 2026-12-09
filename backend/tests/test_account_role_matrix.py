@@ -32,7 +32,7 @@ def _csrf(client) -> dict[str, str]:
 
 def _init_body() -> dict:
     return {
-        "sysAdmin": {"username": "ops", "password": PASSWORD},
+        "sysAdmin": {"email": "ops@clinic.example", "password": PASSWORD},
         "instituteIdentity": {
             "name": "HapuTele Demo Clinic",
             "addressLines": ["12 Test Lane", "Colombo 03"],
@@ -59,7 +59,7 @@ def _initialize_and_login_sysadmin(client, seeded_setup_token):
 def _create(client, username, role):
     r = client.post(
         "/accounts",
-        json={"username": username, "password": PASSWORD, "role": role},
+        json={"email": f"{username}@clinic.example", "password": PASSWORD, "role": role},
         headers=_csrf(client),
     )
     assert r.status_code == 201, r.text
@@ -124,7 +124,7 @@ def test_admin_cannot_create_privileged_accounts(world, role):
     _become(world, "some_admin")
     r = world.post(
         "/accounts",
-        json={"username": "escalated", "password": PASSWORD, "role": role},
+        json={"email": "escalated@clinic.example", "password": PASSWORD, "role": role},
         headers=_csrf(world),
     )
     if role == "admin":
@@ -166,7 +166,7 @@ def test_admin_runs_full_healthworker_lifecycle(world):
     r = world.post(
         "/accounts",
         json={
-            "username": "nurse_joy",
+            "email": "nurse_joy@clinic.example",
             "password": PASSWORD,
             "role": "healthworker",
             "fullName": "Joy Perera",
@@ -281,7 +281,7 @@ def test_healthworker_cannot_reach_the_surface(world):
     assert world.get("/accounts").status_code == 403
     r = world.post(
         "/accounts",
-        json={"username": "x", "password": PASSWORD, "role": "healthworker"},
+        json={"email": "x@clinic.example", "password": PASSWORD, "role": "healthworker"},
         headers=_csrf(world),
     )
     assert r.status_code == 403

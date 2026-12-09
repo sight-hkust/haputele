@@ -214,13 +214,13 @@ function ManualPanel({
       submitLabel="Create doctor"
       onCancel={onCancel}
       onSubmit={(payload) => {
-        // Both fields are required on create and gated by DoctorForm's
-        // submit validation; the guard satisfies the checker for the
-        // shared optional-typed payload without asserting.
-        if (!payload.username || !payload.rubberStampImage) return;
+        // The stamp is required on create and gated by DoctorForm's submit
+        // validation; the guard satisfies the checker for the shared
+        // optional-typed payload without asserting. The server derives the
+        // username from the email (D23).
+        if (!payload.rubberStampImage) return;
         create.mutate(
           {
-            username: payload.username,
             password: payload.password,
             givenName: payload.givenName,
             familyName: payload.familyName,
