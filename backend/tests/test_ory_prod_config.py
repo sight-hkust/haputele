@@ -291,56 +291,113 @@ def _caddy_directives(text: str) -> str:
     return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
 
 
-def _matcher_paths(text: str, name: str) -> set[str]:
-    block = text[text.index(f"@{name} {{") : text.index("}", text.index(f"@{name} {{"))]
-    return {p for line in block.splitlines() if line.strip().startswith("path ") for p in line.split()[1:]}
-
-
-def _zones(text: str) -> dict[str, tuple[str, str]]:
-    """zone name -> (path it limits, key)."""
-    zones = {}
-    for name, body in re.findall(r"zone (\w+) \{(.*?)\n\t\t\}", text, re.DOTALL):
-        path = re.search(r"path (\S+)", body).group(1)
-        key = re.search(r"key (\S+)", body).group(1)
-        zones[name] = (path, key)
-    return zones
-
-
-def test_caddy_serves_ory_exactly_as_phase_0_verified():
-    """Production's Caddyfile (#239) proxies the same paths, with the same
-    cross-site check and rate-limit zones, as the spike that probe.py and
-    smoke.py verified (ory/spikes/subpath/Caddyfile, plan §8.5)."""
-    import yaml as _yaml
-
-    group_vars = _yaml.safe_load((DEPLOY / "ansible/group_vars/all.yml").read_text())
+@pytest.fixture(scope="module")
+def caddy():
+    """(production's rendered Caddyfile, the Phase 0 spike's, group_vars)."""
+    group_vars = yaml.safe_load((DEPLOY / "ansible/group_vars/all.yml").read_text())
     env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
-    prod = _caddy_directives(
-        env.from_string((TEMPLATES / "Caddyfile.j2").read_text()).render(
-            domain="haputele.example", FRONTEND_BASE_URL=APP,
-            caddy_rate_limits=group_vars["caddy_rate_limits"],
-        )
+    prod = env.from_string((TEMPLATES / "Caddyfile.j2").read_text()).render(
+        domain="haputele.example", caddy_rate_limits=group_vars["caddy_rate_limits"]
     )
-    spike = _caddy_directives((ROOT / "ory/spikes/subpath/Caddyfile").read_text())
+    spike = (ROOT / "ory/spikes/subpath/Caddyfile").read_text()
+    return _caddy_directives(prod), _caddy_directives(spike), group_vars
 
+
+SAME_ORIGIN = '{header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "%s"]' % APP
+
+
+def _matcher(text: str, name: str) -> tuple[set[str], str]:
+    """A named matcher's paths and expression."""
+    block = text[text.index(f"@{name} {{") : text.index("\n\t}", text.index(f"@{name} {{"))]
+    paths = {p for line in block.splitlines() if line.strip().startswith("path ") for p in line.split()[1:]}
+    return paths, re.search(r"expression `(.*)`", block).group(1)
+
+
+def _zones(text: str) -> dict[str, dict[str, str]]:
+    """zone name -> its path, key, events and expression."""
+    fields = r"(path|key|events|expression) `?(.*?)`?$"
+    return {
+        name: {m.group(1): m.group(2) for m in re.finditer(fields, body, re.M)}
+        for name, body in re.findall(r"zone (\w+) \{(.*?)\n\t\t\}", text, re.S)
+    }
+
+
+def test_caddy_serves_ory_on_the_allowlist_phase_0_verified(caddy):
+    """Production's Caddyfile (#239) proxies the paths, with the cross-site
+    check, that probe.py and smoke.py verified on the spike's in Phase 0
+    (ory/spikes/subpath/Caddyfile, plan §8.5); writes only from the app's
+    own origin (plan §2.5)."""
+    prod, spike, _ = caddy
     for name in ("kratos", "hydra"):
-        assert _matcher_paths(prod, name) == _matcher_paths(spike, name), name
-    # Writes only from this origin's own pages (plan §2.5).
-    checks = re.findall(r"expression `(.*)`", prod)
-    assert checks == [c.replace("http://localhost:8080", APP) for c in re.findall(r"expression `(.*)`", spike)]
-    assert len(checks) == 2
-    assert _zones(prod) == _zones(spike)
-    for zone, events in (
-        ("kratos_login", "login"), ("kratos_recovery_ip", "recovery"),
-        ("kratos_recovery_all", "recovery_all"), ("kratos_settings", "settings"),
-    ):
-        block = prod[prod.index(f"zone {zone} {{") :]
-        assert re.search(r"events (\d+)", block).group(1) == str(group_vars["caddy_rate_limits"][events])
-    assert "order rate_limit before handle" in prod
+        prod_paths, prod_check = _matcher(prod, name)
+        spike_paths, spike_check = _matcher(spike, name)
+        assert prod_paths == spike_paths, name
+        assert prod_check == spike_check.replace("http://localhost:8080", APP), name
+        assert prod_check == f'{{method}} in ["GET", "HEAD"] || ({SAME_ORIGIN})', name
     assert "handle /.ory/* {\n\t\trespond 404" in prod
     assert "wrap json" in prod
     # The api's internal listener (Kratos's webhook and courier) stays
     # unreachable from outside.
     assert "8001" not in prod
+
+
+def test_caddy_limits_same_origin_writes_per_client_then_globally(caddy):
+    """Only writes the allowlist lets through count (a cross-site POST
+    can't use up a clinic's limit), and each client's own limit comes
+    first, in its own block, so its refusals take no global slot (plan
+    §3.7). In one block caddy-ratelimit checks the most permissive zone
+    first."""
+    prod, spike, group_vars = caddy
+    limits = group_vars["caddy_rate_limits"]
+    blocks = re.findall(r"^\trate_limit \{\n(.*?)^\t\}", prod, re.S | re.M)
+    assert len(blocks) == 2
+    per_client, everyone = map(_zones, blocks)
+    path = {name: zone["path"] for name, zone in _zones(spike).items()}
+
+    def zone(name, key, events):
+        return {"path": path[name], "key": key, "events": str(events), "expression": SAME_ORIGIN}
+
+    assert per_client == {
+        "kratos_login": zone("kratos_login", "{rate_limit_client}", limits["login"]),
+        "kratos_recovery_ip": zone("kratos_recovery_ip", "{rate_limit_client}", limits["recovery"]),
+        "kratos_settings": zone("kratos_settings", "{rate_limit_client}", limits["settings"]),
+    }
+    assert everyone == {"kratos_recovery_all": zone("kratos_recovery_all", "recovery", limits["recovery_all"])}
+    # probe.py's check 5 needs the cap above one client's limit.
+    assert limits["recovery"] < limits["recovery_all"]
+
+
+def test_caddy_keys_an_ipv6_client_by_its_64(caddy):
+    """One host usually holds a whole IPv6 /64, so the per-client limits
+    key on it, not on each address. Caddy gives {remote_host} in RFC 5952
+    form, as ipaddress writes it."""
+    import ipaddress
+    import random
+
+    prod, _, _ = caddy
+    block = re.search(r"map \{remote_host\} \{rate_limit_client\} \{\n(.*?)\n\t\}", prod, re.S).group(1)
+    rules = [(re.compile(m.group(1)), m.group(2)) for m in re.finditer(r'^\t\t~(\S+) "([^"]+)"$', block, re.M)]
+    assert "default {remote_host}" in block and len(rules) == 8
+
+    def key(address: str) -> str:
+        hits = [(rule, out) for rule, out in rules if rule.search(address)]
+        assert len(hits) <= 1, address
+        if not hits:
+            return address
+        rule, out = hits[0]
+        return re.sub(r"\$\{(\d)\}", lambda g: rule.search(address).group(int(g.group(1))), out)
+
+    rng = random.Random(239)
+    for _ in range(20000):
+        groups = [rng.choice([0, 0, rng.randrange(1, 16), rng.randrange(1, 0x10000)]) for _ in range(8)]
+        address = ipaddress.IPv6Address(b"".join(g.to_bytes(2, "big") for g in groups))
+        if address.ipv4_mapped:
+            continue
+        prefix = ":".join(format(g, "x") for g in groups[:4])
+        assert key(address.compressed) == f"{prefix}::/64", address.compressed
+    assert key("2001:db8:1:2::1") == key("2001:db8:1:2:ffff:ffff:ffff:ffff") == "2001:db8:1:2::/64"
+    assert key("2001:db8:1:3::1") != key("2001:db8:1:2::1")
+    assert key("203.0.113.9") == "203.0.113.9"
 
 
 def test_caddy_is_recreated_when_its_config_changes(compose):

@@ -41,52 +41,86 @@
 
 	# Kratos and Hydra are served on this origin, under /.ory/ (plan §2.7),
 	# as Phase 0 verified (ory/spikes/subpath/). Kratos has no rate limits
-	# of its own (plan §3.7), so they're here. Caddy is the edge and sees
-	# each client's own address (#236), IPv6 included. Clinic staff often
-	# share one public IP, so the per-IP limits are generous. The limits run
-	# before routing, so refused requests count too.
+	# of its own (plan §3.7), so they're here. Clinic staff often share one
+	# public IP, so the per-client limits are generous.
+	#
+	# Who a client is: Caddy is the edge and sees each client's own address
+	# (#236). For IPv6 that's its /64, since one host usually holds a whole
+	# /64 and would otherwise get a fresh limit from each address in it.
+	# {remote_host} is in RFC 5952 form, so these rules cover every way the
+	# first four groups can be written: all four, or k of them then "::"
+	# (the rest of the prefix is zeros), or for k < 2 a "::" that ends inside
+	# the prefix. Exactly one rule matches each IPv6 address; an IPv4 address
+	# matches none and stays as it is.
+	map {remote_host} {rate_limit_client} {
+		~^([0-9a-f]+):([0-9a-f]+):([0-9a-f]+):([0-9a-f]+): "${1}:${2}:${3}:${4}::/64"
+		~^([0-9a-f]+):([0-9a-f]+):([0-9a-f]+):: "${1}:${2}:${3}:0::/64"
+		~^([0-9a-f]+):([0-9a-f]+):: "${1}:${2}:0:0::/64"
+		~^([0-9a-f]+)::([0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)$ "${1}:0:0:${2}::/64"
+		~^([0-9a-f]+)::(?:[0-9a-f]+(?::[0-9a-f]+)?(?::[0-9a-f]+)?(?::[0-9a-f]+)?)?$ "${1}:0:0:0::/64"
+		~^::([0-9a-f]+):([0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)$ "0:0:${1}:${2}::/64"
+		~^::([0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)$ "0:0:0:${1}::/64"
+		~^::(?:[0-9a-f]+(?::[0-9a-f]+)?(?::[0-9a-f]+)?(?::[0-9a-f]+)?)?$ "0:0:0:0::/64"
+		default {remote_host}
+	}
+
+{# A write from this origin's own pages: the only kind the allowlist below
+   lets through to Kratos or Hydra (plan §2.5). #}
+{% set same_origin = '{header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "https://' ~ domain ~ '"]' %}
+
+	# Only the POSTs the allowlist lets through count, so a cross-site page
+	# can't use up a clinic's shared limit with POSTs refused anyway. Each
+	# client's own limit comes first, in its own block: in one block
+	# caddy-ratelimit checks the most permissive zone first, so a request
+	# one client's limit refuses would still take a slot in the global cap.
 	rate_limit {
 		# Password guessing.
 		zone kratos_login {
 			match {
 				method POST
 				path /.ory/kratos/public/self-service/login
+				expression `{{ same_origin }}`
 			}
-			key {remote_host}
+			key {rate_limit_client}
 			events {{ caddy_rate_limits.login }}
 			window 1m
 		}
-		# A recovery POST either mails a code or checks one (6 digits). Per
-		# IP, and across all IPs, so an attacker spread over many addresses
-		# can neither guess codes nor flood a mailbox. While the global cap
-		# is hit, recovery and setup codes wait for everyone (plan §3.7);
-		# sign-in doesn't.
+		# A recovery POST either mails a code or checks one (6 digits).
 		zone kratos_recovery_ip {
 			match {
 				method POST
 				path /.ory/kratos/public/self-service/recovery
+				expression `{{ same_origin }}`
 			}
-			key {remote_host}
+			key {rate_limit_client}
 			events {{ caddy_rate_limits.recovery }}
 			window 1m
 		}
-		zone kratos_recovery_all {
-			match {
-				method POST
-				path /.ory/kratos/public/self-service/recovery
-			}
-			key recovery
-			events {{ caddy_rate_limits.recovery_all }}
-			window 1m
-		}
-		# Password changes need a session already; per IP is enough.
+		# Password changes need a session already; per client is enough.
 		zone kratos_settings {
 			match {
 				method POST
 				path /.ory/kratos/public/self-service/settings
+				expression `{{ same_origin }}`
 			}
-			key {remote_host}
+			key {rate_limit_client}
 			events {{ caddy_rate_limits.settings }}
+			window 1m
+		}
+	}
+	# Recovery across all clients, so an attacker spread over many addresses
+	# can neither guess codes nor flood a mailbox. While this cap is hit,
+	# recovery and setup codes wait for everyone (plan §3.7); sign-in
+	# doesn't.
+	rate_limit {
+		zone kratos_recovery_all {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/recovery
+				expression `{{ same_origin }}`
+			}
+			key recovery
+			events {{ caddy_rate_limits.recovery_all }}
 			window 1m
 		}
 	}
@@ -103,7 +137,7 @@
 		path /.ory/kratos/public/self-service/recovery/browser /.ory/kratos/public/self-service/recovery/flows /.ory/kratos/public/self-service/recovery
 		path /.ory/kratos/public/self-service/settings/browser /.ory/kratos/public/self-service/settings/flows /.ory/kratos/public/self-service/settings
 		path /.ory/kratos/public/self-service/errors
-		expression `{method} in ["GET", "HEAD"] || ({header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "{{ FRONTEND_BASE_URL }}"])`
+		expression `{method} in ["GET", "HEAD"] || ({{ same_origin }})`
 	}
 	handle @kratos {
 		uri strip_prefix /.ory/kratos/public
@@ -114,7 +148,7 @@
 	# RP-initiated logout, which also ends the Kratos session.
 	@hydra {
 		path /.ory/hydra/oauth2/auth /.ory/hydra/oauth2/sessions/logout
-		expression `{method} in ["GET", "HEAD"] || ({header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "{{ FRONTEND_BASE_URL }}"])`
+		expression `{method} in ["GET", "HEAD"] || ({{ same_origin }})`
 	}
 	handle @hydra {
 		uri strip_prefix /.ory/hydra
