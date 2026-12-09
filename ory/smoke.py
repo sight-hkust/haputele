@@ -169,8 +169,10 @@ for _ in range(5):
         break
 
 # 6b. Hydra still calls the consent endpoint; the consent app auto-accepts
-#     for skip_consent clients and can inject custom ID-token claims.
-if url.startswith("http://localhost:3000/consent"):
+#     for skip_consent clients and can inject custom ID-token claims. Hydra
+#     sends it to the app's handler (GET /auth/consent), which isn't running
+#     here, so the smoke test answers as the handler does.
+if url.startswith("http://localhost:3000/api/auth/consent"):
     consent_challenge = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["consent_challenge"][0]
     q = urllib.parse.urlencode({"consent_challenge": consent_challenge})
     status, _, creq = call(plain, "GET", f"{HYDRA_ADMIN}/admin/oauth2/auth/requests/consent?{q}")
@@ -239,7 +241,7 @@ for _ in range(6):
     status, headers, _ = call(browser, "GET", url)
     url = headers.get("Location", "")
     print(f"      logout hop: {status} -> {url[:100]}")
-    if url.startswith("http://localhost:3000/logout"):
+    if url.startswith("http://localhost:3000/api/auth/logout/challenge"):
         challenge = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["logout_challenge"][0]
         q = urllib.parse.urlencode({"logout_challenge": challenge})
         _, _, lreq = call(plain, "GET", f"{HYDRA_ADMIN}/admin/oauth2/auth/requests/logout?{q}")
