@@ -195,7 +195,13 @@ def end_session_url(id_token: str, state: str) -> str:
 
 class _JWKClient(PyJWKClient):
     """PyJWKClient over our httpx client: same JWK-set cache, and the same
-    refetch when a token names a key it hasn't seen (Hydra rotated)."""
+    refetch when a token names a key it hasn't seen (Hydra rotated).
+
+    Only the fetch is overridden. The cache still works because PyJWT
+    2.15's `get_jwk_set` stores whatever `fetch_data` returns (and refuses a
+    payload that isn't a JSON object first);
+    test_the_jwks_is_fetched_once_and_cached catches an upgrade that
+    changes that."""
 
     def __init__(self, uri: str, http: httpx.Client) -> None:
         super().__init__(uri)
@@ -209,17 +215,9 @@ class _JWKClient(PyJWKClient):
         if response.status_code != 200:
             raise PyJWKClientConnectionError(f"JWKS fetch → {response.status_code}")
         try:
-            jwk_set = response.json()
+            return response.json()
         except ValueError as exc:
             raise PyJWKClientError("JWKS is not JSON") from exc
-        if not isinstance(jwk_set, dict):
-            raise PyJWKClientError("JWKS is not a JSON object")
-        # As PyJWKClient.fetch_data does: only a successful fetch reaches the
-        # cache. PyJWT 2.15's get_jwk_set caches it again either way; this
-        # keeps the override from depending on that.
-        if self.jwk_set_cache is not None:
-            self.jwk_set_cache.put(jwk_set)
-        return jwk_set
 
 
 class OidcClient:
