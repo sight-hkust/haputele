@@ -24,6 +24,7 @@ import secrets
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from collections.abc import Iterator
 from typing import Any, Protocol
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -67,7 +68,67 @@ class SetupCode:
         return f"/recovery?flow={quote(self.flow_id)}"
 
 
+@dataclass(frozen=True)
+class IdentityRecord:
+    """What the app reads back about an identity (#222): the webhook
+    re-reads the one it's told about, and the reconcile job reads them all.
+
+    `password_created_at` and `password_updated_at` are Kratos's
+    `credentials.password.created_at` and `updated_at`. Every identity has
+    a password credential, a password-less one too, and the two are equal
+    until the credential is first written [verified-live, #222]. Then
+    `updated_at` moves whenever it's written: a password set in the
+    settings flow or after a recovery, an admin `PUT`, and any change of
+    the email, which is its identifier [verified-live, #222].
+    """
+    id: uuid.UUID
+    email: str | None
+    active: bool
+    created_at: datetime | None
+    password_updated_at: datetime | None
+    password_created_at: datetime | None = None
+
+    @property
+    def password_changed_at(self) -> datetime | None:
+        """When the password credential was last written, or None if it
+        never was since the identity was created. The app creates every
+        identity without a password (D28), so None means nobody has
+        chosen one: a new account, or one a reset has just replaced."""
+        if self.password_updated_at is None or self.password_updated_at == self.password_created_at:
+            return None
+        return self.password_updated_at
+
+
+def _timestamp(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def _record(body: dict[str, Any]) -> IdentityRecord:
+    password = ((body.get("credentials") or {}).get("password")) or {}
+    return IdentityRecord(
+        id=uuid.UUID(str(body["id"])),
+        email=(body.get("traits") or {}).get("email"),
+        active=body.get("state", "active") == "active",
+        created_at=_timestamp(body.get("created_at")),
+        password_updated_at=_timestamp(password.get("updated_at")),
+        password_created_at=_timestamp(password.get("created_at")),
+    )
+
+
 class IdentityProvider(Protocol):
+    def get(self, identity_id: uuid.UUID) -> IdentityRecord | None:
+        """The identity as Kratos has it now, or None if there's none."""
+        ...
+
+    def list_all(self) -> Iterator[IdentityRecord]:
+        """Every identity, with its password's `updated_at`."""
+        ...
+
     def create(self, email: str) -> uuid.UUID:
         """A new identity with this email and no password."""
         ...
@@ -169,6 +230,49 @@ class OryIdentityProvider:
             raise IdentityUnavailable(f"unexpected body: {body!r}")
         return body
 
+    def get(self, identity_id: uuid.UUID) -> IdentityRecord | None:
+        response = self._call(
+            self._kratos, "GET", f"/admin/identities/{identity_id}", ok=(200, 404),
+        )
+        if response.status_code == 404:
+            return None
+        try:
+            return _record(self._json(response))
+        except (KeyError, ValueError) as exc:
+            raise IdentityUnavailable(f"unexpected identity: {exc}") from exc
+
+    # Kratos caps a page at 1000; smaller pages keep each response modest.
+    LIST_PAGE_SIZE = 250
+
+    def list_all(self) -> Iterator[IdentityRecord]:
+        # Keyset pagination: each page's Link header names the next one,
+        # and the last page has none [verified-live, #222]. Credentials
+        # aren't listed unless asked for; their config (the hash) never is.
+        path: str | None = "/admin/identities"
+        params: dict[str, Any] | None = {
+            "page_size": self.LIST_PAGE_SIZE, "include_credential": "password",
+        }
+        seen: set[str] = set()
+        while path is not None:
+            response = self._call(self._kratos, "GET", path, ok=(200,), params=params)
+            try:
+                page = response.json()
+            except ValueError as exc:
+                raise IdentityUnavailable(f"not JSON: {response.text[:200]!r}") from exc
+            if not isinstance(page, list):
+                raise IdentityUnavailable(f"unexpected identity page: {page!r}")
+            for body in page:
+                try:
+                    yield _record(body)
+                except (KeyError, ValueError, TypeError) as exc:
+                    raise IdentityUnavailable(f"unexpected identity: {exc}") from exc
+            following = response.links.get("next", {}).get("url")
+            if not page or not following or following in seen:
+                return
+            seen.add(following)
+            # The link carries every query parameter itself.
+            path, params = following, None
+
     def create(self, email: str) -> uuid.UUID:
         response = self._call(
             self._kratos, "POST", "/admin/identities", ok=(201,), conflict=True,
@@ -240,6 +344,10 @@ class OryIdentityProvider:
         self._call(self._kratos, "PUT", f"/admin/identities/{identity_id}", ok=(200,), json=body)
 
 
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 @dataclass
 class FakeIdentity:
     email: str
@@ -247,6 +355,17 @@ class FakeIdentity:
     has_password: bool = False
     sessions_revoked: int = 0
     codes: list[SetupCode] = field(default_factory=list)
+    created_at: datetime = field(default_factory=_now)
+    # As in Kratos: a password credential exists from creation, its
+    # created_at and updated_at equal until it's first written, and
+    # updated_at moves whenever a password is set or the email changes
+    # (#222). None: the identity's own created_at.
+    password_created_at: datetime | None = None
+    password_updated_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        self.password_created_at = self.password_created_at or self.created_at
+        self.password_updated_at = self.password_updated_at or self.password_created_at
 
 
 class FakeIdentityProvider:
@@ -277,6 +396,32 @@ class FakeIdentityProvider:
             i.email == email for k, i in self.identities.items() if k != other_than
         )
 
+    def _snapshot(self, identity_id: uuid.UUID, identity: FakeIdentity) -> IdentityRecord:
+        return IdentityRecord(
+            id=identity_id,
+            email=identity.email,
+            active=identity.active,
+            created_at=identity.created_at,
+            password_created_at=identity.password_created_at,
+            password_updated_at=identity.password_updated_at,
+        )
+
+    def get(self, identity_id: uuid.UUID) -> IdentityRecord | None:
+        self._enter("get", identity_id)
+        identity = self.identities.get(identity_id)
+        return self._snapshot(identity_id, identity) if identity is not None else None
+
+    def list_all(self) -> Iterator[IdentityRecord]:
+        self._enter("list_all", None)
+        for identity_id, identity in list(self.identities.items()):
+            yield self._snapshot(identity_id, identity)
+
+    def set_password(self, identity_id: uuid.UUID, at: datetime | None = None) -> None:
+        """Test helper: the person chooses a password in Kratos."""
+        identity = self._get(identity_id)
+        identity.has_password = True
+        identity.password_updated_at = at or _now()
+
     def create(self, email: str) -> uuid.UUID:
         self._enter("create", email)
         if self._email_taken(email):
@@ -291,6 +436,9 @@ class FakeIdentityProvider:
         if self._email_taken(email, other_than=identity_id):
             raise IdentityConflict(email)
         identity.email = email
+        # As in Kratos: the email is the password's identifier, so changing
+        # it moves the password's updated_at [verified-live, #222].
+        identity.password_updated_at = _now()
 
     def set_active(self, identity_id: uuid.UUID, active: bool) -> None:
         self._enter("set_active", (identity_id, active))
