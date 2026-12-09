@@ -209,9 +209,17 @@ class _JWKClient(PyJWKClient):
         if response.status_code != 200:
             raise PyJWKClientConnectionError(f"JWKS fetch → {response.status_code}")
         try:
-            return response.json()
+            jwk_set = response.json()
         except ValueError as exc:
             raise PyJWKClientError("JWKS is not JSON") from exc
+        if not isinstance(jwk_set, dict):
+            raise PyJWKClientError("JWKS is not a JSON object")
+        # As PyJWKClient.fetch_data does: only a successful fetch reaches the
+        # cache. PyJWT 2.15's get_jwk_set caches it again either way; this
+        # keeps the override from depending on that.
+        if self.jwk_set_cache is not None:
+            self.jwk_set_cache.put(jwk_set)
+        return jwk_set
 
 
 class OidcClient:

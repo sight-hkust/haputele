@@ -392,6 +392,32 @@ def test_id_token_with_a_known_kid_but_another_key(client, initialized_system, f
     assert _login_error(r)["error"] == "sign_in_failed"
 
 
+def _jwks_fetches(fake_hydra) -> int:
+    return sum(r.url.path == "/.well-known/jwks.json" for r in fake_hydra.requests)
+
+
+def test_the_jwks_is_fetched_once_and_cached(client, initialized_system, fake_hydra):
+    identity_id = _seed("nimal.hw")
+    assert sign_in(client, fake_hydra, str(identity_id)).headers["location"] == HOME
+    client.cookies.clear()
+    assert sign_in(client, fake_hydra, str(identity_id)).headers["location"] == HOME
+    assert _jwks_fetches(fake_hydra) == 1
+
+
+def test_a_jwks_that_is_not_an_object_is_neither_used_nor_cached():
+    import httpx
+    from jwt.exceptions import PyJWKClientError
+
+    from app.services.oidc import _JWKClient
+
+    replies = [httpx.Response(200, json=["not", "a", "set"])]
+    http = httpx.Client(transport=httpx.MockTransport(lambda request: replies[0]))
+    jwks = _JWKClient("http://hydra.test/.well-known/jwks.json", http)
+    with pytest.raises(PyJWKClientError):
+        jwks.get_signing_key("any")
+    assert jwks.jwk_set_cache is not None and jwks.jwk_set_cache.get() is None
+
+
 def test_hydra_rotating_its_key_is_picked_up(client, initialized_system, fake_hydra):
     """An unknown kid refetches the JWKS once (PyJWKClient)."""
     identity_id = _seed("nimal.hw")
