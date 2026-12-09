@@ -32,8 +32,7 @@ export const InitializeClinic: Story = {
       await userEvent.type(canvas.getByLabelText("Contact email"), "clinic@example.test");
       await userEvent.click(canvas.getByRole("button", { name: "Initialize system" }));
     });
-    await step("Finish optional team setup and enter the system workspace", async () => {
-      await userEvent.click(await canvas.findByRole("button", { name: "Skip — finish setup" }));
+    await step("Enter the system workspace", async () => {
       await canvas.findByDisplayValue("Storybook Clinic");
       await expect(canvas.queryByLabelText("Setup token")).not.toBeInTheDocument();
     });
