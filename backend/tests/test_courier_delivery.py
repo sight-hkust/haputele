@@ -6,13 +6,21 @@ drops placeholder and suppressed addresses, renders its own template, logs
 the message in notification_log and sends it as it sends all mail: through
 Resend, or in dev over SMTP to Mailpit. Nothing here reaches a real mail
 service: `send_templated` is replaced, or smtplib is.
+
+notification_log keeps neither the code nor the mail: its dedup key is an
+HMAC under KRATOS_WEBHOOK_SECRET, so a 6-digit code can't be brute-forced
+back out of a row.
 """
+import hashlib
+import hmac
+
 import pytest
 from sqlalchemy import select, text
 
 from app.config import settings
 from app.database import SessionLocal
 from app.models import EmailSuppression, NotificationLog
+from app.services import courier
 from tests.kratos_support import (  # noqa: F401  (fixtures)
     HEADERS,
     internal_client,
@@ -108,6 +116,60 @@ def test_a_recovery_code_is_rendered_by_the_app_and_sent(internal_client, sent):
     assert row.resend_msg_id == "fake-msg-1"
     # The code itself is never stored.
     assert "482913" not in row.dedup_key
+
+
+# ── the dedup key can't give the code back ───────────────────────────
+
+
+def _digest(secret: str | None, recipient: str, code: str) -> str:
+    """sha256 of the message, plain (secret None) or as an HMAC."""
+    msg = "\x00".join(["recovery_code_valid", recipient, code]).encode()
+    if secret is None:
+        return hashlib.sha256(msg).hexdigest()
+    return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
+
+
+def test_the_dedup_key_is_keyed_so_the_code_cant_be_brute_forced(internal_client, sent):
+    _post(internal_client, _message("nimal@clinic.example", code="482913"))
+    [row] = _log()
+    digest = row.dedup_key.split(":", 1)[1]
+    # A plain hash of a 6-digit code next to its recipient falls to 10^6
+    # guesses; the stored key is an HMAC under a secret that isn't in the
+    # database.
+    assert digest != _digest(None, "nimal@clinic.example", "482913")
+    assert digest == _digest(settings.KRATOS_WEBHOOK_SECRET, "nimal@clinic.example", "482913")
+    assert "482913" not in row.dedup_key
+
+
+def test_the_same_message_under_another_secret_has_another_key(monkeypatch):
+    message = courier.KratosMessage(
+        template_type="recovery_code_valid", recipient="nimal@clinic.example", recovery_code="482913",
+    )
+    monkeypatch.setattr(settings, "KRATOS_WEBHOOK_SECRET", "secret-one")
+    one = courier._dedup_key(message, "nimal@clinic.example")
+    monkeypatch.setattr(settings, "KRATOS_WEBHOOK_SECRET", "secret-two")
+    two = courier._dedup_key(message, "nimal@clinic.example")
+    assert one != two
+    assert one.startswith("kratos.recovery_code_valid:")
+    assert two.startswith("kratos.recovery_code_valid:")
+
+
+def test_rotating_the_secret_only_breaks_dedup_for_retries_in_flight(internal_client, sent, monkeypatch):
+    assert _post(internal_client, _message()).json() == {"outcome": "sent"}
+    monkeypatch.setattr(settings, "KRATOS_WEBHOOK_SECRET", "rotated-secret")
+    r = _post(internal_client, _message(), headers={"X-Kratos-Webhook-Secret": "rotated-secret"})
+    # The retry no longer finds its row, so it goes out a second time.
+    assert r.json() == {"outcome": "sent"}
+    assert len(sent) == 2
+
+
+def test_there_is_no_unkeyed_fallback(monkeypatch):
+    monkeypatch.setattr(settings, "KRATOS_WEBHOOK_SECRET", "")
+    message = courier.KratosMessage(
+        template_type="recovery_code_valid", recipient="a@clinic.example", recovery_code="111111",
+    )
+    with pytest.raises(RuntimeError):
+        courier._dedup_key(message, "a@clinic.example")
 
 
 def test_the_template_renders_the_code_and_its_lifetime():

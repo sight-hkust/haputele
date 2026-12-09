@@ -3,8 +3,8 @@
 Kratos decides what to send and when; the app delivers it. Kratos's courier
 uses its HTTP strategy: for each message it posts the JsonNet body in
 `ory/kratos/courier.jsonnet` to the internal listener's
-`/internal/kratos/courier` [verified-live, #222]. Today the only message is the 6-digit self-service
-recovery code (`recovery_code_valid`, 15 minutes): verification and
+`/internal/kratos/courier` [verified-live, #222]. Today the only message is
+the 6-digit self-service recovery code (`recovery_code_valid`, 15 minutes): verification and
 registration are off, unknown addresses get no mail
 (`notify_unknown_recipients: false`), and setup codes are admin-issued and
 never mailed by Kratos.
@@ -14,8 +14,11 @@ For each message the app:
 - drops it for a placeholder address (D24) or a suppressed one: Kratos
   would otherwise try to send there;
 - renders its own template (`kratos_recovery_code`), not Kratos's;
-- logs it in `notification_log`, keyed on a hash of the message, so a
-  retried message isn't sent twice; and
+- logs it in `notification_log`, keyed on an HMAC of the message under
+  KRATOS_WEBHOOK_SECRET, so a retried message isn't sent twice. Neither
+  the code nor the rendered mail is stored, and the code can't be
+  recovered from the key without the secret, which isn't in the database;
+  and
 - sends it the way the app sends all mail (services/email.py).
 
 Answers: a drop is a success, so Kratos doesn't retry it. A failed send
@@ -25,6 +28,7 @@ releases the log entry and raises `DeliveryFailed`; the router answers
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 from dataclasses import dataclass
 
@@ -32,6 +36,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..models import EmailSuppression, NotificationLog
 from .credentials import is_placeholder_email
 from .email import is_configured, send_templated
@@ -80,10 +85,25 @@ class DeliveryFailed(Exception):
 
 
 def _dedup_key(message: KratosMessage, recipient: str) -> str:
-    # Never store the code itself: hash it with the address and type. A
-    # recovery code is new for every request, so the hash names one message.
-    digest = hashlib.sha256(
-        "\x00".join([message.template_type, recipient, message.recovery_code or ""]).encode()
+    """The message's `notification_log.dedup_key`: an HMAC-SHA256 of its
+    type, recipient and code. A recovery code is new for every request, so
+    the key names one message, and Kratos's retries of it find the row.
+
+    Keyed, not a plain hash: the type and recipient sit next to the key in
+    the row and a code is 6 digits, so a plain sha256 would give the code
+    back after 10^6 guesses to anyone who can read the table (a backup, a
+    SQL console). The key is KRATOS_WEBHOOK_SECRET, which isn't in the
+    database; this path only runs when it's set (the endpoint answers 503
+    otherwise). Rotating the secret only breaks dedup for messages Kratos
+    is still retrying, which may then be sent twice.
+    """
+    secret = settings.KRATOS_WEBHOOK_SECRET
+    if not secret:
+        raise RuntimeError("KRATOS_WEBHOOK_SECRET is empty: refusing an unkeyed dedup hash")
+    digest = hmac.new(
+        secret.encode("utf-8"),
+        "\x00".join([message.template_type, recipient, message.recovery_code or ""]).encode("utf-8"),
+        hashlib.sha256,
     ).hexdigest()
     return f"kratos.{message.template_type}:{digest}"
 
