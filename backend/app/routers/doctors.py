@@ -24,6 +24,7 @@ from ..schemas import (
     DoctorSelfUpdate,
     DoctorSummaryOut,
     DoctorUpdate,
+    ReissueSetupCodeIn,
     SetupCodeIn,
     SetupCodeOut,
 )
@@ -70,8 +71,10 @@ def _doctors_with_live_invite(db: Session, doctor_ids: list[int]) -> set[int]:
 def _onboarding_status(doctor: Doctor, *, has_live_invite: bool) -> str:
     """Resolve the 4-way status from Doctor row state + invite liveness.
 
-    Priority (top wins): rejected > awaiting_setup (live invite + no row-
-    completion) > awaiting_approval (row exists but unapproved) > active.
+    Priority (top wins): rejected > awaiting_approval (row exists but
+    unapproved) > awaiting_setup (live invite) > active. Approval outranks
+    setup: an unapproved doctor whose password was reset still needs an
+    admin's decision, and Approve/Reject show only for awaiting_approval.
 
     Note: a doctor in the new-doctor flow has `approved_at IS NULL` AND
     has consumed their invite by the time we look. A doctor in the
@@ -81,10 +84,10 @@ def _onboarding_status(doctor: Doctor, *, has_live_invite: bool) -> str:
     """
     if doctor.rejected_at is not None:
         return "rejected"
-    if has_live_invite:
-        return "awaiting_setup"
     if doctor.approved_at is None:
         return "awaiting_approval"
+    if has_live_invite:
+        return "awaiting_setup"
     return "active"
 
 
@@ -201,8 +204,11 @@ def create_doctor(
     db.refresh(doctor)
 
     try:
+        # The identity was created above and has issued no code: nothing to
+        # replace (and nothing to make creation depend on Hydra for).
         setup = _issue_rotation(
-            db, idp, doctor, payload.emailSetupCode, reset=False, actor=user.username,
+            db, idp, doctor, payload.emailSetupCode, reset=False, replace_identity=False,
+            actor=user.username,
         )
     except IdentityError:
         _logger.exception("doctor %s created without a setup code", doctor.doctor_id)
@@ -218,7 +224,7 @@ def create_doctor(
 @router.post("/{doctor_id}/invites", response_model=SetupCodeOut)
 def reissue_invite(
     doctor_id: int,
-    payload: SetupCodeIn = Body(default_factory=lambda: SetupCodeIn(emailSetupCode=True)),
+    payload: ReissueSetupCodeIn = Body(default_factory=ReissueSetupCodeIn),
     db: Session = Depends(db_dep),
     user: CurrentUser = Depends(require_role("admin", "sys-admin")),
     idp: IdentityProvider = Depends(get_identity_provider),
@@ -265,9 +271,12 @@ def _issue_rotation(
     want_email: bool,
     *,
     reset: bool,
+    replace_identity: bool = True,
     actor: str | None = None,
 ) -> SetupCodeOut:
-    invite, code = invites.issue_rotation(db, idp, doctor_id=doctor.doctor_id, actor=actor)
+    invite, code = invites.issue_rotation(
+        db, idp, doctor_id=doctor.doctor_id, replace_identity=replace_identity, actor=actor,
+    )
     out = setup_codes.deliver(
         db,
         code,

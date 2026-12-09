@@ -316,9 +316,17 @@ export function useUpdateDoctor(id: number) {
   });
 }
 
+// Doctor setup codes change the doctor list and the sys-admin's roster.
+const refreshDoctors = (qc: ReturnType<typeof useQueryClient>) =>
+  Promise.all([
+    qc.invalidateQueries({ queryKey: ["doctors"] }),
+    qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+  ]);
+
 // A fresh setup code for a doctor, emailed unless `emailSetupCode` is
-// false or emailing isn't allowed. Their current password keeps working
-// until they choose a new one; the previous code's invite row is revoked.
+// false or emailing isn't allowed. It ends the earlier codes by replacing
+// the doctor's identity, so any password and session they had end too:
+// offered only while they're awaiting setup.
 export function useReissueDoctorInvite() {
   const qc = useQueryClient();
   return useMutation<SetupCode, ApiError, { id: number } & SetupCodeRequest>({
@@ -330,7 +338,7 @@ export function useReissueDoctorInvite() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => refreshDoctors(qc),
   });
 }
 
@@ -347,7 +355,7 @@ export function useResetDoctorPassword() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => refreshDoctors(qc),
   });
 }
 
