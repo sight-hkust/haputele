@@ -115,10 +115,13 @@ export const PasswordSaved: Story = {
     settingsFlow(flows.settingsSaved),
   ]),
 };
-export const SignInAgainToChangePassword: Story = {
+// Someone who came with a setup code took longer than Kratos's 5-minute window.
+// They have no password to confirm, so they start over. (Anyone else follows
+// Kratos to /login's "Confirm it's you", which would leave the preview.)
+export const SetupCodeTimedOut: Story = {
   render: () => <SettingsPage />,
-  parameters: identityScreen("/settings", { flow: flows.settingsPassword.id }, [
-    settingsFlow(flows.settingsPassword),
+  parameters: identityScreen("/settings", { flow: flows.settingsAfterCode.id }, [
+    settingsFlow(flows.settingsAfterCode),
     http.post(`${K}/self-service/settings`, () =>
       HttpResponse.json(flows.refreshRequired, { status: 403 }),
     ),

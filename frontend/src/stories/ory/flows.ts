@@ -3,6 +3,7 @@
 // ids, tokens and addresses are synthetic.
 import type {
   FlowError,
+  LoginFlow,
   RecoveryFlow,
   SettingsFlow,
   UiNode,
@@ -237,9 +238,94 @@ export const settingsSaved = settings(
   [success(1050001, "Your changes have been saved!")],
 );
 
+// Login flows (#221), as Kratos sends them for Hydra's challenge.
+const identifierInput = (value?: string) =>
+  node(
+    "default",
+    { name: "identifier", type: "text", required: true, ...(value ? { value } : {}) },
+    info(1070002, "Email", { name: "traits.email", title: "Email" }),
+  );
+const currentPassword = node(
+  "password",
+  { name: "password", type: "password", required: true, autocomplete: "current-password" },
+  info(1070001, "Password"),
+);
+
+function login(
+  id: string,
+  nodes: UiNode[],
+  { refresh = false, messages }: { refresh?: boolean; messages?: UiText[] } = {},
+): LoginFlow {
+  const challenge = "storybook-login-challenge";
+  return {
+    id,
+    type: "browser",
+    state: "choose_method",
+    refresh,
+    requested_aal: "aal1",
+    oauth2_login_challenge: challenge,
+    issued_at: ISSUED,
+    expires_at: EXPIRES,
+    request_url: `${KRATOS}/self-service/login/browser?login_challenge=${challenge}`,
+    ui: {
+      action: `${KRATOS}/self-service/login?flow=${id}`,
+      method: "POST",
+      nodes,
+      ...(messages ? { messages } : {}),
+    },
+  };
+}
+
+const signInButton = node(
+  "password",
+  { name: "method", type: "submit", value: "password" },
+  info(1010022, "Sign in with password"),
+);
+
+export const signIn = login("storybook-sign-in", [
+  csrf,
+  identifierInput(),
+  currentPassword,
+  signInButton,
+]);
+/** 400 from the submit: the flow again, the address kept, the password not. */
+export const signInWrongPassword = login(
+  "storybook-sign-in",
+  [csrf, identifierInput(EMAIL), currentPassword, signInButton],
+  {
+    messages: [
+      error(
+        4000006,
+        "The provided credentials are invalid, check for spelling mistakes in your password or username, email address, or phone number.",
+      ),
+    ],
+  },
+);
+/**
+ * A sign-in while this browser holds a Kratos session Hydra doesn't remember
+ * (here: one a setup code started). Kratos asks for that identity's password.
+ */
+export const signInConfirm = login(
+  "storybook-sign-in-confirm",
+  [
+    csrf,
+    node("default", { name: "identifier", type: "hidden", value: EMAIL, required: true }),
+    currentPassword,
+    node(
+      "password",
+      { name: "method", type: "submit", value: "password" },
+      info(1010001, "Sign in"),
+    ),
+  ],
+  {
+    refresh: true,
+    messages: [info(1010003, "Please confirm this action by verifying that it is you.")],
+  },
+);
+
 /**
  * Not produced by our config yet: a login flow with the institution buttons SSO
- * will add (§9), to show FlowForm's `oidc` seam, and 4000006 for #221.
+ * will add (§9), to show FlowForm's `oidc` seam, and 4000006.
  */
 export const loginWithInstitutions = {
   id: "storybook-login",
@@ -307,6 +393,16 @@ export const refreshRequired = {
     message: "The requested action was forbidden",
   },
   redirect_browser_to: `${KRATOS}/self-service/login/browser?refresh=true`,
+};
+
+/** 401 from a login submit: the right password for a disabled identity [live]. */
+export const identityDisabled = {
+  error: {
+    code: 401,
+    status: "Unauthorized",
+    reason: "This account was disabled.",
+    message: "identity is disabled",
+  },
 };
 
 export const notFound = {
