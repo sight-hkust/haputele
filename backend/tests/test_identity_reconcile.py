@@ -201,6 +201,42 @@ def test_a_pending_doctor_stays_active(identity):
     assert identity.identities[identity_id].active is True
 
 
+@pytest.mark.parametrize("role,disabled,doctor_state", [
+    ("healthworker", False, None),
+    ("healthworker", True, None),
+    ("doctor", False, "active"),
+    ("doctor", False, "deactivated"),
+    ("doctor", False, "pending"),
+    ("doctor", False, "rejected"),
+    ("doctor", True, "active"),
+])
+def test_reconcile_wants_the_state_a_reset_gives_a_new_identity(identity, role, disabled, doctor_state):
+    from app.models import Account, Doctor
+    from app.services.setup_codes import _may_sign_in
+
+    if role == "doctor":
+        add_doctor(identity, "subject", disabled=disabled)
+        updates = {
+            "active": "active = true", "deactivated": "active = false",
+            "pending": "approved_at = NULL",
+            "rejected": "rejected_at = now(), active = false",
+        }[doctor_state]
+        db = SessionLocal()
+        db.execute(text(f"UPDATE doctor SET {updates} WHERE username = 'subject'"))
+        db.commit()
+        db.close()
+    else:
+        add_account(identity, "subject", role=role, disabled=disabled)
+    db = SessionLocal()
+    try:
+        account = db.get(Account, "subject")
+        assert account is not None
+        doctor = db.query(Doctor).filter(Doctor.username == "subject").one_or_none()
+        assert job.wants_active(account, doctor) == _may_sign_in(db, account)
+    finally:
+        db.close()
+
+
 # ── Kratos's email follows the app ───────────────────────────────────
 
 

@@ -34,6 +34,8 @@ from ..observability import client_ip_var, request_id_var
 ACTOR_KRATOS = "kratos"
 ACTOR_RECONCILE = "reconcile"
 ACTOR_CLI = "cli"
+# Whoever is at a browser with no app session (POST /auth/kratos/sign-out).
+ACTOR_BROWSER = "browser"
 
 # Events. Strings, not an enum in the schema, so a later issue adds one
 # without a migration.
@@ -53,6 +55,8 @@ DOCTOR_PURGED = "doctor_purged"
 IDENTITY_STATE_RESTORED = "identity_state_restored"
 IDENTITY_EMAIL_RESTORED = "identity_email_restored"
 IDENTITY_DELETED = "identity_deleted"
+# A browser ended the Kratos session it held (routers/kratos_session.py).
+KRATOS_SESSION_ENDED = "kratos_session_ended"
 # For #221 and #223.
 SIGNED_IN = "signed_in"
 SIGN_IN_REFUSED = "sign_in_refused"

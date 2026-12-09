@@ -111,6 +111,29 @@ def test_reissuing_a_doctors_code_records_the_admin(admin, identity, auth_trail)
     assert ("setup_code_issued", "ops", None) in _events(auth_trail, "dr_perera")
 
 
+def test_a_browser_ending_its_kratos_session_is_recorded_without_whose(
+    client, initialized_system, identity, auth_trail,
+):
+    from app.services.identity import SESSION_COOKIE
+
+    cookie = identity.sign_in_browser(identity.create("shared.pc@clinic.example"))
+    client.cookies.set(SESSION_COOKIE, cookie)
+    r = client.post("/auth/kratos/sign-out", headers={"Sec-Fetch-Site": "same-origin"})
+    assert r.status_code == 204
+    [event] = auth_trail()
+    assert (event.event, event.actor, event.username, event.kratos_identity_id) == (
+        "kratos_session_ended", "browser", None, None)
+    assert event.ip == "testclient" and event.request_id
+
+
+def test_no_kratos_session_to_end_records_nothing(client, initialized_system, identity, auth_trail):
+    from app.services.identity import SESSION_COOKIE
+
+    client.cookies.set(SESSION_COOKIE, "not-a-live-session")
+    assert client.post("/auth/kratos/sign-out", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 204
+    assert auth_trail() == []
+
+
 def test_outside_a_request_there_is_no_ip_or_request_id(identity, auth_trail):
     assert request_id_var.get() is None and client_ip_var.get() is None
     db = SessionLocal()

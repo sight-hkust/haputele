@@ -113,14 +113,15 @@ class Report:
 
 
 def wants_active(account: Account, doctor: Doctor | None) -> bool:
-    """Whether the app lets this account sign in, as Kratos should."""
+    """Whether the app lets this account sign in, as Kratos should: the
+    same rule a reset's new identity starts with (setup_codes._may_sign_in).
+    Inactive while the account is disabled or its doctor deactivated (a
+    rejection deactivates too). A pending doctor stays active: they choose
+    a password before approval, and the callback refuses the session (D5).
+    """
     if account.disabled_at is not None:
         return False
-    if account.role == "doctor" and doctor is not None:
-        # A pending doctor stays active: the callback refuses the session
-        # (D5), and approval needs no Kratos write.
-        return doctor.active and doctor.rejected_at is None
-    return True
+    return doctor is None or doctor.active
 
 
 def _converge(
