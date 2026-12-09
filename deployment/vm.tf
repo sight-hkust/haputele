@@ -31,6 +31,15 @@ resource "aws_lightsail_instance" "debian_vm" {
     # would rebuild the VM. A new launch script reaches only VMs created
     # after it (destroy, or a new instance), which is all it can affect anyway:
     # it runs once, at first boot.
+    #
+    # Two consequences. The deploy key below is fixed for the VM's life: if
+    # tls_private_key.vm_key is ever regenerated, the VM never gets the new
+    # one, so add its public key to admin's authorized_keys by hand (an
+    # operator key from group_vars still logs in) before the next deploy.
+    # And a VM built before #234 keeps its first launch script, the vault
+    # ciphertext of that day's secrets included, in instance metadata and in
+    # Terraform state. It's unreadable without ANSIBLE_VAULT_PASSWORD; change
+    # that password if those secrets must become unreadable.
     ignore_changes = [user_data]
   }
 

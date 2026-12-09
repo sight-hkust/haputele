@@ -134,7 +134,8 @@
 
     # VMs built before #234 got the vault through user_data, at this path, for
     # the playbook to fetch. Nothing reads it now and it would only go stale,
-    # so it goes; the secrets the VM needs are in .env.
+    # so it goes; the secrets the VM needs are in .env. (The same ciphertext
+    # stays in those VMs' instance metadata; see deployment/vm.tf.)
     - name: Remove the vault copy older VMs received at first boot
       ansible.builtin.file:
         path: /etc/haputele/vault.yml
@@ -164,6 +165,31 @@
         chdir: "{{ app_dir }}"
       register: compose_pull
       changed_when: "'Pulled' in compose_pull.stderr or 'Downloaded' in compose_pull.stderr"
+
+    # Postgres takes POSTGRES_PASSWORD only when it creates its data
+    # directory, and since #234 the VM, with its data, outlives a rotated
+    # secret. So start the database first and set its role's password from
+    # the container's own environment, before anything connects with the new
+    # one. On every other run it sets the same password again. psql reads it
+    # with \getenv, so it never appears in a command line; the local socket
+    # needs no password.
+    - name: Start the database
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env -f docker-compose.prod.yml up -d --wait db
+        chdir: "{{ app_dir }}"
+      changed_when: false
+
+    - name: Keep the database password in step with .env
+      ansible.builtin.command:
+        cmd: >-
+          docker compose --env-file .env -f docker-compose.prod.yml exec -T db
+          sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+        stdin: |
+          \getenv role POSTGRES_USER
+          \getenv pw POSTGRES_PASSWORD
+          ALTER ROLE :"role" PASSWORD :'pw';
+        chdir: "{{ app_dir }}"
+      changed_when: false
 
     - name: Bring the stack up
       ansible.builtin.command:

@@ -21,7 +21,7 @@ crash.*.log
 ssh_key
 ssh_key.pub
 vaultpass
-vault.yml
+/vault.yml
 inventory.ini
 vars.json
 
