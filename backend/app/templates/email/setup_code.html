@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block heading %}{% if reset %}Your password was reset{% else %}Choose your password{% endif %}{% endblock %}
+{% block body %}
+  {% if name %}
+    <p>Hi {{ name }},</p>
+  {% else %}
+    <p>Hello,</p>
+  {% endif %}
+  <p>
+    {% if reset %}
+      An administrator at {{ institute_name | default("HapuTele") }} has reset
+      the password for your account. Your old password no longer works.
+    {% else %}
+      An administrator at {{ institute_name | default("HapuTele") }} has
+      created an account for you.
+    {% endif %}
+    To choose a password, open the link below and enter this setup code:
+  </p>
+  <p style="font-size:24px;font-weight:600;letter-spacing:4px;font-family:ui-monospace,Menlo,monospace;">{{ code }}</p>
+  <p style="color:#6b7280;font-size:13px;">
+    The code works once and expires in {{ expires_hours }} hours. After that,
+    ask your administrator for a new one. You&rsquo;ll sign in with this email
+    address. If you didn&rsquo;t expect this email, you can ignore it.
+  </p>
+{% endblock %}
+{% block cta %}
+  <div style="margin-top:24px;">
+    <a href="{{ link }}"
+       style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;font-size:15px;">
+      Choose your password
+    </a>
+  </div>
+  <p style="font-size:12px;color:#9ca3af;margin-top:24px;word-break:break-all;">
+    Or paste this URL into your browser:<br>
+    <span style="color:#6b7280;">{{ link }}</span>
+  </p>
+{% endblock %}

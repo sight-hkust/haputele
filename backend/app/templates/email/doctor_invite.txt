@@ -21,14 +21,21 @@ This link expires in {{ expires_hours }} hours. If you didn't expect this
 invitation, you can safely ignore it — no account is created until you
 complete the form.
 {%- else -%}
+{% if reset -%}
+An administrator at {{ institute_name | default("HapuTele") }} has reset the
+password for your account. Your old password no longer works.
+{%- else -%}
 An account has been created for you at {{ institute_name | default("HapuTele") }}.
+{%- endif %}
 
-Set your password using the link below to finish onboarding:
+To choose a password, open this link and enter the setup code:
 
     {{ link }}
 
-This link expires in {{ expires_hours }} hours. If you didn't expect this
-email, you can ignore it — the account stays inert until the link is used.
+    Setup code: {{ code }}
+
+The code works once and expires in {{ expires_hours }} hours. You'll sign in
+with this email address. If you didn't expect this email, you can ignore it.
 {%- endif %}
 
 --

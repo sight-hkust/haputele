@@ -1,8 +1,16 @@
 """Login emails and derived usernames for every account (plan §3.2, D22, D23).
 
 Every path that creates an account goes through `add_account`, and every
-email check through `email_in_use`, so the rules are stated once. Phase 2b
-(#220) adds the Kratos identity writes here.
+email check through `email_in_use`, so the rules are stated once.
+
+Each account has a Kratos identity holding its password (#220). There's no
+transaction spanning Kratos and the database, so the helpers here fix the
+order (plan §3.4): a create makes the identity first and deletes it if the
+commit fails (`new_identity`); an email change writes Kratos first and puts
+the old address back if the commit fails (`login_email_change`); and an
+action that takes access away commits first and then tells Kratos
+(`after_commit`), so a Kratos failure leaves the person more locked out,
+never less.
 
 A username is no longer chosen: it is derived from the email once, at
 creation, and never changes. It stays the key of `accounts` and of the
@@ -11,13 +19,21 @@ audit trails. The email is the login identifier, and can change.
 """
 from __future__ import annotations
 
+import logging
 import re
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import Account, Doctor
+from .identity import IdentityConflict, IdentityError, IdentityProvider
+
+
+_logger = logging.getLogger("haputele.accounts")
 
 
 # Never derived: they read as roles or system names in audit trails, in
@@ -43,6 +59,10 @@ class EmailTaken(Exception):
     Routers map it to their own error: 422 `email_taken` for operating
     accounts, 409 `email_already_used` on the doctor paths, whose copy
     predates this module."""
+
+
+class EmailRequired(Exception):
+    """The account has no login email, so it can't have an identity."""
 
 
 def username_base(email: str) -> str:
@@ -104,11 +124,16 @@ def add_account(
     *,
     email: str,
     role: str,
-    password_hash: str,
+    kratos_identity_id: uuid.UUID | None = None,
+    password_hash: str | None = None,
     full_name: str | None = None,
     contact: str | None = None,
 ) -> Account:
     """Insert an account with a username derived from `email`, and flush it.
+
+    New accounts pass the identity from `new_identity` and no password
+    hash; only the first-run setup still sets a local password (until
+    #223).
 
     Each attempt runs in a savepoint, so losing a race for the username
     retries with the next suffix instead of failing the request, and the
@@ -121,6 +146,7 @@ def add_account(
             email=email,
             role=role,
             password=password_hash,
+            kratos_identity_id=kratos_identity_id,
             full_name=full_name,
             contact=contact,
         )
@@ -162,3 +188,95 @@ def commit(db: Session) -> None:
         if _constraint(exc) in _EMAIL_INDEXES:
             raise EmailTaken from exc
         raise
+
+
+@contextmanager
+def new_identity(idp: IdentityProvider, email: str) -> Iterator[uuid.UUID]:
+    """Create a password-less identity for `email`, for the block to commit.
+
+    If the block raises, the identity is deleted again, so a failed create
+    leaves nothing behind in Kratos. Raises `EmailTaken` if Kratos already
+    has an identity with this email, and `IdentityUnavailable` if it can't
+    be reached.
+    """
+    try:
+        identity_id = idp.create(email)
+    except IdentityConflict as exc:
+        raise EmailTaken from exc
+    try:
+        yield identity_id
+    except BaseException:
+        try:
+            idp.delete(identity_id)
+        except IdentityError:
+            _logger.exception(
+                "orphan identity %s for %r: the create failed and so did its cleanup",
+                identity_id, email,
+            )
+        raise
+
+
+def ensure_identity(db: Session, idp: IdentityProvider, account: Account) -> uuid.UUID:
+    """The account's identity, created and committed first if it has none.
+
+    Accounts created before #220 have no identity. Issuing them a setup
+    code is how they get one.
+    """
+    if account.kratos_identity_id is not None:
+        return account.kratos_identity_id
+    if not account.email:
+        raise EmailRequired
+    with new_identity(idp, account.email) as identity_id:
+        account.kratos_identity_id = identity_id
+        commit(db)
+    return identity_id
+
+
+@contextmanager
+def login_email_change(
+    db: Session, idp: IdentityProvider, account: Account, email: str,
+) -> Iterator[None]:
+    """Change the login email in Kratos and in the app; the block commits.
+
+    Kratos first, so a taken address fails before anything changes here.
+    If the block raises, the identity gets its old address back. Raises
+    `EmailTaken`.
+    """
+    if email == account.email:
+        yield
+        return
+    old = account.email
+    change_email(db, account, email)
+    identity_id = account.kratos_identity_id
+    if identity_id is not None:
+        try:
+            idp.set_email(identity_id, email)
+        except IdentityConflict as exc:
+            raise EmailTaken from exc
+    try:
+        yield
+    except BaseException:
+        if identity_id is not None and old is not None:
+            try:
+                idp.set_email(identity_id, old)
+            except IdentityError:
+                _logger.exception(
+                    "identity %s kept %r although the app rolled back to %r",
+                    identity_id, email, old,
+                )
+        raise
+
+
+def after_commit(what: str, action: Callable[[], None]) -> bool:
+    """Run a Kratos write that follows a committed revocation; log a failure.
+
+    The app has already taken the access away, so a failure here leaves
+    the person more locked out, never less, and the reconcile job (#222)
+    converges Kratos later. Returns whether it worked.
+    """
+    try:
+        action()
+    except IdentityError:
+        _logger.exception("identity write failed after commit: %s", what)
+        return False
+    return True

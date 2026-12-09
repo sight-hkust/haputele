@@ -34,7 +34,9 @@ from .routers import (
     summary,
     sysadmin,
 )
+from .services.accounts import EmailRequired, EmailTaken
 from .services.health_probe import STATUS_ERROR, run_full_probe
+from .services.identity import IdentityConflict, IdentityUnavailable
 from .services.storage import ensure_bucket
 from .services.system_config import load_system_config
 from .version import BUILD_DATE, COMMIT, VERSION, hostname, uptime_seconds
@@ -49,6 +51,7 @@ _COMMON_ERROR_RESPONSES = {
     409: {"model": ApiErrorResponse, "description": "Conflict"},
     422: {"model": ApiErrorResponse, "description": "Validation failed"},
     500: {"model": ApiErrorResponse, "description": "Internal server error"},
+    503: {"model": ApiErrorResponse, "description": "Kratos is unavailable"},
 }
 
 
@@ -141,6 +144,35 @@ async def _validation_exception_handler(
     )
 
 
+def _error(request: Request, status_code: int, code: str) -> JSONResponse:
+    rid = _request_id(request)
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": {"error": code, "requestId": rid}},
+        headers={REQUEST_ID_HEADER: rid},
+    )
+
+
+async def _identity_unavailable_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Kratos didn't answer an account write (services/identity.py). The
+    app's side of a revocation is already committed by then (plan §3.4),
+    so retrying is safe."""
+    _logger.warning("identity provider unavailable: %s", exc)
+    return _error(request, 503, "identity_unavailable")
+
+
+async def _email_taken_handler(request: Request, exc: Exception) -> JSONResponse:
+    """A taken email the router didn't map itself; routers on the doctor
+    paths answer 409 `email_already_used` instead."""
+    return _error(request, 422, "email_taken")
+
+
+async def _email_required_handler(request: Request, exc: Exception) -> JSONResponse:
+    """An account without a login email (created before 0020) can't be
+    given an identity until it has one."""
+    return _error(request, 422, "email_required")
+
+
 async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     rid = _request_id(request)
     _logger.exception(
@@ -191,6 +223,10 @@ def create_app() -> FastAPI:
 
     app.add_exception_handler(HTTPException, _http_exception_handler)
     app.add_exception_handler(RequestValidationError, _validation_exception_handler)
+    app.add_exception_handler(IdentityUnavailable, _identity_unavailable_handler)
+    app.add_exception_handler(IdentityConflict, _email_taken_handler)
+    app.add_exception_handler(EmailTaken, _email_taken_handler)
+    app.add_exception_handler(EmailRequired, _email_required_handler)
     app.add_exception_handler(Exception, _unhandled_exception_handler)
 
     app.include_router(setup.router)

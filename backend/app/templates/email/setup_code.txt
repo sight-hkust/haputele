@@ -1,0 +1,27 @@
+{% if name -%}
+Hi {{ name }},
+{%- else -%}
+Hello,
+{%- endif %}
+
+{% if reset -%}
+An administrator at {{ institute_name | default("HapuTele") }} has reset the
+password for your account. Your old password no longer works.
+{%- else -%}
+An administrator at {{ institute_name | default("HapuTele") }} has created an
+account for you.
+{%- endif %}
+
+To choose a password, open this link and enter the setup code:
+
+    {{ link }}
+
+    Setup code: {{ code }}
+
+The code works once and expires in {{ expires_hours }} hours. After that, ask
+your administrator for a new one. You'll sign in with this email address.
+
+If you didn't expect this email, you can ignore it.
+
+--
+{{ institute_name | default("HapuTele") }}

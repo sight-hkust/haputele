@@ -129,6 +129,21 @@ def _bootstrap_test_db():
 
 
 @pytest.fixture(autouse=True)
+def identity():
+    """Every test talks to an in-memory Kratos (services/identity.py).
+
+    Request it by name to inspect identities or make calls fail:
+    `identity.fail.add("create")`.
+    """
+    from app.services.identity import FakeIdentityProvider, set_identity_provider
+
+    fake = FakeIdentityProvider()
+    set_identity_provider(fake)
+    yield fake
+    set_identity_provider(None)
+
+
+@pytest.fixture(autouse=True)
 def _wipe_setup_state():
     """Reset setup-related state before each test. Other tables (doctor,
     patients, etc.) are left alone — the first-run-setup tests don't
@@ -339,29 +354,12 @@ def admin_client(client, admin_account):
 
 @pytest.fixture
 def login_as(client):
-    """Sign `client` in as an existing account without its password.
+    """Sign `client` in as an existing account without its password
+    (tests/cookies.sign_in). Returns the cookie pair, so a test can hold
+    several browsers' sessions and switch between them."""
+    from tests.cookies import sign_in
 
-    Mints the same session and CSRF cookie pair a login would, from the
-    account's current `session_version`. Returns the pair, so a test can
-    hold several browsers' sessions and switch between them.
-    """
-    from app.database import SessionLocal
-    from app.models import Account
-    from app.security import create_token, generate_csrf_token
-
-    def _login(username: str) -> dict[str, str]:
-        db = SessionLocal()
-        try:
-            account = db.get(Account, username)
-            assert account is not None, f"no account {username!r}"
-            token, _ = create_token(account.username, account.role, account.session_version)
-        finally:
-            db.close()
-        cookies = {"session": token, "csrf_token": generate_csrf_token()}
-        use_cookies(client, cookies)
-        return cookies
-
-    return _login
+    return lambda username: sign_in(client, username)
 
 
 @pytest.fixture

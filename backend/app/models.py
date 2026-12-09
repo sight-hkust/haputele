@@ -1,4 +1,5 @@
 import secrets
+import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -13,7 +14,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -28,7 +29,10 @@ class Account(Base):
     __tablename__ = "accounts"
 
     username: Mapped[str] = mapped_column(String(255), primary_key=True)
-    password: Mapped[str] = mapped_column(String(255), nullable=False)
+    # The local login's bcrypt hash. NULL for every account created since
+    # 0021: its password lives in Kratos, and the local login refuses it.
+    # The column goes with the local login (#224).
+    password: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     # Set by the sys-admin (ops super user) to soft-disable an operating
     # account. NULL = active; a non-NULL timestamp blocks /auth/login with
@@ -45,6 +49,14 @@ class Account(Base):
     # tombstone and on rows created before 0020. Unlike `username` it can
     # change. Written only through services/accounts.py.
     email: Mapped[str | None] = mapped_column(String(320))
+    # The Kratos identity holding this account's password (0021). NULL on
+    # rows created before it and on a rejected doctor's tombstone. Written
+    # only through services/accounts.py.
+    kratos_identity_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    # Set when the account is given a setup code and cleared once it has
+    # set a password (the Kratos webhook, #222): "awaiting setup".
+    setup_code_issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    setup_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Carried in the session JWT as `sv` and checked on every request:
     # bumping it (services/sessions.py) ends every session minted before.
     # New accounts start at a random value, so a username that is deleted

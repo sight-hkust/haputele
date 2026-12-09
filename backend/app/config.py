@@ -122,5 +122,18 @@ class Settings(BaseSettings):
     # domain although email-validator rejects every other `.local` address.
     PLACEHOLDER_EMAIL_DOMAIN: str = "haputele.local"
 
+    # Ory admin APIs (plan §5.1). Only `api` reaches them: they're
+    # unauthenticated, so they're never published (§2.7). Every account
+    # write goes through services/identity.py, which calls Kratos; Hydra's
+    # is used to end a revoked account's login sessions.
+    KRATOS_ADMIN_URL: str = "http://kratos:4434"
+    HYDRA_ADMIN_URL: str = "http://hydra:4445"
+    # Seconds before an admin-API call counts as Kratos being unavailable.
+    IDENTITY_TIMEOUT_SECONDS: float = 5.0
+    # How long a setup code (a Kratos admin recovery code, D28) stays
+    # usable. 24h keeps a code mailed to a mistyped address short-lived
+    # (§3.2).
+    SETUP_CODE_TTL_HOURS: int = 24
+
 
 settings = Settings()
