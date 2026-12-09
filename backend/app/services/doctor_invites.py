@@ -69,7 +69,12 @@ def _flow_hash(flow_id: str) -> str:
 
 
 def issue_rotation(
-    db: Session, idp: IdentityProvider, *, doctor_id: int, reset: bool = False,
+    db: Session,
+    idp: IdentityProvider,
+    *,
+    doctor_id: int,
+    reset: bool = False,
+    actor: str | None = None,
 ) -> tuple[DoctorInvite, SetupCode]:
     """A setup code for an existing doctor, recorded as a rotation invite.
 
@@ -77,7 +82,8 @@ def issue_rotation(
     their sessions end, then the password is overwritten. Without it, the
     old password keeps working until they choose a new one, as when a
     setup link is reissued. Any earlier live invite for this doctor is
-    revoked so only the newest shows. Commits.
+    revoked so only the newest shows. `actor` is the admin, for the audit
+    trail. Commits.
     """
     doctor = db.get(Doctor, doctor_id)
     if doctor is None:
@@ -88,8 +94,8 @@ def issue_rotation(
         raise conflict("doctor_rejected")
 
     if reset:
-        setup_codes.reset_credentials(db, idp, account)
-    code = setup_codes.issue(db, idp, account)
+        setup_codes.reset_credentials(db, idp, account, actor=actor)
+    code = setup_codes.issue(db, idp, account, actor=actor)
 
     now = datetime.now(timezone.utc)
     _revoke_live_invites(db, doctor_id=doctor_id, email=doctor.email, now=now)
@@ -104,6 +110,29 @@ def issue_rotation(
     db.commit()
     db.refresh(invite)
     return invite, code
+
+
+def mark_rotation_consumed(db: Session, *, username: str, password_set_at: datetime) -> int:
+    """The doctor chose a password at `password_set_at`: every rotation
+    invite issued before it and still live then is used up, so the doctor
+    no longer shows "awaiting setup". Called by the Kratos webhook and the
+    reconcile job (services/kratos_events.py), which read the moment from
+    Kratos. Returns how many invites it marked; the caller commits.
+    """
+    doctor_id = db.scalar(select(Doctor.doctor_id).where(Doctor.username == username))
+    if doctor_id is None:
+        return 0
+    rows = db.scalars(
+        select(DoctorInvite).where(
+            DoctorInvite.doctor_id == doctor_id,
+            DoctorInvite.consumed_at.is_(None),
+            DoctorInvite.created_at < password_set_at,
+            DoctorInvite.expires_at > password_set_at,
+        )
+    ).all()
+    for row in rows:
+        row.consumed_at = password_set_at
+    return len(rows)
 
 
 def issue_new_doctor(

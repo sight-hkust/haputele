@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Account, Doctor
 from .identity import IdentityConflict, IdentityError, IdentityProvider
+from .sessions import note_own_password_write
 
 
 _logger = logging.getLogger("haputele.accounts")
@@ -249,10 +250,16 @@ def login_email_change(
     change_email(db, account, email)
     identity_id = account.kratos_identity_id
     if identity_id is not None:
+        # The email is the password's identifier, so the change moves
+        # credentials.password.updated_at [verified-live, #222]: read it
+        # first, so the reconcile job (#222) can tell this from a password
+        # change (sessions.note_own_password_write).
+        before = idp.get(identity_id)
         try:
             idp.set_email(identity_id, email)
         except IdentityConflict as exc:
             raise EmailTaken from exc
+        note_own_password_write(account, before.password_changed_at if before else None)
     try:
         yield
     except BaseException:

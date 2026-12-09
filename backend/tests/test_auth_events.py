@@ -1,0 +1,128 @@
+"""The app's auth audit trail, `auth_events` (#222, plan §8.7).
+
+Every change to who can sign in is recorded with who did it (`actor`: an
+admin's username, or `kratos`, `reconcile`, `cli`), why (`reason`), the
+request's IP and request id. Kratos keeps its own records of sign-ins and
+password changes; this is the app's half. No foreign key to accounts, so
+the trail outlives a deleted account. Webhook and reconcile writes are
+pinned in test_kratos_webhook.py and test_identity_reconcile.py.
+"""
+import pytest
+
+from app.database import SessionLocal
+from app.models import AuthEvent
+from app.observability import client_ip_var, request_id_var
+from app.services import auth_events
+from tests.cookies import sign_in
+from tests.kratos_support import add_account, add_doctor, auth_trail  # noqa: F401  (fixture)
+
+
+def _csrf(client) -> dict[str, str]:
+    return {"X-CSRF-Token": client.cookies.get("csrf_token")}
+
+
+@pytest.fixture
+def admin(client, initialized_system, identity):
+    add_account(identity, "ops", role="sys-admin")
+    sign_in(client, "ops")
+    return client
+
+
+def _events(trail, username):
+    return [(e.event, e.actor, e.reason) for e in trail(username)]
+
+
+def test_disabling_an_account_is_recorded_with_its_admin_and_request(admin, identity, auth_trail):
+    add_account(identity, "nimal")
+    r = admin.post("/accounts/nimal/disable", headers={**_csrf(admin), "X-Request-ID": "req-abc-123"})
+    assert r.status_code == 200, r.text
+
+    assert _events(auth_trail, "nimal") == [
+        ("sessions_revoked", "ops", "account_disabled"),
+        ("account_disabled", "ops", None),
+    ]
+    event = auth_trail("nimal")[-1]
+    assert event.ip == "testclient"
+    assert event.request_id == "req-abc-123"
+    assert event.kratos_identity_id is not None
+
+
+def test_enabling_an_account_is_recorded(admin, identity, auth_trail):
+    add_account(identity, "nimal", disabled=True)
+    assert admin.post("/accounts/nimal/enable", headers=_csrf(admin)).status_code == 200
+    assert _events(auth_trail, "nimal") == [("account_enabled", "ops", None)]
+
+
+def test_a_repeated_disable_isnt_recorded_twice(admin, identity, auth_trail):
+    add_account(identity, "nimal")
+    admin.post("/accounts/nimal/disable", headers=_csrf(admin))
+    admin.post("/accounts/nimal/disable", headers=_csrf(admin))
+    assert [e for e, _, _ in _events(auth_trail, "nimal")].count("account_disabled") == 1
+
+
+def test_a_deleted_accounts_trail_outlives_it(admin, identity, auth_trail):
+    identity_id = add_account(identity, "nimal")
+    assert admin.delete("/accounts/nimal", headers=_csrf(admin)).status_code == 204
+    [event] = auth_trail("nimal")
+    assert (event.event, event.actor, event.kratos_identity_id) == ("account_deleted", "ops", identity_id)
+    assert event.detail == {"role": "healthworker"}
+
+
+def test_creating_an_account_records_its_setup_code(admin, auth_trail):
+    r = admin.post("/accounts", json={"email": "new.nurse@clinic.example", "role": "healthworker"},
+                   headers=_csrf(admin))
+    assert r.status_code == 201, r.text
+    username = r.json()["username"]
+    [event] = auth_trail(username)
+    assert (event.event, event.actor) == ("setup_code_issued", "ops")
+    assert "expires_at" in event.detail
+    # The code itself is never recorded.
+    assert r.json()["setup"]["code"] not in str(event.detail)
+
+
+def test_a_reset_is_recorded_with_its_admin(admin, identity, auth_trail):
+    add_account(identity, "nimal")
+    r = admin.post("/accounts/nimal/reset-password", json={}, headers=_csrf(admin))
+    assert r.status_code == 200, r.text
+    assert _events(auth_trail, "nimal") == [
+        ("sessions_revoked", "ops", "password_reset"),
+        ("password_reset", "ops", None),
+        ("setup_code_issued", "ops", None),
+    ]
+
+
+def test_deactivating_and_reactivating_a_doctor_is_recorded(admin, identity, auth_trail):
+    _, doctor_id = add_doctor(identity, "dr_perera")
+    r = admin.patch(f"/doctors/{doctor_id}", json={"active": False}, headers=_csrf(admin))
+    assert r.status_code == 200, r.text
+    r = admin.patch(f"/doctors/{doctor_id}", json={"active": True}, headers=_csrf(admin))
+    assert r.status_code == 200, r.text
+    assert _events(auth_trail, "dr_perera") == [
+        ("sessions_revoked", "ops", "doctor_deactivated"),
+        ("doctor_deactivated", "ops", None),
+        ("doctor_reactivated", "ops", None),
+    ]
+
+
+def test_reissuing_a_doctors_code_records_the_admin(admin, identity, auth_trail):
+    _, doctor_id = add_doctor(identity, "dr_perera")
+    r = admin.post(f"/doctors/{doctor_id}/invites", json={"emailSetupCode": False}, headers=_csrf(admin))
+    assert r.status_code == 200, r.text
+    assert ("setup_code_issued", "ops", None) in _events(auth_trail, "dr_perera")
+
+
+def test_outside_a_request_there_is_no_ip_or_request_id(identity, auth_trail):
+    assert request_id_var.get() is None and client_ip_var.get() is None
+    db = SessionLocal()
+    try:
+        auth_events.record(db, auth_events.SIGNED_OUT, username="nimal", actor=auth_events.ACTOR_CLI)
+        db.commit()
+    finally:
+        db.close()
+    [event] = auth_trail("nimal")
+    assert (event.ip, event.request_id, event.detail) == (None, None, {})
+
+
+def test_the_model_matches_the_migration():
+    assert AuthEvent.__table__.c.detail.server_default is not None
+    assert not AuthEvent.__table__.foreign_keys
