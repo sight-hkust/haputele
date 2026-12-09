@@ -128,6 +128,52 @@ const MESSAGES: Record<string, string> = {
   validation_failed:
     "Some entries are out of range or incomplete. Check the highlighted fields and try again.",
   forbidden: "You don't have permission to do that.",
+  // ---------------------------------------------------------------------------
+  // Ory Kratos (sign-in, recovery, setup codes, password settings).
+  // Keys are `kratos_<id>`: a numeric UI text id (a message or a field label,
+  // docs/ory-auth-migration.md §3.6) or a string error id. Looked up through
+  // kratosText / kratosErrorText in lib/ory.ts, which fall back to Kratos's own
+  // English for ids missing here and fill `{name}` from the message's context.
+  // Ids marked [live] were seen on the dev stack (Kratos v26.2.0).
+  // ---------------------------------------------------------------------------
+  // Info and success messages.
+  kratos_1050001: "Your new password is saved.", // [live] settings saved
+  kratos_1060001:
+    "Code accepted. Choose your new password now: for your security, this step times out after a few minutes.", // [live] recovered, privileged window open
+  kratos_1060003:
+    "If that address belongs to a HapuTele account, we've emailed it a 6-digit code. Nothing arrived? Check the spelling, or ask your administrator for a setup code.", // [live] recovery code sent
+  // Field and button labels.
+  kratos_1070001: "Password", // [live]
+  kratos_1070003: "Save", // [live]
+  kratos_1070007: "Email", // [live]
+  kratos_1070008: "Send a new code", // [live] resend
+  kratos_1070009: "Continue", // [live]
+  kratos_1070010: "6-digit code", // [live] recovery and setup codes
+  // Validation errors.
+  kratos_4000002: "Fill in this field.", // [live] required property missing
+  kratos_4000006: "Incorrect email or password. Try again.", // wrong credentials (login, #221)
+  kratos_4000031: "That password is too similar to your email address. Choose something different.", // [live]
+  kratos_4000032: "That password is too short. Use at least {min_length} characters.", // [live]
+  kratos_4000033: "That password is too long. Use at most {max_length} characters.",
+  kratos_4000034:
+    "That password has appeared in a known data breach, so it isn't safe to use. Choose a different one.", // [live]
+  kratos_4000040: "That doesn't look like an email address.", // [live]
+  kratos_4050001: "That form expired, so here's a fresh one. Enter your new password again.", // settings flow expired
+  kratos_4060005:
+    "That code has expired. Enter your email address to get a new one, or ask your administrator for a new setup code.", // [live] recovery flow expired
+  kratos_4060006: "That code is wrong or has already been used. Check it and try again.", // [live]
+  // Error ids (flow errors, the /error page, failed calls).
+  kratos_security_csrf_violation:
+    "This page got out of step with your browser. Start again; if it keeps happening, clear this site's cookies.",
+  kratos_self_service_flow_return_to_forbidden:
+    "That link tried to send you to an address HapuTele doesn't allow.",
+  kratos_self_service_flow_expired: "That page expired. Start again.",
+  kratos_self_service_flow_disabled:
+    "That isn't available here. Accounts are created by your administrator.",
+  kratos_session_already_available: "You're already signed in on this computer.",
+  kratos_session_inactive: "You're signed out.",
+  kratos_session_refresh_required:
+    "For your security, password changes need a recent sign-in, and this one is too old.",
 };
 
 export function explainError(code: string, fallback?: string): string {
