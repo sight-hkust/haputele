@@ -296,9 +296,9 @@ def callback(
     kratos_session_ends = datetime.fromtimestamp(claims["auth_time"], tz=timezone.utc) + timedelta(
         minutes=settings.KRATOS_SESSION_LIFESPAN_MIN
     )
+    minted_version = account.session_version
     token, expires = create_token(
-        account.username, account.role, account.session_version,
-        expires_at=kratos_session_ends,
+        account.username, account.role, minted_version, expires_at=kratos_session_ends,
     )
     max_age = int((expires - now).total_seconds())
     if max_age < _MIN_SESSION_SECONDS:
@@ -314,7 +314,7 @@ def callback(
         detail={"amr": amr} if isinstance(amr, list) else None,
     )
     # The sys-admin's first sign-in ends first-run setup (§3.8).
-    completed_setup = first_run.complete_on_sign_in(db, account)
+    completed_setup = first_run.complete_on_sign_in(db, account, minted_version)
     db.commit()
     if completed_setup:
         first_run.after_completion(db)

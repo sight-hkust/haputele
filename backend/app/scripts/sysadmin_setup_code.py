@@ -23,7 +23,7 @@ from fastapi import HTTPException
 from app.database import SessionLocal
 from app.observability import configure_logging
 from app.services import auth_events, first_run, setup_codes
-from app.services.accounts import EmailTaken, change_email, commit, email_in_use
+from app.services.accounts import EmailRequired, EmailTaken, change_email, email_in_use
 from app.services.credentials import validate_new_email
 from app.services.identity import IdentityError, IdentityProvider, get_identity_provider
 from app.services.system_config import load_system_config
@@ -50,12 +50,19 @@ def run(email: str | None, *, idp: IdentityProvider | None = None) -> int:
                 return 2
             try:
                 first_run.clear_leftover_identity(db, idp, email, keep=account.kratos_identity_id)
-                change_email(db, account, email)
-                commit(db)
-            except (first_run.EmailHeld, EmailTaken):
+            except first_run.EmailHeld:
                 print(f"Another account already uses {email}.", file=sys.stderr)
                 return 2
-        setup_codes.reset_credentials(db, idp, account, actor=auth_events.ACTOR_CLI)
+            # Committed with the reset's first commit, which ends their sessions.
+            change_email(db, account, email)
+        try:
+            setup_codes.reset_credentials(db, idp, account, actor=auth_events.ACTOR_CLI)
+        except EmailRequired:
+            print("The sys-admin has no login email: run again with --email.", file=sys.stderr)
+            return 2
+        except EmailTaken:
+            print(f"Another account already uses {account.email}.", file=sys.stderr)
+            return 2
         code = setup_codes.issue(db, idp, account, actor=auth_events.ACTOR_CLI)
         print(
             f"\nSetup code for sys-admin {account.username} <{account.email}>\n\n"
@@ -67,7 +74,13 @@ def run(email: str | None, *, idp: IdentityProvider | None = None) -> int:
         )
         return 0
     except IdentityError as exc:
-        print(f"Couldn't reach Kratos: {exc}. Nothing was issued; try again.", file=sys.stderr)
+        # The reset may have got part way: sessions ended, the old identity
+        # deleted, a new email saved. Running it again finishes the job.
+        print(
+            f"Couldn't reach Kratos: {exc}. No setup code was issued, but the sys-admin's "
+            f"sessions and old password may already have ended. Run the command again.",
+            file=sys.stderr,
+        )
         return 1
     finally:
         db.close()

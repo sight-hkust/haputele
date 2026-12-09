@@ -24,7 +24,9 @@ middleware exists in this codebase today (CURRENT_INFRA.md §7). Surface
 this to ops before exposing /setup to the public internet.
 """
 import logging
+import time
 from datetime import datetime, timezone
+from threading import Lock
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -120,8 +122,7 @@ def setup_status(
     cfg = get_system_config()
     out = SetupStatusOut(state=cfg.state, initialized=cfg.is_initialized)
     if cfg.state != "ready":
-        out.kratosReady = idp.ready()
-        out.oidcClientReady = hydra.client_registered(settings.OIDC_CLIENT_ID)
+        out.kratosReady, out.oidcClientReady = _services_ready(idp, hydra)
     return out
 
 
@@ -215,9 +216,26 @@ def reissue(
     """A new setup code for the sys-admin while the system is claimed,
     optionally for a corrected email. Earlier codes stop working, and so
     does any password chosen with them: the identity is replaced, as in a
-    reset (§3.3)."""
+    reset (§3.3).
+
+    The `system_config` row is locked and the state and token checked
+    again under it, so a re-issue can't start once the sys-admin's first
+    sign-in has completed setup. The lock lasts until the reset's first
+    commit, which ends the sys-admin's sessions (and saves a corrected
+    email), so a sign-in racing it doesn't complete setup either
+    (`first_run.complete_on_sign_in`).
+
+    If Kratos fails part way, the request fails and a retry converges; a
+    corrected email the app saved meanwhile reaches Kratos with the
+    replacement identity, or reconcile's email restore (#222).
+    """
     if get_system_config().state != "claimed":
         raise conflict("setup_not_claimed")
+    cfg = db.get(SystemConfig, 1, with_for_update=True, populate_existing=True)
+    if cfg is None or cfg.initialized_at is None:
+        raise conflict("setup_not_claimed")
+    if cfg.setup_completed_at is not None:
+        raise conflict("setup_already_completed")
     _require_token(db, body.token)
     candidates = first_run.sysadmins(db)
     if len(candidates) != 1:
@@ -229,14 +247,14 @@ def reissue(
         if email_in_use(db, body.email, username=account.username):
             raise unprocessable("setup_email_taken")
         _make_room(db, idp, body.email, keep=account.kratos_identity_id)
-        try:
-            # The app's copy only: the identity is replaced next, with
-            # this email.
-            change_email(db, account, body.email)
-            commit(db)
-        except EmailTaken:
-            raise unprocessable("setup_email_taken")
-    setup_codes.reset_credentials(db, idp, account, actor=ACTOR)
+        # The app's copy, committed with the reset's first commit; the
+        # identity is replaced next, with this email.
+        change_email(db, account, body.email)
+    try:
+        setup_codes.reset_credentials(db, idp, account, actor=ACTOR)
+    except EmailTaken:
+        # Another re-issue replaced the identity at the same moment.
+        raise conflict("setup_busy")
     code = setup_codes.issue(db, idp, account, actor=ACTOR)
     _logger.info("setup code re-issued for sys-admin %s", account.username)
     return SysAdminSetupOut(
@@ -245,6 +263,42 @@ def reissue(
 
 
 # ── helpers ─────────────────────────────────────────────────────────
+
+# Readiness is cached briefly. /setup/status is public, and every page load
+# before setup completes asks for it (the auth bootstrap, /, /login and the
+# wizard's poll), so uncached, a Kratos or Hydra that hangs would hold a
+# worker for each request. One request checks at a time; the others answer
+# with the last result.
+READINESS_TTL_SECONDS = 3.0
+_readiness_lock = Lock()
+_readiness: tuple[float, bool, bool] | None = None
+
+
+def _services_ready(idp: IdentityProvider, hydra: HydraAdmin) -> tuple[bool, bool]:
+    global _readiness
+    cached = _readiness
+    if cached is not None and time.monotonic() - cached[0] < READINESS_TTL_SECONDS:
+        return cached[1], cached[2]
+    if not _readiness_lock.acquire(blocking=cached is None):
+        assert cached is not None
+        return cached[1], cached[2]
+    try:
+        cached = _readiness
+        if cached is not None and time.monotonic() - cached[0] < READINESS_TTL_SECONDS:
+            return cached[1], cached[2]  # checked while this request waited
+        kratos = idp.ready()
+        oidc_client = hydra.client_registered(settings.OIDC_CLIENT_ID)
+        _readiness = (time.monotonic(), kratos, oidc_client)
+        return kratos, oidc_client
+    finally:
+        _readiness_lock.release()
+
+
+def clear_readiness_cache() -> None:
+    """For tests."""
+    global _readiness
+    _readiness = None
+
 
 def _require_token(db: Session, token: str) -> None:
     if not first_run.token_is_live(db, token.strip()):

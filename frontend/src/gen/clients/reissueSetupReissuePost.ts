@@ -26,6 +26,15 @@ type ReissueSetupReissuePostResponses = {
  * optionally for a corrected email. Earlier codes stop working, and so
  * does any password chosen with them: the identity is replaced, as in a
  * reset (§3.3).
+ * The `system_config` row is locked and the state and token checked
+ * again under it, so a re-issue can't start once the sys-admin's first
+ * sign-in has completed setup. The lock lasts until the reset's first
+ * commit, which ends the sys-admin's sessions (and saves a corrected
+ * email), so a sign-in racing it doesn't complete setup either
+ * (`first_run.complete_on_sign_in`).
+ * If Kratos fails part way, the request fails and a retry converges; a
+ * corrected email the app saved meanwhile reaches Kratos with the
+ * replacement identity, or reconcile's email restore (#222).
  * @summary Reissue
  */
 export function reissueSetupReissuePost<ThrowOnError extends boolean = true>(options: Options<({

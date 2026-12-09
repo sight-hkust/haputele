@@ -134,10 +134,12 @@ def identity():
     Request it by name to inspect identities or make calls fail:
     `identity.fail.add("create")`.
     """
+    from app.routers.setup import clear_readiness_cache
     from app.services.identity import FakeIdentityProvider, set_identity_provider
 
     fake = FakeIdentityProvider()
     set_identity_provider(fake)
+    clear_readiness_cache()  # /setup/status caches Kratos's readiness
     yield fake
     set_identity_provider(None)
 

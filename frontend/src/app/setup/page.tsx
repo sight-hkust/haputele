@@ -32,7 +32,12 @@ import {
   useSetupStatus,
   useVerifySetupToken,
 } from "@/lib/use-api";
-import type { SetupCode, SetupStatusResponse, SysAdminSetupResponse } from "@/types/api";
+import type {
+  SetupCode,
+  SetupStatusResponse,
+  SysAdminSetupResponse,
+  VerifySetupTokenResponse,
+} from "@/types/api";
 
 const DEFAULT_TZ = "Asia/Colombo";
 
@@ -147,7 +152,13 @@ function SetupWizard() {
           {stage.kind !== "issued" && !ready && <WaitingForServices status={status.data} />}
 
           {stage.kind === "token" && (
-            <TokenStage onVerified={(token) => setStage({ kind: "configure", token })} />
+            <TokenStage
+              onVerified={(token, state) =>
+                // Claimed already (the status query is stale or failed):
+                // sign in, or a new code, rather than the claim form.
+                setStage(state === "claimed" ? { kind: "claimed" } : { kind: "configure", token })
+              }
+            />
           )}
           {stage.kind === "configure" && (
             <ConfigureStage
@@ -236,7 +247,11 @@ function WaitingForServices({ status }: { status: SetupStatusResponse | undefine
 
 // ── Step 1 — token entry ──────────────────────────────────────────────
 
-function TokenStage({ onVerified }: { onVerified: (token: string) => void }) {
+function TokenStage({
+  onVerified,
+}: {
+  onVerified: (token: string, state: VerifySetupTokenResponse["state"]) => void;
+}) {
   const verify = useVerifySetupToken();
   const [token, setToken] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -250,8 +265,8 @@ function TokenStage({ onVerified }: { onVerified: (token: string) => void }) {
       return;
     }
     try {
-      await verify.mutateAsync({ token: trimmed });
-      onVerified(trimmed);
+      const result = await verify.mutateAsync({ token: trimmed });
+      onVerified(trimmed, result.state);
     } catch (err) {
       setError(
         err instanceof ApiError

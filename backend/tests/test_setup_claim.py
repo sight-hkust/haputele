@@ -126,6 +126,19 @@ def test_status_reports_hydra_down(client, fake_hydra):
     assert body["oidcClientReady"] is False
 
 
+def test_status_caches_readiness(client, identity, fake_hydra):
+    """Public, and asked on every page load before setup completes: Kratos
+    and Hydra are asked at most once every few seconds."""
+    from app.routers.setup import clear_readiness_cache
+
+    for _ in range(3):
+        assert client.get("/setup/status").json()["kratosReady"] is True
+    assert identity.calls.count(("ready", None)) == 1
+    clear_readiness_cache()
+    client.get("/setup/status")
+    assert identity.calls.count(("ready", None)) == 2
+
+
 def test_status_skips_the_checks_once_ready(client, seeded_setup_token, identity, fake_hydra):
     sysadmin_signed_in(client, seeded_setup_token)
     identity.calls.clear()
@@ -258,6 +271,65 @@ def test_reissue_clears_a_leftover_with_the_corrected_email(client, seeded_setup
     assert leftover not in identity.identities
 
 
+def test_reissue_after_setup_completes_is_refused_even_if_the_cache_lags(
+    client, seeded_setup_token, identity,
+):
+    """The first sign-in can commit while a re-issue is under way. The
+    re-issue checks again under the system_config lock, so it can't reset
+    the sys-admin once setup is complete."""
+    from sqlalchemy import text
+
+    claim(client, seeded_setup_token)
+    before = identity_of("ops")
+    db = SessionLocal()
+    try:
+        # What the callback commits, without this process's cache seeing it.
+        db.execute(text("UPDATE system_config SET setup_completed_at = NOW() WHERE id = 1"))
+        db.commit()
+    finally:
+        db.close()
+    r = client.post("/setup/reissue", json={"token": seeded_setup_token})
+    assert r.status_code == 409
+    assert _error_code(r) == "setup_already_completed"
+    assert identity_of("ops") == before
+
+
+def test_a_sign_in_a_reissue_voided_does_not_complete_setup(client, seeded_setup_token):
+    """A re-issue ends the sys-admin's sessions before the lock goes, so a
+    sign-in minted before it doesn't complete setup."""
+    from app.services import first_run
+
+    claim(client, seeded_setup_token)
+    minted = _account().session_version
+    r = client.post("/setup/reissue", json={"token": seeded_setup_token})
+    assert r.status_code == 200, r.text
+    db = SessionLocal()
+    try:
+        account = db.get(Account, "ops")
+        assert not first_run.complete_on_sign_in(db, account, minted)
+        db.rollback()
+    finally:
+        db.close()
+    assert client.get("/setup/status").json()["state"] == "claimed"
+    assert _live_tokens() == 1
+
+
+def test_concurrent_reissues_answer_busy(client, seeded_setup_token, identity, monkeypatch):
+    """Two re-issues can replace the identity at once; the one that loses
+    Kratos's email conflict answers 409 rather than 500."""
+    from app.services.identity import IdentityConflict
+
+    claim(client, seeded_setup_token)
+
+    def taken(email, *, active=True):
+        raise IdentityConflict(email)
+
+    monkeypatch.setattr(identity, "create", taken)
+    r = client.post("/setup/reissue", json={"token": seeded_setup_token})
+    assert r.status_code == 409
+    assert _error_code(r) == "setup_busy"
+
+
 def test_reissue_needs_the_token(client, seeded_setup_token, identity):
     claim(client, seeded_setup_token)
     before = identity_of("ops")
@@ -384,6 +456,44 @@ def test_emergency_command_refuses_an_email_in_use(client, seeded_setup_token, i
     assert sysadmin_setup_code.run("alice@clinic.example", idp=identity) == 2
     assert identity_of("ops") == before
     assert _account().email == SYSADMIN_EMAIL
+
+
+def test_emergency_command_says_what_a_kratos_failure_left(
+    client, seeded_setup_token, identity, capsys,
+):
+    from app.scripts import sysadmin_setup_code
+
+    sysadmin_signed_in(client, seeded_setup_token)
+    identity.fail.add("issue_setup_code")
+    assert sysadmin_setup_code.run(None, idp=identity) == 1
+    err = capsys.readouterr().err
+    assert "No setup code was issued" in err
+    assert "Run the command again" in err
+    identity.fail.clear()
+    assert sysadmin_setup_code.run(None, idp=identity) == 0
+
+
+def test_emergency_command_asks_for_an_email_if_there_is_none(
+    client, seeded_setup_token, identity, capsys,
+):
+    """A sys-admin from before 0020 can have no login email; the new
+    identity needs one."""
+    from sqlalchemy import text
+
+    from app.scripts import sysadmin_setup_code
+
+    sysadmin_signed_in(client, seeded_setup_token)
+    db = SessionLocal()
+    try:
+        db.execute(text("UPDATE accounts SET email = NULL WHERE username = 'ops'"))
+        db.commit()
+    finally:
+        db.close()
+    before = identity_of("ops")
+    assert sysadmin_setup_code.run(None, idp=identity) == 2
+    assert "--email" in capsys.readouterr().err
+    assert identity_of("ops") == before
+    assert sysadmin_setup_code.run("it@clinic.example", idp=identity) == 0
 
 
 def test_emergency_command_validates_the_email(capsys):

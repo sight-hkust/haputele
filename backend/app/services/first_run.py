@@ -91,15 +91,25 @@ def clear_leftover_identity(
     idp.delete(found.id)
 
 
-def complete_on_sign_in(db: Session, account: Account) -> bool:
+def complete_on_sign_in(db: Session, account: Account, session_version: int) -> bool:
     """End first-run setup if this is the sys-admin signing in while the
     system is claimed: `setup_completed_at` is set and the token consumed,
     in the caller's transaction. True if it did; call `after_completion`
-    once that commits."""
+    once that commits.
+
+    `session_version` is the one the new session was minted with. A
+    re-issue that ran meanwhile (`POST /setup/reissue`) holds the row lock
+    until it has ended the sys-admin's sessions; if it has, this sign-in
+    is already void and setup stays claimed.
+    """
     if account.role != SYSADMIN_ROLE:
         return False
     cfg = db.get(SystemConfig, 1, with_for_update=True, populate_existing=True)
     if cfg is None or cfg.initialized_at is None or cfg.setup_completed_at is not None:
+        return False
+    current = db.scalar(select(Account.session_version).where(Account.username == account.username))
+    if current != session_version:
+        _logger.warning("sys-admin %s was reset during their sign-in; setup stays claimed", account.username)
         return False
     now = datetime.now(timezone.utc)
     cfg.setup_completed_at = now
