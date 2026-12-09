@@ -181,8 +181,10 @@ def test_a_suppressed_address_gets_the_code_shown(sysadmin, email_env, monkeypat
 # ── resetting a password ─────────────────────────────────────────────
 
 
-def test_a_reset_signs_out_kills_the_password_then_issues_a_code(client, sysadmin, identity):
+def test_a_reset_signs_out_replaces_the_identity_then_issues_a_code(client, sysadmin, identity):
     username = _create(sysadmin, "g@clinic.example").json()["username"]
+    old_id = _account(username).kratos_identity_id
+    old_codes = list(identity.identities[old_id].codes)
     ops = dict(client.cookies)
     their_session = sign_in(client, username)
     assert client.get("/auth/me").status_code == 200
@@ -194,11 +196,17 @@ def test_a_reset_signs_out_kills_the_password_then_issues_a_code(client, sysadmi
     setup = r.json()
     assert setup["delivery"] == "shown" and setup["code"]
 
-    identity_id = _account(username).kratos_identity_id
-    assert [c for c, _ in identity.calls] == [
-        "revoke_sessions", "invalidate_password", "issue_setup_code",
+    # Kratos can't revoke a code, so the identity goes, and its codes with it.
+    new_id = _account(username).kratos_identity_id
+    assert new_id is not None and new_id != old_id
+    assert old_id not in identity.identities
+    assert old_codes and identity.identities[new_id].codes[0].code == setup["code"]
+    assert identity.identities[new_id].email == "g@clinic.example"
+    assert identity.identities[new_id].active
+    assert identity.calls == [
+        ("revoke_sessions", old_id), ("delete", old_id),
+        ("create", "g@clinic.example"), ("issue_setup_code", new_id),
     ]
-    assert all(arg == identity_id for _, arg in identity.calls)
 
     use_cookies(client, their_session)
     assert client.get("/auth/me").status_code == 401
@@ -312,15 +320,21 @@ def test_a_placeholder_doctor_gets_the_code_shown(sysadmin, email_env, captured_
     assert captured_emails == []
 
 
-def test_reissuing_keeps_the_password_and_supersedes_the_old_invite(sysadmin, identity, email_env, captured_emails):
+def test_reissuing_ends_the_earlier_codes_and_supersedes_the_old_invite(sysadmin, identity, email_env, captured_emails):
     doctor = sysadmin.post("/doctors", json=_doctor_body("cy@clinic.example"), headers=_csrf(sysadmin)).json()
+    old_id = _account(doctor["username"]).kratos_identity_id
     identity.calls.clear()
     r = sysadmin.post(f"/doctors/{doctor['id']}/invites", headers=_csrf(sysadmin))
     assert r.status_code == 200, r.text
-    # Emailed by default.
+    # Emailed by default, and not worded as a reset.
     assert r.json()["delivery"] == "emailed"
-    # Not a reset: whatever password they have keeps working.
-    assert [c for c, _ in identity.calls] == ["issue_setup_code"]
+    assert captured_emails[-1][1]["subject"] == "Choose your password"
+    # The first code went with the old identity: a mistyped address that
+    # received it can't use it.
+    assert old_id not in identity.identities
+    assert [c for c, _ in identity.calls] == [
+        "revoke_sessions", "delete", "create", "issue_setup_code",
+    ]
     first, second = _invites(doctor["id"])
     assert first.consumed_at is not None and second.consumed_at is None
 
@@ -336,7 +350,7 @@ def test_resetting_a_doctor_signs_them_out_and_kills_the_password(client, sysadm
     assert r.status_code == 200, r.text
     assert r.json()["delivery"] == "shown"
     assert [c for c, _ in identity.calls] == [
-        "revoke_sessions", "invalidate_password", "issue_setup_code",
+        "revoke_sessions", "delete", "create", "issue_setup_code",
     ]
     use_cookies(client, their_session)
     assert client.get("/auth/me").status_code == 401

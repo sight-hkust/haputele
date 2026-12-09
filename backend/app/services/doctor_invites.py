@@ -69,21 +69,17 @@ def _flow_hash(flow_id: str) -> str:
 
 
 def issue_rotation(
-    db: Session,
-    idp: IdentityProvider,
-    *,
-    doctor_id: int,
-    reset: bool = False,
-    actor: str | None = None,
+    db: Session, idp: IdentityProvider, *, doctor_id: int, actor: str | None = None,
 ) -> tuple[DoctorInvite, SetupCode]:
     """A setup code for an existing doctor, recorded as a rotation invite.
 
-    With `reset`, the doctor's password stops working first (plan §3.3):
-    their sessions end, then the password is overwritten. Without it, the
-    old password keeps working until they choose a new one, as when a
-    setup link is reissued. Any earlier live invite for this doctor is
-    revoked so only the newest shows. `actor` is the admin, for the audit
-    trail. Commits.
+    Every new code ends the doctor's earlier ones, and with them their
+    password and sessions: Kratos can't revoke a code it has issued, so the
+    identity is replaced (`setup_codes.reset_credentials`). A reissue is
+    offered only while the doctor is awaiting setup, so normally there's no
+    password to lose. Any earlier live invite for this doctor is revoked so
+    only the newest shows. `actor` is the admin, for the audit trail.
+    Commits.
     """
     doctor = db.get(Doctor, doctor_id)
     if doctor is None:
@@ -93,8 +89,7 @@ def issue_rotation(
         # A rejected doctor's tombstone has no login to set up.
         raise conflict("doctor_rejected")
 
-    if reset:
-        setup_codes.reset_credentials(db, idp, account, actor=actor)
+    setup_codes.reset_credentials(db, idp, account, actor=actor)
     code = setup_codes.issue(db, idp, account, actor=actor)
 
     now = datetime.now(timezone.utc)

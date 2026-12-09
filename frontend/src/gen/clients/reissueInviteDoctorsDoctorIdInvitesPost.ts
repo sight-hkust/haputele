@@ -24,9 +24,9 @@ type ReissueInviteDoctorsDoctorIdInvitesPostResponses = {
  * `POST /doctors/{doctor_id}/invites`
  * @description Issue a fresh setup code for an existing doctor, emailed by default.
  * Used when the original code expired, was lost, or the doctor's email
- * address has been corrected. Their current password, if any, keeps
- * working until they choose a new one; use reset-password to stop it.
- * Any prior live invite for the same doctor is revoked.
+ * address has been corrected. Every earlier code stops working, and so
+ * does any password and session: the identity is replaced (§3.3). Any
+ * prior live invite for the same doctor is revoked.
  * @summary Reissue Invite
  */
 export function reissueInviteDoctorsDoctorIdInvitesPost<ThrowOnError extends boolean = true>(options: Options<({

@@ -226,9 +226,9 @@ def reissue_invite(
     """Issue a fresh setup code for an existing doctor, emailed by default.
 
     Used when the original code expired, was lost, or the doctor's email
-    address has been corrected. Their current password, if any, keeps
-    working until they choose a new one; use reset-password to stop it.
-    Any prior live invite for the same doctor is revoked.
+    address has been corrected. Every earlier code stops working, and so
+    does any password and session: the identity is replaced (§3.3). Any
+    prior live invite for the same doctor is revoked.
     """
     doctor = db.get(Doctor, doctor_id)
     if doctor is None:
@@ -267,9 +267,7 @@ def _issue_rotation(
     reset: bool,
     actor: str | None = None,
 ) -> SetupCodeOut:
-    invite, code = invites.issue_rotation(
-        db, idp, doctor_id=doctor.doctor_id, reset=reset, actor=actor,
-    )
+    invite, code = invites.issue_rotation(db, idp, doctor_id=doctor.doctor_id, actor=actor)
     out = setup_codes.deliver(
         db,
         code,

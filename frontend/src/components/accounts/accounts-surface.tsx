@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -571,6 +571,8 @@ function CreateAccountModal({
     );
   };
 
+  const ids = useId();
+
   return (
     <Modal open={open} onClose={close} title={title} description={description}>
       {/* The role picker sits ABOVE the body rather than inside it: it
@@ -582,8 +584,12 @@ function CreateAccountModal({
         {created ? (
           <CreatedAccount account={created} onDone={close} />
         ) : roles.length > 1 ? (
-          <Field label="Role">
-            <Select value={role} onChange={(e) => setRole(e.target.value as CreatableRole)}>
+          <Field label="Role" htmlFor={`${ids}-role`}>
+            <Select
+              id={`${ids}-role`}
+              value={role}
+              onChange={(e) => setRole(e.target.value as CreatableRole)}
+            >
               {roles.map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABEL[r]}
@@ -618,8 +624,9 @@ function CreateAccountModal({
           />
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-4">
-            <Field label="Email">
+            <Field label="Email" htmlFor={`${ids}-email`}>
               <Input
+                id={`${ids}-email`}
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -629,15 +636,17 @@ function CreateAccountModal({
               />
               <EmailHint email={email} />
             </Field>
-            <Field label="Full name (optional)">
+            <Field label="Full name (optional)" htmlFor={`${ids}-name`}>
               <Input
+                id={`${ids}-name`}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Alice Adams"
               />
             </Field>
-            <Field label="Phone / contact (optional)">
+            <Field label="Phone / contact (optional)" htmlFor={`${ids}-contact`}>
               <Input
+                id={`${ids}-contact`}
                 value={contact}
                 onChange={(e) => setContact(e.target.value)}
                 placeholder="e.g. +94 77 123 4567"
@@ -702,16 +711,18 @@ function CreatedAccount({
 
 function Field({
   label,
+  htmlFor,
   children,
   error,
 }: {
   label: string;
+  htmlFor?: string;
   children: React.ReactNode;
   error?: string;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <Label>{label}</Label>
+      <Label htmlFor={htmlFor}>{label}</Label>
       {children}
       {error ? <p className="text-xs text-rose-600">{error}</p> : null}
     </div>

@@ -2,12 +2,12 @@
 
 Kratos holds each person's password; the app holds the account. Every write
 that changes who can sign in goes through an `IdentityProvider`, and no
-method of it takes a person's password (D28). The only credential the app
-ever writes is the random one `invalidate_password` sets and discards, so
-that a reset leaves no password a former holder still knows.
+method of it takes or writes a credential (D28). A reset replaces the
+identity instead (services/setup_codes.py): Kratos can't revoke a recovery
+code it has issued, and deleting the identity is the only way to end them.
 
 `OryIdentityProvider` is a thin httpx client on Kratos's admin API, plus
-Hydra's for login sessions. `FakeIdentityProvider` keeps identities in
+Hydra's for login sessions and Kratos's public `whoami` for one lookup. `FakeIdentityProvider` keeps identities in
 memory for the tests. Routers get one through `get_identity_provider`, a
 FastAPI dependency; scripts call it directly.
 
@@ -37,6 +37,9 @@ _logger = logging.getLogger("haputele.identity")
 
 # The schema every staff identity uses (ory/kratos/identity.schema.json).
 SCHEMA_ID = "staff"
+
+# Kratos's session cookie: its default name, which kratos.yml keeps.
+SESSION_COOKIE = "ory_kratos_session"
 
 
 class IdentityError(Exception):
@@ -129,7 +132,7 @@ class IdentityProvider(Protocol):
         """Every identity, with its password's `updated_at`."""
         ...
 
-    def create(self, email: str) -> uuid.UUID:
+    def create(self, email: str, *, active: bool = True) -> uuid.UUID:
         """A new identity with this email and no password."""
         ...
 
@@ -149,8 +152,13 @@ class IdentityProvider(Protocol):
 
     def issue_setup_code(self, identity_id: uuid.UUID, expires_in: timedelta) -> SetupCode: ...
 
-    def invalidate_password(self, identity_id: uuid.UUID) -> None:
-        """Replace the password with random bytes nobody sees."""
+    def end_browser_session(self, cookie: str) -> bool:
+        """End the one Kratos session a browser's session cookie names.
+
+        False if the cookie names no live session. The browser can't do this
+        itself: production keeps Kratos's `whoami` and logout off the public
+        allowlist (plan §8.5).
+        """
         ...
 
 
@@ -178,6 +186,7 @@ class OryIdentityProvider:
         kratos_admin_url: str,
         hydra_admin_url: str,
         *,
+        kratos_public_url: str | None = None,
         timeout: float = 5.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
@@ -190,10 +199,21 @@ class OryIdentityProvider:
             base_url=hydra_admin_url.rstrip("/"), timeout=timeout,
             headers=headers, transport=transport,
         )
+        # Kratos's public API over the internal network, for `whoami` only.
+        self._kratos_public = (
+            httpx.Client(
+                base_url=kratos_public_url.rstrip("/"), timeout=timeout,
+                headers=headers, transport=transport,
+            )
+            if kratos_public_url
+            else None
+        )
 
     def close(self) -> None:
         self._kratos.close()
         self._hydra.close()
+        if self._kratos_public is not None:
+            self._kratos_public.close()
 
     def _call(
         self,
@@ -273,10 +293,14 @@ class OryIdentityProvider:
             # The link carries every query parameter itself.
             path, params = following, None
 
-    def create(self, email: str) -> uuid.UUID:
+    def create(self, email: str, *, active: bool = True) -> uuid.UUID:
         response = self._call(
             self._kratos, "POST", "/admin/identities", ok=(201,), conflict=True,
-            json={"schema_id": SCHEMA_ID, "traits": {"email": email}, "state": "active"},
+            json={
+                "schema_id": SCHEMA_ID,
+                "traits": {"email": email},
+                "state": "active" if active else "inactive",
+            },
         )
         try:
             return uuid.UUID(str(self._json(response)["id"]))
@@ -326,22 +350,27 @@ class OryIdentityProvider:
         except (KeyError, ValueError) as exc:
             raise IdentityUnavailable(f"unexpected recovery code response: {exc}") from exc
 
-    def invalidate_password(self, identity_id: uuid.UUID) -> None:
-        # Kratos won't delete an identity's only password, so overwrite it.
-        # PUT replaces the whole identity: send back what it had.
-        current = self._json(
-            self._call(self._kratos, "GET", f"/admin/identities/{identity_id}", ok=(200,))
+    def end_browser_session(self, cookie: str) -> bool:
+        if self._kratos_public is None:
+            raise IdentityUnavailable("KRATOS_PUBLIC_URL isn't set")
+        if not cookie or not cookie.isascii() or not cookie.isprintable() or ";" in cookie:
+            return False
+        # 401: no session, or an expired or revoked one. 403: a session that
+        # needs a second factor, which nothing here uses; treat it as none.
+        response = self._call(
+            self._kratos_public, "GET", "/sessions/whoami", ok=(200, 401, 403),
+            headers={"Cookie": f"{SESSION_COOKIE}={cookie}"},
         )
-        body: dict[str, Any] = {
-            "schema_id": current.get("schema_id", SCHEMA_ID),
-            "traits": current.get("traits") or {},
-            "state": current.get("state", "active"),
-            "credentials": {"password": {"config": {"password": secrets.token_urlsafe(32)}}},
-        }
-        for key in ("metadata_public", "metadata_admin"):
-            if current.get(key) is not None:
-                body[key] = current[key]
-        self._call(self._kratos, "PUT", f"/admin/identities/{identity_id}", ok=(200,), json=body)
+        if response.status_code != 200:
+            return False
+        session_id = self._json(response).get("id")
+        if not isinstance(session_id, str) or not session_id:
+            raise IdentityUnavailable("whoami answered without a session id")
+        self._call(
+            self._kratos, "DELETE", f"/admin/sessions/{quote(session_id, safe='')}",
+            ok=(204, 404),
+        )
+        return True
 
 
 def _now() -> datetime:
@@ -352,7 +381,6 @@ def _now() -> datetime:
 class FakeIdentity:
     email: str
     active: bool = True
-    has_password: bool = False
     sessions_revoked: int = 0
     codes: list[SetupCode] = field(default_factory=list)
     created_at: datetime = field(default_factory=_now)
@@ -377,6 +405,8 @@ class FakeIdentityProvider:
 
     def __init__(self) -> None:
         self.identities: dict[uuid.UUID, FakeIdentity] = {}
+        # Kratos browser sessions: cookie value → identity.
+        self.browser_sessions: dict[str, uuid.UUID] = {}
         self.fail: set[str] = set()
         self.calls: list[tuple[str, Any]] = []
 
@@ -419,15 +449,14 @@ class FakeIdentityProvider:
     def set_password(self, identity_id: uuid.UUID, at: datetime | None = None) -> None:
         """Test helper: the person chooses a password in Kratos."""
         identity = self._get(identity_id)
-        identity.has_password = True
         identity.password_updated_at = at or _now()
 
-    def create(self, email: str) -> uuid.UUID:
+    def create(self, email: str, *, active: bool = True) -> uuid.UUID:
         self._enter("create", email)
         if self._email_taken(email):
             raise IdentityConflict(email)
         identity_id = uuid.uuid4()
-        self.identities[identity_id] = FakeIdentity(email=email)
+        self.identities[identity_id] = FakeIdentity(email=email, active=active)
         return identity_id
 
     def set_email(self, identity_id: uuid.UUID, email: str) -> None:
@@ -447,11 +476,17 @@ class FakeIdentityProvider:
     def delete(self, identity_id: uuid.UUID) -> None:
         self._enter("delete", identity_id)
         self.identities.pop(identity_id, None)
+        self.browser_sessions = {
+            c: i for c, i in self.browser_sessions.items() if i != identity_id
+        }
 
     def revoke_sessions(self, identity_id: uuid.UUID) -> None:
         self._enter("revoke_sessions", identity_id)
         if identity_id in self.identities:
             self.identities[identity_id].sessions_revoked += 1
+        self.browser_sessions = {
+            c: i for c, i in self.browser_sessions.items() if i != identity_id
+        }
 
     def issue_setup_code(self, identity_id: uuid.UUID, expires_in: timedelta) -> SetupCode:
         self._enter("issue_setup_code", identity_id)
@@ -463,9 +498,15 @@ class FakeIdentityProvider:
         self._get(identity_id).codes.append(code)
         return code
 
-    def invalidate_password(self, identity_id: uuid.UUID) -> None:
-        self._enter("invalidate_password", identity_id)
-        self._get(identity_id).has_password = True
+    def end_browser_session(self, cookie: str) -> bool:
+        self._enter("end_browser_session", cookie)
+        return self.browser_sessions.pop(cookie, None) is not None
+
+    def sign_in_browser(self, identity_id: uuid.UUID) -> str:
+        """Test helper: a Kratos session cookie value for this identity."""
+        cookie = secrets.token_urlsafe(16)
+        self.browser_sessions[cookie] = identity_id
+        return cookie
 
     def by_email(self, email: str) -> uuid.UUID | None:
         """Test helper: the identity holding `email`, if any."""
@@ -478,7 +519,8 @@ _provider: IdentityProvider | None = None
 def get_identity_provider() -> IdentityProvider:
     """The process's provider: a FastAPI dependency, and the scripts' entry.
 
-    Built on first use from KRATOS_ADMIN_URL and HYDRA_ADMIN_URL. Tests
+    Built on first use from KRATOS_ADMIN_URL, HYDRA_ADMIN_URL and
+    KRATOS_PUBLIC_URL. Tests
     replace it (tests/conftest.py) with a `FakeIdentityProvider`.
     """
     global _provider
@@ -486,6 +528,7 @@ def get_identity_provider() -> IdentityProvider:
         _provider = OryIdentityProvider(
             settings.KRATOS_ADMIN_URL,
             settings.HYDRA_ADMIN_URL,
+            kratos_public_url=settings.KRATOS_PUBLIC_URL,
             timeout=settings.IDENTITY_TIMEOUT_SECONDS,
         )
     return _provider

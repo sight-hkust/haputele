@@ -36,7 +36,6 @@ def _csrf(client) -> dict[str, str]:
 
 def _submission(**overrides) -> dict:
     base = {
-        "password": "MyNewSecure-Password-123",
         "givenName": "Asha",
         "familyName": "Silva",
         "contact": "+94 11 555 0100",
@@ -65,7 +64,7 @@ def _fresh_token(email: str, family_name: str | None = None) -> str:
 def _onboard(client, email: str, **submission_overrides) -> None:
     raw = _fresh_token(email)
     r = client.post(f"/doctor-onboarding/{raw}", json=_submission(**submission_overrides))
-    assert r.status_code == 204, r.text
+    assert r.status_code == 200, r.text
 
 
 def _doctor_id(admin_client, username: str) -> int:
@@ -121,11 +120,12 @@ def test_reapply_after_reject_succeeds_and_links_previous(
     assert r.status_code == 201, r.text
     assert r.json()["email"] == "asha.silva@example.com"
 
-    # The doctor reapplies with the same email. The rejected tombstone
-    # keeps its username, so the new account derives the next free one.
+    # The doctor reapplies with the same email, which the rejection freed
+    # in Kratos too. The rejected tombstone keeps its username, so the new
+    # account derives the next free one.
     raw = _fresh_token("asha.silva@example.com")
     r = client.post(f"/doctor-onboarding/{raw}", json=_submission())
-    assert r.status_code == 204, r.text
+    assert r.status_code == 200, r.text
 
     new_id = _doctor_id(admin_client, "asha.silva-2")
     r = admin_client.get(f"/doctors/{new_id}")
@@ -157,7 +157,7 @@ def test_live_email_guard_is_case_insensitive(
     # Onboard a live (awaiting) doctor with a mixed-case email.
     raw = _fresh_token("Mixed@Example.com")
     r = client.post(f"/doctor-onboarding/{raw}", json=_submission())
-    assert r.status_code == 204, r.text
+    assert r.status_code == 200, r.text
 
     # A differently-cased invite for the same address is blocked.
     r = admin_client.post(
@@ -265,7 +265,6 @@ def test_legacy_create_records_approved_by_and_submitted_at(
     r = admin_client.post(
         "/doctors",
         json={
-            "password": "Manual-Password-123",
             "givenName": "Manual",
             "familyName": "Doctor",
             "contact": "+94 11 000 0000",
@@ -281,6 +280,9 @@ def test_legacy_create_records_approved_by_and_submitted_at(
     )
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body["onboardingStatus"] == "active"
+    # Approved at once; "awaiting setup" only until the doctor redeems the
+    # setup code and chooses a password.
+    assert body["onboardingStatus"] == "awaiting_setup"
+    assert body["approvedAt"] is not None
     assert body["approvedBy"] == "test_admin"
     assert body["submittedAt"] is not None

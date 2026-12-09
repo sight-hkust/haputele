@@ -10,6 +10,7 @@ import { FlowForm, FlowMessages, type FlowFormValues } from "@/components/ory/fl
 import { IdentityLoading, IdentityScreen, QuietLink } from "@/components/ory/identity-screen";
 import { Button, buttonVariants } from "@/components/primitives/button";
 import { ErrorBanner } from "@/components/primitives/error-banner";
+import { ApiError } from "@/lib/api";
 import { ROLE_HOMES, useAuth } from "@/lib/auth";
 import { explainError } from "@/lib/error-codes";
 import {
@@ -20,7 +21,7 @@ import {
   kratosErrorText,
   kratosFailure,
   kratosRedirect,
-  signOutOfKratos,
+  endKratosSession,
   submitFlowId,
 } from "@/lib/ory";
 
@@ -290,9 +291,10 @@ function RefreshRequired() {
             setLeaving(true);
             setError(null);
             try {
-              await signOutOfKratos(`${window.location.origin}/recovery`);
-            } catch {
-              setError(explainError("network_error"));
+              await endKratosSession();
+              window.location.assign("/recovery");
+            } catch (err) {
+              setError(explainError(err instanceof ApiError ? err.error : "network_error"));
               setLeaving(false);
             }
           }}
