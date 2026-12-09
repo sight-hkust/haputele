@@ -5,6 +5,35 @@
 # added. Postgres/api/frontend stay internal on the default bridge; only Caddy
 # (80/443) and LiveKit's media ports are published.
 
+# Caddy's fixed addresses on `edge` (#236). The api believes X-Forwarded-For
+# from these alone (FORWARDED_ALLOW_IPS on `api` lists both), so it sees each
+# browser's address and scheme instead of Caddy's.
+x-caddy-ipv4: &caddy-ipv4 10.251.0.10
+x-caddy-ipv6: &caddy-ipv6 fd4e:7d1e:9a3b:251::10
+
+# Caddy is on `edge` only, so everything it proxies to (api, frontend,
+# LiveKit) reaches it from the fixed addresses above, and it can't reach
+# Postgres. A network of its own, rather than a fixed subnet on `default`:
+# compose won't change an existing network's subnet in place.
+#
+# - Automatic addresses come only from each ip_range, so no other container
+#   can take Caddy's before it starts.
+# - IPv6, because the VM takes IPv6 (firewall.tf): without it Docker relays
+#   an IPv6 browser to Caddy over IPv4 from the gateway, and every IPv6
+#   client would look like one address, to the api and to Caddy's per-IP
+#   limits alike.
+# - 10.251.0.0/24 sits outside Docker's default pools (172.17–31.0.0/16,
+#   192.168.0.0/16), so it can't overlap a network Docker made itself.
+networks:
+  edge:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 10.251.0.0/24
+          ip_range: 10.251.0.128/25
+        - subnet: fd4e:7d1e:9a3b:251::/64
+          ip_range: fd4e:7d1e:9a3b:251:1::/80
+
 services:
   db:
     image: postgres:16-alpine
@@ -52,9 +81,16 @@ services:
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL}
       DOCTOR_INVITE_TTL_HOURS: ${DOCTOR_INVITE_TTL_HOURS}
+      # uvicorn takes the client's address and scheme from X-Forwarded-For
+      # and X-Forwarded-Proto only when the request comes from Caddy: its two
+      # addresses, x-caddy-ipv4 and x-caddy-ipv6 above. Caddy sets both
+      # headers from the connection it accepted, discarding any the browser
+      # sent, so they can't be forged through it (#236).
+      FORWARDED_ALLOW_IPS: "10.251.0.10,fd4e:7d1e:9a3b:251::10"
     volumes:
       # Persists the plaintext setup-token file across restarts.
       - api_data:/data
+    networks: [default, edge]
     depends_on:
       db:
         condition: service_healthy
@@ -66,6 +102,7 @@ services:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
       NEXT_PUBLIC_APP_TIMEZONE: ${NEXT_PUBLIC_APP_TIMEZONE}
       TZ: ${APP_TIMEZONE}
+    networks: [default, edge]
     depends_on:
       - api
 
@@ -87,6 +124,8 @@ services:
         log_level: info
         keys:
           ${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}
+    # Only Caddy talks to it (signaling); media goes through the host ports.
+    networks: [edge]
     ports:
       - "7881:7881"
       - "50000-50100:50000-50100/udp"
@@ -100,6 +139,10 @@ services:
     volumes:
       - /opt/haputele/Caddyfile:/etc/caddy/Caddyfile:ro
       - /opt/caddy/data:/data
+    networks:
+      edge:
+        ipv4_address: *caddy-ipv4
+        ipv6_address: *caddy-ipv6
     ports:
       - "80:80"
       - "443:443"
