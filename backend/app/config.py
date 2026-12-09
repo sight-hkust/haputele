@@ -159,6 +159,10 @@ class Settings(BaseSettings):
     IDENTITY_RECONCILE_ORPHAN_GRACE_MINUTES: int = 60
     IDENTITY_RECONCILE_MAX_ORPHAN_DELETES: int = 25
 
+    # How long `auth_events` keeps a row (plan §8.7, #240): a year. The
+    # reconcile loop deletes older ones on each pass. 0 keeps them all.
+    AUTH_EVENTS_RETENTION_DAYS: int = 365
+
     # Dev and CI only: deliver mail over plain SMTP (Mailpit,
     # `smtp://mailpit:1025`) when Resend isn't configured, so recovery mail
     # from Kratos's courier and the app's own mail land in Mailpit. Never

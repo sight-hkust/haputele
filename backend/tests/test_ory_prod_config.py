@@ -271,3 +271,16 @@ def test_the_app_connects_as_its_own_role(compose):
     assert env["APP_DB_PASSWORD"] == "${APP_DB_PASSWORD}"
     script = (DEPLOY / "ansible/files/init-databases.sh").read_text()
     assert ':"app_user" LOGIN NOSUPERUSER' in script
+
+
+def test_every_production_container_logs_to_the_journal(compose):
+    """Kratos's login failures and Caddy's 429s live only in the logs, which
+    the host's journal keeps for about 90 days (plan §8.7, #240)."""
+    _, prod = compose
+    for name, service in prod["services"].items():
+        assert service.get("logging") == {
+            "driver": "journald",
+            "options": {"tag": "{{.Name}}"},
+        }, name
+    reconcile = prod["services"]["identity-reconcile"]["environment"]
+    assert reconcile["AUTH_EVENTS_RETENTION_DAYS"] == "${AUTH_EVENTS_RETENTION_DAYS:-365}"

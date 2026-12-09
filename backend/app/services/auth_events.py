@@ -17,13 +17,16 @@ with the change it records:
   command (#223 records these).
 
 Rows carry the request's id and client address when there is a request.
-Retention: proposed one year (§8.7); nothing prunes the table yet.
+Kept for AUTH_EVENTS_RETENTION_DAYS (a year, #240): the identity-reconcile
+loop prunes older rows with `prune`.
 """
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from ..models import Account, AuthEvent
@@ -100,3 +103,17 @@ def record(
     )
     db.add(row)
     return row
+
+
+def prune(db: Session, *, keep_days: int, now: datetime | None = None) -> int:
+    """Delete events older than `keep_days` days; the caller commits.
+
+    Returns how many went. `keep_days` of 0 or less keeps everything.
+    Uses the index on `occurred_at`, so a run with nothing to delete is
+    cheap.
+    """
+    if keep_days <= 0:
+        return 0
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=keep_days)
+    result = db.execute(delete(AuthEvent).where(AuthEvent.occurred_at < cutoff))
+    return result.rowcount or 0

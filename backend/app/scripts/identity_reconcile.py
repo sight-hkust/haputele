@@ -49,9 +49,10 @@ Every change is recorded in `auth_events` with the actor `reconcile`.
 Runs don't overlap: each holds a Postgres advisory lock, and a run that
 can't take it skips.
 
-Dev runs `--loop` in the `identity-reconcile` compose service. Production
-scheduling is Phase 3 (a systemd timer through Ansible, or the same loop
-container).
+Dev and production run `--loop` in the `identity-reconcile` compose
+service (#237). Each pass also prunes `auth_events` rows older than
+AUTH_EVENTS_RETENTION_DAYS (#240). The prune runs whether or not Kratos is
+up, and a failed prune doesn't stop reconciling.
 """
 from __future__ import annotations
 
@@ -331,6 +332,21 @@ def _run_and_log() -> int:
     return 1 if report.errors else 0
 
 
+def _prune_and_log() -> None:
+    """Drop `auth_events` past their retention (plan §8.7, #240)."""
+    try:
+        with SessionLocal() as db:
+            pruned = auth_events.prune(db, keep_days=settings.AUTH_EVENTS_RETENTION_DAYS)
+            db.commit()
+    except Exception:
+        _logger.exception("auth_events prune failed")
+        return
+    if pruned:
+        _logger.info(
+            "auth_events: pruned %s older than %s days", pruned, settings.AUTH_EVENTS_RETENTION_DAYS
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Converge Kratos and the app (D26).")
     parser.add_argument("--loop", action="store_true", help="run every --interval seconds until stopped")
@@ -341,7 +357,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     configure_logging()
     if not args.loop:
-        return _run_and_log()
+        status = _run_and_log()
+        _prune_and_log()
+        return status
 
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -349,6 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     _logger.info("reconciling every %ss", args.interval)
     while not stop.is_set():
         _run_and_log()
+        _prune_and_log()
         stop.wait(args.interval)
     return 0
 
