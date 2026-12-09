@@ -18,13 +18,17 @@ fails. This job converges whatever is left, every 5 minutes:
    just replaced with a new identity (#220). Nor does one the app's own
    email write moved last (`accounts.own_password_write_at`). "Awaiting
    setup" ends here too, as in the webhook (services/kratos_events.py).
+   A change found this way may be such a write still in flight, ahead of
+   the commit that records it, so the run takes the account's row, which
+   the write holds until then, and decides on fresh reads.
 2. **Kratos's state** follows the app: an identity is active unless its
    account is disabled or its doctor is deactivated or rejected (a disable
    or enable whose Kratos write failed).
 3. **Kratos's email** follows `accounts.email` (an email change whose
    rollback couldn't put Kratos's copy back). The identity is read again
    just before, so the write can't hide a password changed since the
-   listing.
+   listing. An email change in flight isn't taken for drift: its write
+   moved `updated_at`, so step 1 has waited for its commit.
 4. **Identities with no account** are deleted, once older than
    IDENTITY_RECONCILE_ORPHAN_GRACE_MINUTES (a create makes the identity just
    before its commit): what's left of a delete, a rejection or a purge
@@ -75,7 +79,7 @@ from app.services.identity import (
     IdentityUnavailable,
     get_identity_provider,
 )
-from app.services.kratos_events import account_for, apply_password_change, write_email
+from app.services.kratos_events import account_for, apply_password_change, lock_account, write_email
 
 
 _logger = logging.getLogger("haputele.identity_reconcile")
@@ -137,8 +141,18 @@ def _converge(
     username = account.username
 
     # 1. A password change the app hasn't accounted for (D26), and the end
-    # of "awaiting setup".
-    revoked, setup_done = apply_password_change(db, account, identity, actor=ACTOR)
+    # of "awaiting setup". Found on the listing and an account read before
+    # it, it may be an email write of the app's still in flight: decided
+    # again once that has committed.
+    found = apply_password_change(db, account, identity, actor=ACTOR)
+    if any(found):
+        db.rollback()
+        fresh = _relock(db, idp, username, identity.id)
+        if fresh is None:
+            return
+        account, identity = fresh
+        found = apply_password_change(db, account, identity, actor=ACTOR)
+    revoked, setup_done = found
     if revoked:
         report.sessions_revoked.append(username)
     if setup_done:
@@ -163,7 +177,9 @@ def _converge(
     # updated_at (the email is its identifier), so it's recorded as the
     # app's own. Step 1 worked from the listing, which may be minutes old:
     # write_email reads the identity again first, so a password changed
-    # since (its webhook lost) still ends the sessions.
+    # since (its webhook lost) still ends the sessions. Drift from an email
+    # change in flight isn't seen here: its write moved updated_at, so step
+    # 1 waited for its commit and read both again.
     if account.email and identity.email != account.email:
         written = write_email(db, idp, account, account.email, actor=ACTOR)
         if written.sessions_ended:
@@ -176,6 +192,22 @@ def _converge(
         )
         db.commit()
         report.emails_restored.append(username)
+
+
+def _relock(
+    db: Session, idp: IdentityProvider, username: str, identity_id: uuid.UUID,
+) -> tuple[Account, IdentityRecord] | None:
+    """Wait for any write of the app's to the account's identity to commit
+    (it holds the account's row until then), then read both again, the
+    row staying locked. None, with the lock let go, if the account is gone
+    or now links another identity, or the identity is gone."""
+    account = lock_account(db, username)
+    linked = account is not None and account.kratos_identity_id == identity_id
+    identity = idp.get(identity_id) if linked else None
+    if account is None or identity is None:
+        db.rollback()
+        return None
+    return account, identity
 
 
 def _delete_orphans(

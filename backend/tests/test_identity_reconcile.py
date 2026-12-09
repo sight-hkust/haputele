@@ -12,6 +12,8 @@ job converges what's left, against the in-memory Kratos here:
   cap per run;
 - an account whose identity is gone is only reported.
 """
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -397,6 +399,176 @@ def test_a_failed_email_change_isnt_taken_for_a_password(admin, identity, monkey
     assert after.setup_code_issued_at == issued
     assert after.session_version == version
     assert after.email == "nimal@clinic.example"
+
+
+def _lands_then_fails(identity, monkeypatch, *, unreadable_after: bool = False):
+    """Kratos takes the PATCH, but its answer is lost (a timeout): the call
+    fails although the write is done. Returns the real `set_email`."""
+    real = identity.set_email
+
+    def set_email(identity_id, email):
+        real(identity_id, email)
+        if unreadable_after:
+            identity.fail.add("get")
+        raise IdentityUnavailable("read timed out (fake)")
+
+    monkeypatch.setattr(identity, "set_email", set_email)
+    return real
+
+
+def test_an_email_write_kratos_took_though_the_call_failed_isnt_a_password(admin, identity, monkeypatch):
+    issued = _ago(minutes=30)
+    identity_id = add_account(identity, "nimal", setup_code_issued_at=issued)
+    version = get_account("nimal").session_version
+    real = _lands_then_fails(identity, monkeypatch)
+
+    r = admin.patch("/accounts/nimal", json={"email": "nimal.new@clinic.example"}, headers=_csrf(admin))
+
+    assert r.status_code == 503
+    assert identity.identities[identity_id].email == "nimal.new@clinic.example"
+    monkeypatch.setattr(identity, "set_email", real)
+    report = _run(identity)
+    # The app kept its old address, which Kratos gets back; neither write
+    # is a password.
+    assert report.emails_restored == ["nimal"]
+    assert report.sessions_revoked == [] and report.setups_completed == []
+    after = get_account("nimal")
+    assert (after.email, after.session_version, after.setup_code_issued_at) == (
+        "nimal@clinic.example", version, issued)
+    assert _run(identity).sessions_revoked == []
+
+
+def test_a_failed_looking_email_write_doesnt_hide_a_password_found_before_it(admin, identity, monkeypatch):
+    # The webhook was lost; the email change finds the password on its
+    # first read, and that survives the failure.
+    identity_id = add_account(identity, "nimal", sessions_revoked_at=_ago(hours=1))
+    identity.set_password(identity_id, at=_ago(minutes=2))
+    version = get_account("nimal").session_version
+    real = _lands_then_fails(identity, monkeypatch)
+
+    r = admin.patch("/accounts/nimal", json={"email": "nimal.new@clinic.example"}, headers=_csrf(admin))
+
+    assert r.status_code == 503
+    assert get_account("nimal").session_version == version + 1
+    monkeypatch.setattr(identity, "set_email", real)
+    assert _run(identity).sessions_revoked == []
+    assert get_account("nimal").session_version == version + 1
+
+
+def test_a_failed_looking_email_write_that_cant_be_read_back_is_logged(admin, identity, monkeypatch, caplog):
+    # The one case left: nothing records the write, so the next run will
+    # take it for a password. An operator is told which account.
+    add_account(identity, "nimal")
+    _lands_then_fails(identity, monkeypatch, unreadable_after=True)
+
+    with caplog.at_level("ERROR", logger="haputele.kratos_events"):
+        r = admin.patch("/accounts/nimal", json={"email": "nimal.new@clinic.example"}, headers=_csrf(admin))
+
+    assert r.status_code == 503
+    [record] = [r for r in caplog.records if r.name == "haputele.kratos_events" and r.levelname == "ERROR"]
+    assert "nimal" in record.getMessage() and "password" in record.getMessage()
+
+
+# ── a write in flight, seen by a run in between ──────────────────────
+# The app's email write moves Kratos's updated_at before the commit that
+# records it as the app's own. A run listing in between must wait for that
+# commit: the write holds the account's row until then.
+
+
+def _in_background(fn):
+    result: dict = {}
+
+    def run():
+        try:
+            result["value"] = fn()
+        except BaseException as exc:  # noqa: BLE001  (re-raised by the test)
+            result["error"] = exc
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread, result
+
+
+def _waits_for_a_lock(thread, timeout: float = 10.0) -> bool:
+    """Whether some other session of this database comes to wait for a
+    lock before `thread` ends. An autocommit connection: pg_stat_activity
+    is a snapshot per transaction."""
+    deadline = time.monotonic() + timeout
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as watcher:
+        while time.monotonic() < deadline and thread.is_alive():
+            if watcher.scalar(text(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                "AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()"
+            )):
+                return True
+            time.sleep(0.02)
+    return False
+
+
+def _change_email_in_flight(identity, username, email, during):
+    """`login_email_change` as a request makes it, with `during` run after
+    the Kratos write and before the commit."""
+    from app.models import Account
+    from app.services.accounts import commit, login_email_change
+
+    writer = SessionLocal()
+    try:
+        account = writer.get(Account, username)
+        assert account is not None
+        with login_email_change(writer, identity, account, email):
+            during()
+            commit(writer)
+    finally:
+        writer.close()
+
+
+def _result(thread, result):
+    thread.join(10)
+    assert not thread.is_alive()
+    if "error" in result:
+        raise result["error"]
+    return result["value"]
+
+
+def test_a_run_waits_for_an_email_change_in_flight(identity, auth_trail):
+    issued = _ago(minutes=30)
+    identity_id = add_account(identity, "nimal", setup_code_issued_at=issued)
+    version = get_account("nimal").session_version
+    started = {}
+
+    def run_meanwhile():
+        started["run"] = _in_background(lambda: _run(identity))
+        assert _waits_for_a_lock(started["run"][0]), "the run didn't wait for the commit"
+
+    _change_email_in_flight(identity, "nimal", "nimal.new@clinic.example", run_meanwhile)
+
+    report = _result(*started["run"])
+    assert report.sessions_revoked == [] and report.setups_completed == []
+    assert report.emails_restored == []
+    after = get_account("nimal")
+    assert (after.email, after.session_version, after.setup_code_issued_at) == (
+        "nimal.new@clinic.example", version, issued)
+    assert identity.identities[identity_id].email == "nimal.new@clinic.example"
+    assert "setup_code_used" not in [e.event for e in auth_trail("nimal")]
+
+
+def test_a_run_that_waited_finds_the_change_already_applied(identity):
+    # The webhook was lost, and an admin's email change found the password
+    # first: the run decides on what that change committed, so the
+    # sessions end once.
+    identity_id = add_account(identity, "nimal", sessions_revoked_at=_ago(hours=1))
+    identity.set_password(identity_id, at=_ago(minutes=2))
+    version = get_account("nimal").session_version
+    started = {}
+
+    def run_meanwhile():
+        started["run"] = _in_background(lambda: _run(identity))
+        assert _waits_for_a_lock(started["run"][0]), "the run didn't wait for the commit"
+
+    _change_email_in_flight(identity, "nimal", "nimal.new@clinic.example", run_meanwhile)
+
+    assert _result(*started["run"]).sessions_revoked == []
+    assert get_account("nimal").session_version == version + 1
 
 
 def test_restoring_the_email_of_someone_awaiting_setup_doesnt_end_it(identity):

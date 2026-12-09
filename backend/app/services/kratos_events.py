@@ -35,6 +35,32 @@ so the write can't hide a real change. Then it records where the write left
 counts. A password chosen in the moment between those two reads is still
 taken for the app's write. That window is a few milliseconds, and the only
 cost is a sign-out or the end of "awaiting setup" being missed.
+
+Until the caller commits, Kratos shows a moved `updated_at` that the
+database doesn't explain yet. So `write_email` holds the account's row
+(`SELECT … FOR UPDATE`) from before its first read to that commit, and the
+reconcile job, when it finds a change, takes the row too: it waits for the
+commit, then decides on fresh reads of both (`lock_account`). The webhook
+takes no lock, because only Kratos's own flows fire it. A commit that fails
+lets the row go before the old address is put back
+(`accounts.login_email_change`). If a run is already waiting for the row,
+it can take it in that moment and count the write as a password. That
+needs a failed commit and a run's listing to fall within the same request.
+
+A write can also seem to fail: Kratos takes the PATCH, but the answer is
+lost (a timeout). On any failure but a conflict, the identity is read
+again. If it has the new address, the write is recorded as the app's own,
+together with whatever the first read found, in a commit of its own,
+because the caller's commit is lost with the raise. Two cases are left
+unrecorded:
+
+- the read fails as well;
+- the PATCH reaches Kratos only after that read.
+
+Then the next reconcile run takes the write for a password: it ends the
+person's sessions, and any "awaiting setup", which leaves them without a
+working code until an admin issues a new one. The first case logs an
+ERROR naming the account.
 """
 from __future__ import annotations
 
@@ -50,7 +76,7 @@ from sqlalchemy.orm import Session
 from ..models import Account
 from . import auth_events
 from .doctor_invites import mark_rotation_consumed
-from .identity import IdentityError, IdentityProvider, IdentityRecord
+from .identity import IdentityConflict, IdentityError, IdentityProvider, IdentityRecord
 from .sessions import revoke_sessions
 
 
@@ -61,6 +87,20 @@ EVENTS = (auth_events.PASSWORD_CHANGED, auth_events.RECOVERED)
 
 def account_for(db: Session, identity_id: uuid.UUID) -> Account | None:
     return db.scalar(select(Account).where(Account.kratos_identity_id == identity_id))
+
+
+def lock_account(db: Session, username: str) -> Account | None:
+    """Take the account's row until the transaction ends, waiting for any
+    write of the app's to its identity to commit, and read it again. None
+    if it's gone. Flushes first: the read replaces the account's attributes,
+    and the session doesn't autoflush."""
+    db.flush()
+    return db.scalar(
+        select(Account)
+        .where(Account.username == username)
+        .with_for_update(of=Account)
+        .execution_options(populate_existing=True)
+    )
 
 
 def _chosen_at(account: Account, identity: IdentityRecord) -> datetime | None:
@@ -149,7 +189,8 @@ def write_email(
     db: Session, idp: IdentityProvider, account: Account, email: str, *, actor: str,
 ) -> EmailWrite:
     """Set the account's identity's email in Kratos: the app's only write
-    that moves the password's `updated_at`. First the identity is read
+    that moves the password's `updated_at`. The account's row is locked
+    (and read again) until the caller's commit. Then the identity is read
     again, and both rules are applied to it (`actor` ends the sessions or
     the setup), so the write can't hide a password change made before it.
     Raises `IdentityConflict` if another identity has the email. The
@@ -157,13 +198,60 @@ def write_email(
     """
     identity_id = account.kratos_identity_id
     assert identity_id is not None
+    lock_account(db, account.username)
     before = idp.get(identity_id)
     found = (False, False)
     if before is not None:
         found = apply_password_change(db, account, before, actor=actor)
-    idp.set_email(identity_id, email)
+    try:
+        idp.set_email(identity_id, email)
+    except IdentityConflict:
+        raise
+    except IdentityError:
+        _note_write_that_failed(db, idp, account, email, before, actor=actor)
+        raise
     note_own_write(idp, account)
     return EmailWrite(before, *found)
+
+
+def _note_write_that_failed(
+    db: Session, idp: IdentityProvider, account: Account, email: str,
+    before: IdentityRecord | None, *, actor: str,
+) -> None:
+    """`set_email` failed, but Kratos may have taken the write anyway. If the
+    identity now has `email`, record the write as the app's own, together
+    with what `before` showed, in a commit of its own: the caller's is lost
+    with the raise. Otherwise leave it, logging if it can't be told."""
+    username = account.username
+    identity_id = account.kratos_identity_id
+    assert identity_id is not None
+    try:
+        after = idp.get(identity_id)
+    except IdentityError:
+        _logger.error(
+            "email write to identity %s of %s failed and it can't be read back: if Kratos "
+            "took it, the next reconcile run takes it for a password, ending %s's sessions "
+            "and any setup they're awaiting",
+            identity_id, username, username,
+        )
+        return
+    if after is None or after.email != email:
+        return
+    db.rollback()
+    try:
+        locked = lock_account(db, username)
+        if locked is None:
+            return
+        if before is not None:
+            apply_password_change(db, locked, before, actor=actor)
+        locked.own_password_write_at = after.password_updated_at or datetime.now(timezone.utc)
+        db.commit()
+    except Exception:
+        db.rollback()
+        _logger.exception(
+            "couldn't record the email write to identity %s of %s as the app's own",
+            identity_id, username,
+        )
 
 
 Outcome = Literal["applied", "unknown_identity", "no_account"]
