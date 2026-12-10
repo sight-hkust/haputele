@@ -54,11 +54,12 @@ def test_discovery_needs_only_the_domain(clinic, browsers):
     assert {"name": clinic.name, "slug": clinic.slug, "providerId": SSO_PROVIDER} in listed
 
 
-def test_an_unlinked_institution_sign_in_creates_nothing(clinic_worker, browsers):
+def test_an_unlinked_institution_sign_in_creates_nothing(clinic, clinic_worker, browsers):
     """Registration is off, so Kratos sends an institution account nobody
     linked back to the login page with 4000001, and creates nothing (§9.3)."""
     b = browsers()
-    subject, stranger = unique("stranger"), address("stranger", clinic_worker.email.split("@")[1])
+    # An email claim nobody has: a registration would succeed with it.
+    subject, stranger = unique("stranger"), address("stranger", clinic.domain)
     landed = b.sso_sign_in(subject, email=stranger, login_hint=clinic_worker.email)
     # "Continue with" passes the typed email on to the institution's page.
     assert query(landed.idp)["login_hint"] == clinic_worker.email
