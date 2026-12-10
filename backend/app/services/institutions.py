@@ -69,7 +69,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..errors import conflict, not_found, unprocessable
-from ..models import Account, Institution
+from ..models import Account, Doctor, Institution
 from ..schemas import InstitutionRef
 from . import auth_events
 from .first_run import SYSADMIN_ROLE
@@ -554,8 +554,11 @@ NOT_LINKED: Final = "not_linked"
 NEEDS_RESET: Final = "needs_reset"
 # Kratos didn't answer, so the links held now aren't known.
 UNKNOWN: Final = "unknown"
+# No identity yet: they haven't used a setup code, so there's nothing to
+# link from until they do.
+NOT_SET_UP: Final = "not_set_up"
 LinkState = Literal["linked", "not_linked", "needs_reset"]
-SignInState = Literal["linked", "not_linked", "needs_reset", "unknown"]
+SignInState = Literal["linked", "not_linked", "needs_reset", "unknown", "not_set_up"]
 
 
 def link_state(held: list[str], accepted: list[str], own: Iterable[str]) -> LinkState:
@@ -733,41 +736,47 @@ def _reset_links(
 
 # ── who has linked (#273) ────────────────────────────────────────────
 
-# The most accounts `readiness` looks up in one request: a Kratos call per
-# hundred (`oidc_links_by_identity`), so ten at most.
+# The most accounts `readiness` looks up in one request, and how many it
+# asks Kratos about at a time (`oidc_links_by_identity`): ten calls at
+# most, and one that fails leaves only its own hundred unknown.
 READINESS_MAX_PEOPLE = 1000
+READINESS_BATCH_SIZE = 100
 
 
 def sign_in_state(db: Session, idp: IdentityProvider, account: Account) -> SignInState | None:
     """The account's institution sign-in for whoever manages it: its
-    `link_state`, `unknown` if Kratos doesn't answer, or None if it
-    belongs to no institution. One Kratos call."""
+    `link_state`, `not_set_up` if it has no identity yet, `unknown` if
+    Kratos doesn't answer, or None if it belongs to no institution. One
+    Kratos call at most."""
     institution = db.get(Institution, account.institution_id) if account.institution_id else None
     if institution is None:
         return None
-    held: list[str] = []
-    if account.kratos_identity_id is not None:
-        try:
-            held = idp.oidc_links(account.kratos_identity_id)
-        except IdentityError:
-            _logger.warning("couldn't read %s's institution links", account.username)
-            return UNKNOWN
+    if account.kratos_identity_id is None:
+        return NOT_SET_UP
+    try:
+        held = idp.oidc_links(account.kratos_identity_id)
+    except IdentityError:
+        _logger.warning("couldn't read %s's institution links", account.username)
+        return UNKNOWN
     return link_state(held, account.sso_links, institution.kratos_provider_ids)
 
 
 @dataclass(frozen=True)
 class Readiness:
     """How many of an institution's accounts have linked their institution
-    account (`link_state`), before "SSO required" is turned on. `checked`
-    is how many were looked up: all of them, or the first
-    `READINESS_MAX_PEOPLE` by username. `unknown` counts those Kratos
-    didn't answer for."""
+    account (`link_state`), before "SSO required" is turned on. `people`
+    are the ones who can sign in; `not_counted` the others: disabled, a
+    doctor deactivated or rejected, or not set up yet (no identity, so
+    nothing to link from). `checked` is how many people were looked up:
+    all of them, or the first `READINESS_MAX_PEOPLE` by username.
+    `unknown` counts those Kratos didn't answer for."""
     people: int
     checked: int
     linked: int
     not_linked: int
     needs_reset: int
     unknown: int
+    not_counted: int
 
     @property
     def partial(self) -> bool:
@@ -775,36 +784,50 @@ class Readiness:
 
 
 def readiness(db: Session, idp: IdentityProvider, institution_id: uuid.UUID) -> Readiness:
-    """Count the institution's accounts by `link_state`. Its accounts are
-    looked up in Kratos a hundred at a time, up to `READINESS_MAX_PEOPLE`;
-    if Kratos doesn't answer, every one looked up is `unknown`. 404
-    `institution_not_found`."""
+    """Count the institution's accounts by `link_state`. Those who can
+    sign in are looked up in Kratos `READINESS_BATCH_SIZE` at a time, up
+    to `READINESS_MAX_PEOPLE`; those a lookup fails for are `unknown`,
+    the rest keep their state. 404 `institution_not_found`."""
     institution = db.get(Institution, institution_id)
     if institution is None:
         raise not_found("institution_not_found")
     rows = db.execute(
-        select(Account.kratos_identity_id, Account.sso_links)
+        select(
+            Account.kratos_identity_id, Account.sso_links, Account.disabled_at,
+            Doctor.active.label("doctor_active"),
+        )
+        .outerjoin(Doctor, Doctor.username == Account.username)
         .where(Account.institution_id == institution_id)
         .order_by(Account.username)
     ).all()
-    checked = rows[:READINESS_MAX_PEOPLE]
-    identity_ids = [r.kratos_identity_id for r in checked if r.kratos_identity_id is not None]
-    try:
-        held = idp.oidc_links_by_identity(identity_ids) if identity_ids else {}
-    except IdentityError:
-        _logger.warning("couldn't read %s's institution links", institution.slug)
-        return Readiness(
-            people=len(rows), checked=len(checked),
-            linked=0, not_linked=0, needs_reset=0, unknown=len(checked),
-        )
+    # Not those `post_login_gate` refuses (a doctor awaiting approval is
+    # counted: they'll sign in once approved), nor those with no identity.
+    people = [
+        r for r in rows
+        if r.kratos_identity_id is not None and r.disabled_at is None
+        and r.doctor_active is not False
+    ]
+    checked = people[:READINESS_MAX_PEOPLE]
     own = institution.kratos_provider_ids
-    counts = Counter(
-        link_state(held.get(r.kratos_identity_id, []), r.sso_links, own) for r in checked
-    )
+    counts: Counter[str] = Counter()
+    for start in range(0, len(checked), READINESS_BATCH_SIZE):
+        batch = checked[start:start + READINESS_BATCH_SIZE]
+        try:
+            held = idp.oidc_links_by_identity([r.kratos_identity_id for r in batch])
+        except IdentityError:
+            _logger.warning(
+                "couldn't read %d of %s's institution links", len(batch), institution.slug,
+            )
+            counts[UNKNOWN] += len(batch)
+            continue
+        counts.update(
+            link_state(held.get(r.kratos_identity_id, []), r.sso_links, own) for r in batch
+        )
     return Readiness(
-        people=len(rows), checked=len(checked),
+        people=len(people), checked=len(checked),
         linked=counts[LINKED], not_linked=counts[NOT_LINKED],
-        needs_reset=counts[NEEDS_RESET], unknown=0,
+        needs_reset=counts[NEEDS_RESET], unknown=counts[UNKNOWN],
+        not_counted=len(rows) - len(people),
     )
 
 

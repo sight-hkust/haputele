@@ -111,8 +111,10 @@ class InstitutionSignInOut(BaseModel):
       one that isn't the accepted one. Where the institution requires
       its sign-in, they can't sign in until "Reset institution sign-in".
     - `unknown`: Kratos didn't answer.
+    - `not_set_up`: they haven't set up their account yet (no sign-in to
+      link from); they can link once they have.
     null when they belong to no institution."""
-    state: Literal["linked", "not_linked", "needs_reset", "unknown"] | None
+    state: Literal["linked", "not_linked", "needs_reset", "unknown", "not_set_up"] | None
 
 
 # ── Doctors ───────────────────────────────────────────────────────────

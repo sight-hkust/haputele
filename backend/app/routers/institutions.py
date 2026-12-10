@@ -184,8 +184,9 @@ class InstitutionReadinessOut(BaseModel):
     account (#273), by the rule the sign-in check uses (plan §9.3; each
     count as `InstitutionSignInOut`'s states), so the sys-admin knows who
     can still sign in once "Require sign-in with the institution" is on.
-    linked + notLinked + needsReset + unknown == checked <= people."""
-    # The accounts that belong to it, as `accountCount`.
+    linked + notLinked + needsReset + unknown == checked <= people, and
+    people + notCounted is its `accountCount`."""
+    # Its accounts that can sign in.
     people: int
     # How many were looked up: all of them, or the first 1000 by username.
     checked: int
@@ -197,6 +198,9 @@ class InstitutionReadinessOut(BaseModel):
     needsReset: int
     # Looked up, but Kratos didn't answer.
     unknown: int
+    # Its other accounts: disabled, a doctor deactivated or rejected, or
+    # not set up yet. They can't sign in either way, so aren't counted.
+    notCounted: int
     # Some weren't checked, or Kratos didn't answer for some.
     partial: bool
 
@@ -209,9 +213,9 @@ def institution_readiness(
     idp: IdentityProvider = Depends(get_identity_provider),
 ) -> InstitutionReadinessOut:
     """Who at the institution has linked their institution account, for
-    turning "SSO required" on. Asks Kratos about every account (a call per
-    hundred, at most 1000 accounts), so the screen asks only when the
-    sys-admin is about to turn it on. 404 `institution_not_found`."""
+    turning "SSO required" on. Asks Kratos about everyone who can sign in
+    (a call per hundred, at most 1000 people), so the screen asks only
+    when the sys-admin is about to turn it on. 404 `institution_not_found`."""
     found = institutions.readiness(db, idp, institution_id)
     return InstitutionReadinessOut(
         people=found.people,
@@ -220,6 +224,7 @@ def institution_readiness(
         notLinked=found.not_linked,
         needsReset=found.needs_reset,
         unknown=found.unknown,
+        notCounted=found.not_counted,
         partial=found.partial,
     )
 
