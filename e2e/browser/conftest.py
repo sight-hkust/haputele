@@ -7,8 +7,10 @@ cookies, like another computer.
 """
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 
+import httpx
 import pytest
 from playwright.sync_api import BrowserContext, Page, expect
 
@@ -25,9 +27,27 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     items.sort(key=lambda item: item.get_closest_marker("claims_stack") is None)
 
 
+def _wait_for_frontend(timeout: float = 120) -> None:
+    """The frontend container has no healthcheck, so `up --wait` returns
+    before `next start` listens. Wait until the sign-in page answers."""
+    deadline = time.time() + timeout
+    last = ""
+    while time.time() < deadline:
+        try:
+            r = httpx.get(f"{APP}/login", timeout=5)
+            if r.status_code == 200:
+                return
+            last = f"{r.status_code}: {r.text[:200]}"
+        except httpx.HTTPError as exc:
+            last = repr(exc)
+        time.sleep(1)
+    raise RuntimeError(f"the frontend at {APP} isn't answering after {timeout}s: {last}")
+
+
 @pytest.fixture(scope="session")
 def base_url() -> str:
     wait_until_ready()
+    _wait_for_frontend()
     return APP
 
 
