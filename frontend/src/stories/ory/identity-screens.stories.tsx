@@ -310,17 +310,31 @@ export const UnlinkOneOfTwo: Story = {
 // sign-in returns to /settings?link=…&next=…, and the link starts at once.
 const settingsNew = (flow: SettingsFlow) =>
   http.get(`${K}/self-service/settings/browser`, () => HttpResponse.json(SettingsFlowToJSON(flow)));
+// Kratos's 422 would send the browser to the institution; here, to a fragment
+// of this page, so the story stays to look at what the page kept.
 export const LinkOnArrival: Story = {
   render: () => <SettingsPage />,
   parameters: identityScreen(
     "/settings",
     { link: DEMO_GENERAL.slug, next: "/healthworker/queue" },
-    [settingsNew(flows.settingsInstitutionNotLinked), settingsSubmitNeverAnswers],
+    [
+      settingsNew(flows.settingsInstitutionNotLinked),
+      http.post(`${K}/self-service/settings`, async ({ request }) => {
+        settingsSubmit = await request.json();
+        return HttpResponse.json(
+          {
+            error: { id: "browser_location_change_required", code: 422 },
+            redirect_browser_to: "#institution-sign-in",
+          },
+          { status: 422 },
+        );
+      }),
+    ],
     { kratosInstitution: { ...DEMO_GENERAL, ssoRequired: true } },
   ),
   beforeEach: () => {
     settingsSubmit = null;
-    sessionStorage.removeItem("haputele.settings.next");
+    sessionStorage.removeItem("haputele.settings.leftWith");
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -329,9 +343,38 @@ export const LinkOnArrival: Story = {
     await waitFor(() =>
       expect(canvas.getByRole("button", { name: "Link Demo General Hospital" })).toBeDisabled(),
     );
-    // Kept for "Continue with Demo General Hospital", once back.
-    const kept = JSON.parse(sessionStorage.getItem("haputele.settings.next") ?? "null");
-    expect(kept?.next).toBe("/healthworker/queue");
+    // Kept with this flow for "Continue with Demo General Hospital", once
+    // back on it; no other flow reads it.
+    const left = JSON.parse(sessionStorage.getItem("haputele.settings.leftWith") ?? "null");
+    expect(left).toEqual({
+      flowId: flows.settingsInstitutionNotLinked.id,
+      submitted: "link",
+      next: "/healthworker/queue",
+    });
+  },
+};
+// Came to link, but Kratos offers none of the institution's providers (not
+// loaded yet): say so, rather than show only the password form.
+export const LinkUnavailable: Story = {
+  render: () => <SettingsPage />,
+  parameters: identityScreen(
+    "/settings",
+    { link: DEMO_GENERAL.slug },
+    [settingsNew(flows.settingsPassword), settingsSubmitNeverAnswers],
+    { kratosInstitution: { ...DEMO_GENERAL, ssoRequired: true } },
+  ),
+  beforeEach: () => {
+    settingsSubmit = null;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(
+      "Your Demo General Hospital account can’t be linked right now. Ask your administrator.",
+    );
+    expect(canvas.getByRole("heading", { level: 1 })).toHaveTextContent("How you sign in");
+    expect(canvas.queryByRole("button", { name: /Link/ })).toBeNull();
+    await canvas.findByRole("button", { name: "Save" });
+    expect(settingsSubmit).toBeNull();
   },
 };
 // The Kratos session ended under the page (another tab signed out): the

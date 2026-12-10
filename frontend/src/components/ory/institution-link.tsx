@@ -74,16 +74,17 @@ export function linkSignInUrl(slug: string | null, next: string | null): string 
   return `${KRATOS_PUBLIC_URL}/self-service/login/browser?return_to=${encodeURIComponent(back.toString())}`;
 }
 
-/**
- * The institution (its slug, `""` if unnamed) a login flow signs in to link,
- * or null for any other flow: one `linkSignInUrl` started.
- */
-export function linkSignInFor(flow: LoginFlow): string | null {
+/** What a sign-in to link is for: the institution (`""` if unnamed), and `next`. */
+export type LinkSignIn = { slug: string; next: string | null };
+
+/** What a login flow `linkSignInUrl` started signs in to link; null for any other. */
+export function linkSignInFor(flow: LoginFlow): LinkSignIn | null {
   if (flow.oauth2_login_challenge || flow.refresh || !flow.return_to) return null;
   try {
     const back = new URL(flow.return_to);
     if (back.origin !== window.location.origin || back.pathname !== "/settings") return null;
-    return back.searchParams.get(LINK_PARAM);
+    const slug = back.searchParams.get(LINK_PARAM);
+    return slug === null ? null : { slug, next: safeNextPath(back.searchParams.get("next")) };
   } catch {
     return null;
   }

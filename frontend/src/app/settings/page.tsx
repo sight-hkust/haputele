@@ -53,7 +53,9 @@ import { useKratosSessionInstitution } from "@/lib/use-api";
 //     here and a "Sign in" button rather than a bare redirect.
 //   - /settings?link=<slug>&next=… : back from the Kratos sign-in /login's "Link
 //     your account" starts after the callback's `sso_link_needed`. As /settings,
-//     and the link starts at once; `next` is kept for "Continue with <name>".
+//     and the link starts at once; `next` is kept with the flow (`leaveWith`)
+//     for "Continue with <name>". If Kratos offers none of the institution's
+//     providers, the page says nothing can be linked right now.
 // Kratos enforces privileged_session_max_age (5 minutes): a password change, a
 // link or an unlink on an older session gets 403 session_refresh_required, with
 // Kratos's refresh login to follow. /login renders it ("Confirm it's you") and
@@ -98,54 +100,37 @@ const FLOW_EXPIRED: UiText = {
 // finishes it there and comes back to the flow, already a success, without
 // always saying which it was (a link's return is marked `active: "oidc"`, an
 // unlink finished after a refresh may not be, and neither says which way).
+// With it, where "Continue with <name>" goes once linked: the page the refused
+// sign-in was for (`?next=` from /login's "Link your account"). Both belong to
+// the flow, so they're only read back on that flow: never someone else's.
 type Submitted = "password" | "link" | "unlink";
 const SUBMITTED: readonly unknown[] = ["password", "link", "unlink"];
 const LEFT_WITH = "haputele.settings.leftWith";
+type Left = { submitted?: Submitted; next: string | null };
 
-function leaveWith(flowId: string, submitted: Submitted) {
+function leaveWith(flowId: string, submitted: Submitted, next: string | null) {
   try {
-    sessionStorage.setItem(LEFT_WITH, JSON.stringify({ flowId, submitted }));
+    sessionStorage.setItem(LEFT_WITH, JSON.stringify({ flowId, submitted, next }));
   } catch {
-    // No storage: the page falls back on Kratos's `active`.
+    // No storage: the page falls back on Kratos's `active`, and `next` is lost.
   }
 }
 
 /** What the page left `flowId` with, once; anything else is forgotten. */
-function cameBackTo(flowId: string): Submitted | undefined {
+function cameBackTo(flowId: string): Left {
   try {
     const raw = sessionStorage.getItem(LEFT_WITH);
     sessionStorage.removeItem(LEFT_WITH);
-    const left = raw ? (JSON.parse(raw) as { flowId?: unknown; submitted?: unknown }) : null;
-    if (left?.flowId !== flowId) return undefined;
-    return SUBMITTED.includes(left.submitted) ? (left.submitted as Submitted) : undefined;
+    const left = raw
+      ? (JSON.parse(raw) as { flowId?: unknown; submitted?: unknown; next?: unknown })
+      : null;
+    if (left?.flowId !== flowId) return { next: null };
+    return {
+      submitted: SUBMITTED.includes(left.submitted) ? (left.submitted as Submitted) : undefined,
+      next: typeof left.next === "string" ? safeNextPath(left.next) : null,
+    };
   } catch {
-    return undefined;
-  }
-}
-
-// Where "Continue with <name>" goes once linked: the page the refused sign-in
-// was for (`?next=` from /login's "Link your account"). Kept across the trip
-// to the institution, for a while.
-const NEXT_KEY = "haputele.settings.next";
-const NEXT_MS = 30 * 60_000;
-
-function keepNext(next: string) {
-  try {
-    sessionStorage.setItem(NEXT_KEY, JSON.stringify({ next, at: Date.now() }));
-  } catch {
-    // No storage: "Continue with <name>" goes to the dashboard.
-  }
-}
-
-function takeNext(): string | null {
-  try {
-    const raw = sessionStorage.getItem(NEXT_KEY);
-    sessionStorage.removeItem(NEXT_KEY);
-    const kept = raw ? (JSON.parse(raw) as { next?: unknown; at?: unknown }) : null;
-    if (typeof kept?.next !== "string" || typeof kept.at !== "number") return null;
-    return Date.now() - kept.at < NEXT_MS ? safeNextPath(kept.next) : null;
-  } catch {
-    return null;
+    return { next: null };
   }
 }
 
@@ -164,10 +149,10 @@ function Settings() {
   // Back from /login's "Link your account" (`?link=`): link at once. Read on
   // the first render: showing the flow rewrites the URL.
   const [cameForLink] = useState(() => cameToLink(search));
-  const [cameWithNext] = useState(() => safeNextPath(search.get("next")));
-  useEffect(() => {
-    if (cameWithNext) keepNext(cameWithNext);
-  }, [cameWithNext]);
+  // Where "Continue with <name>" goes: `?next=` on arrival, or what the page
+  // left this flow with (`leaveWith`) when it comes back to it.
+  const [arrivalNext] = useState(() => (cameForLink ? safeNextPath(search.get("next")) : null));
+  const next = useRef(arrivalNext);
   const [state, setState] = useState<State>({ kind: "loading" });
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The id of the flow on screen, so writing it into the URL doesn't refetch it.
@@ -238,7 +223,8 @@ function Settings() {
         const flow = await kratos.getSettingsFlow({ id: flowId });
         if (!cancelled) {
           const left = cameBackTo(flow.id);
-          show(flow, undefined, flow.state === "success" ? left : undefined);
+          if (left.next) next.current = left.next;
+          show(flow, undefined, flow.state === "success" ? left.submitted : undefined);
         }
       } catch (err) {
         const { status } = await kratosFailure(err);
@@ -270,9 +256,9 @@ function Settings() {
       // Settings reached from a sign-in (recovery started on Hydra's login page)
       // carry return_to; Kratos then says where to continue. Without one it only
       // points back at this page, so stay and show the result.
-      const next = flow.continue_with?.find((item) => item.action === "redirect_browser_to");
-      if (flow.state === "success" && flow.return_to && next && "redirect_browser_to" in next) {
-        return followKratosRedirect(next.redirect_browser_to);
+      const onward = flow.continue_with?.find((item) => item.action === "redirect_browser_to");
+      if (flow.state === "success" && flow.return_to && onward && "redirect_browser_to" in onward) {
+        return followKratosRedirect(onward.redirect_browser_to);
       }
       show(flow, undefined, how);
     } catch (err) {
@@ -286,7 +272,7 @@ function Settings() {
         // Kratos then finishes this submission itself [verified-live].
         const refresh = kratosRedirect(body);
         if (refresh && !state.viaCode) {
-          leaveWith(posted, how);
+          leaveWith(posted, how, next.current);
           return followKratosRedirect(refresh);
         }
         return setState({ kind: "refresh-required" });
@@ -294,7 +280,7 @@ function Settings() {
       if (status === 401) return setState({ kind: "signed-out" });
       // A link: on to the institution's sign-in page, back to this flow.
       if (status === 422 && kratosRedirect(body)) {
-        leaveWith(posted, how);
+        leaveWith(posted, how, next.current);
         return followKratosRedirect(kratosRedirect(body) as string);
       }
       // 403 CSRF, 404 or 410: the flow can't be used any more. Nothing was saved.
@@ -322,11 +308,11 @@ function Settings() {
   };
 
   // The account's institution, asked for only once the flow offers a provider
-  // at all: with SSO off, as in production until an institution is onboarded,
-  // the page asks nothing more than before.
+  // at all, or the person came to link: with SSO off, as in production until
+  // an institution is onboarded, the page asks nothing more than before.
   const flowShown = state.kind === "flow" ? state.flow : null;
   const institution = useKratosSessionInstitution(
-    flowShown && hasOidcNodes(flowShown.ui) ? flowShown.identity.id : null,
+    flowShown && (cameForLink || hasOidcNodes(flowShown.ui)) ? flowShown.identity.id : null,
   );
   const ours = institution.data ?? null;
   const dashboard = useDashboard(viaCode);
@@ -367,6 +353,9 @@ function Settings() {
   const email = (flow.identity.traits as { email?: string } | null)?.email;
   const nodes = ours ? institutionNodes(flow.ui, ours.providerIds) : [];
   const offered = ours !== null && nodes.length > 0;
+  // Came to link, or must sign in with the institution, and Kratos offers none
+  // of its providers (not loaded, or none set): nothing to link with here.
+  const cantLink = ours !== null && !offered && (cameForLink || ours.ssoRequired);
   // A link or unlink succeeded, not a password: what this page submitted (or
   // left with, `leaveWith`), else Kratos's `active: "oidc"`. Kratos sets that on
   // a link's return but not on an unlink's answer, and the message is the same
@@ -390,14 +379,16 @@ function Settings() {
     // still offers the institution.
     await endKratosSession().catch(() => {});
     rememberInstitution(ours.slug);
-    const onward = takeNext();
+    const onward = next.current;
     window.location.assign(onward ? `/login?next=${encodeURIComponent(onward)}` : "/login");
   };
 
   return (
     <IdentityScreen
       eyebrow="Account security"
-      title={saved ? "Password saved" : offered ? "How you sign in" : "Change your password"}
+      title={
+        saved ? "Password saved" : offered || cantLink ? "How you sign in" : "Change your password"
+      }
       description={
         email ? (
           <>
@@ -436,6 +427,15 @@ function Settings() {
                 onContinue={continueWithInstitution}
                 leaving={leaving}
               />
+              <div className="h-px bg-[var(--border)]" aria-hidden />
+              <h2 className="text-sm font-medium text-[var(--foreground)]">Change your password</h2>
+            </>
+          )}
+          {cantLink && ours && (
+            <>
+              <Notice tone="info">
+                Your {ours.name} account can&rsquo;t be linked right now. Ask your administrator.
+              </Notice>
               <div className="h-px bg-[var(--border)]" aria-hidden />
               <h2 className="text-sm font-medium text-[var(--foreground)]">Change your password</h2>
             </>

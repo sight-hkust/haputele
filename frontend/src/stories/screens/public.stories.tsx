@@ -276,8 +276,8 @@ export const InstitutionStillOfferedAfterAWrongPassword: Story = {
   },
 };
 // The callback refused a password where the institution requires its own
-// sign-in, for an account that hasn't linked its institution account yet
-// (#263). It left this browser's Kratos session, so Account security can link.
+// sign-in, for an account whose sign-in holds no institution account (#263).
+// It ended this sign-in, so the person signs in to Kratos again to link.
 export const InstitutionLinkNeeded: Story = {
   args: {
     path: "/login?error=sso_link_needed&institution=demo-general-hospital&next=%2Fhealthworker%2Fqueue",
@@ -321,6 +321,46 @@ export const SignInToLink: Story = {
     await canvas.findByLabelText("Password", { exact: true });
     expect(canvas.queryByRole("button", { name: /Continue with/ })).toBeNull();
     expect(canvas.queryByText(/Sign in with your institution/)).toBeNull();
+  },
+};
+// A Kratos session appeared under the form (another tab signed in): Kratos
+// sends the flow back with 4000001 "A valid session was detected"
+// [verified-live]. The page starts over rather than showing it; here the loop
+// guard is already spent, so it stops at its own page instead of leaving.
+export const SignInToLinkStartsOver: Story = {
+  args: { path: "/login?flow=storybook-sign-in-to-link" },
+  parameters: signInScreen("/login", [
+    http.get(`${K}/self-service/login/flows`, () =>
+      HttpResponse.json(LoginFlowToJSON(flows.signInToLink())),
+    ),
+    http.post(`${K}/self-service/login`, () => {
+      const flow = flows.signInToLink();
+      const reason =
+        "A valid session was detected and thus login is not possible. Did you forget to set `?refresh=true`?";
+      return HttpResponse.json(
+        LoginFlowToJSON({
+          ...flow,
+          ui: {
+            ...flow.ui,
+            messages: [{ id: 4000001, type: "error", text: reason, context: { reason } }],
+          },
+        }),
+        { status: 400 },
+      );
+    }),
+  ]),
+  beforeEach: () => {
+    const now = Date.now();
+    sessionStorage.setItem("haputele.sign-in-starts", JSON.stringify(Array(6).fill(now)));
+    return () => sessionStorage.removeItem("haputele.sign-in-starts");
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByLabelText("Email"), flows.EMAIL);
+    await userEvent.type(canvas.getByLabelText("Password", { exact: true }), "a password");
+    await userEvent.click(canvas.getByRole("button", { name: "Sign in" }));
+    await canvas.findByRole("heading", { name: "Sign-in keeps starting over" });
+    expect(canvas.queryByText(/valid session was detected/)).toBeNull();
   },
 };
 // The callback refused an institution link the app never accepted as the
