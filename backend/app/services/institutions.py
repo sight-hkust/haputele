@@ -39,6 +39,10 @@ reset them (`reset_sign_in`), and moving an account to another
 institution resets them too (`set_account_institution`). Turning "SSO
 required" on, or moving an account into an institution that requires it,
 ends the sessions concerned, so they sign in again.
+
+Linking (#263): the person links their institution account from Account
+security, in Kratos's settings flow, which offers every provider Kratos has;
+the page offers only their institution's (`GET /auth/kratos/institution`).
 """
 from __future__ import annotations
 
@@ -516,6 +520,9 @@ def discover(db: Session, idp: IdentityProvider, domain: str) -> SignInChoice | 
 
 # The callback's refusals (plan §9.3).
 SSO_REQUIRED = "sso_required"  # not signed in through the institution
+# Not signed in through the institution, by an account with no accepted
+# link yet: it links from Account security first (#263).
+SSO_LINK_NEEDED = "sso_link_needed"
 SSO_LINK_UNRECOGNISED = "sso_link_unrecognised"  # a link the app hasn't accepted
 
 
@@ -556,6 +563,11 @@ def check_sign_in(
       holding any link that isn't accepted, or isn't to one of the
       institution's providers, is `sso_link_unrecognised`. With every link
       accepted and the institution's, whichever provider signed it in was.
+    - **Linking first.** A sign-in without `oidc` by an account with no
+      accepted link (never linked, reset, or moved) is `sso_link_needed`
+      instead: it can't sign in with its institution until it links, and it
+      links in Kratos's settings flow, with the Kratos session this sign-in
+      left (#263). Its first institution sign-in then accepts the link.
 
     The caller commits an accepted link with the sign-in. Raises
     `IdentityError` if Kratos doesn't answer while the institution requires
@@ -569,7 +581,11 @@ def check_sign_in(
         return None
     required = institution.sso_required
     if not (isinstance(amr, list) and "oidc" in amr):
-        return SsoRefusal(SSO_REQUIRED, institution.slug) if required else None
+        if not required:
+            return None
+        return SsoRefusal(
+            SSO_REQUIRED if account.sso_links else SSO_LINK_NEEDED, institution.slug,
+        )
     if not required and account.sso_links:
         return None
 

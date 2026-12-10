@@ -78,6 +78,9 @@ ACCOUNT_NOT_FOUND = "account_not_found"  # a Kratos identity with no account
 # The account's institution requires signing in through its own provider
 # (plan §9.3), and this sign-in didn't. `institution=<slug>` names it.
 SSO_REQUIRED = institutions.SSO_REQUIRED
+# The same, for an account with no accepted link: it links first, from
+# Account security, with the Kratos session this sign-in leaves (#263).
+SSO_LINK_NEEDED = institutions.SSO_LINK_NEEDED
 # It did, but its identity holds an institution link the app hasn't
 # accepted as the account's own (§9.3): an admin resets it.
 SSO_LINK_UNRECOGNISED = institutions.SSO_LINK_UNRECOGNISED
@@ -280,7 +283,15 @@ def callback(
             # known: the callback is a plain GET any site can trigger, and
             # the rest only reach the log.
             _record_refusal(db, code_, subject, account)
-            if only_this_sign_in:
+            if code_ == SSO_LINK_NEEDED:
+                # Ends nothing: Account security links with this browser's
+                # Kratos session, and ending Hydra's login session would end
+                # it too (Hydra revokes the Kratos session it was accepted
+                # with, `urls.identity_provider`) [verified-live on v26.2.0].
+                # Hydra remembering this sign-in signs nobody in: its AMR is
+                # still the password's, refused here each time.
+                pass
+            elif only_this_sign_in:
                 _end_this_sign_in(idp, request, sid)
             else:
                 _end_identity_sessions(idp, subject)
@@ -322,7 +333,8 @@ def callback(
     # Plan §9.3: the first institution link an account signs in with is
     # accepted as its own, and an institution that requires SSO lets its
     # accounts in only through accepted links to its own providers. The
-    # sys-admin is never held to it. Its refusals end only this sign-in.
+    # sys-admin is never held to it. Its refusals end only this sign-in,
+    # and `sso_link_needed` leaves this browser's Kratos session to link with.
     try:
         refusal = institutions.check_sign_in(
             db, idp, account, uuid.UUID(str(subject)), claims.get("amr"),
@@ -341,7 +353,9 @@ def callback(
             refusal.code, subject, account, only_this_sign_in=True, sid=claims.get("sid"),
             # Named so the login page can offer it; an unrecognised link
             # is for an admin to reset.
-            institution=refusal.institution if refusal.code == SSO_REQUIRED else None,
+            institution=(
+                refusal.institution if refusal.code in (SSO_REQUIRED, SSO_LINK_NEEDED) else None
+            ),
         )
 
     # D9: the session never outlives the Kratos sign-in it came from.

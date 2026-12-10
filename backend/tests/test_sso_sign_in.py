@@ -9,15 +9,20 @@ The callback (routers/auth.py, services/institutions.check_sign_in):
   account with none accepted, whose identity holds exactly one link and
   that one is its institution's;
 - refuses an account whose institution requires SSO unless the ID token's
-  `amr` includes `oidc` (else `sso_required`) and every link the identity
-  holds, at least one, is accepted and its institution's (else
+  `amr` includes `oidc` (else `sso_required`, or `sso_link_needed` for an
+  account with no accepted link, #263) and every link the identity holds,
+  at least one, is accepted and its institution's (else
   `sso_link_unrecognised`);
-- ends only that sign-in's sessions when it refuses so.
+- ends only that sign-in's sessions when it refuses so, and for
+  `sso_link_needed` leaves this browser's Kratos session to link with.
 
 Resetting: POST /accounts/{username}/reset-institution-sign-in and its
 doctor twin remove the identity's links, forget the accepted ones and end
 every session. Moving an account to another institution (or none) resets
 its links too, and moving it into one that requires SSO signs it out.
+
+Linking (#263): GET /auth/kratos/institution names the institution of the
+account whose Kratos session the browser's cookie holds, and nobody else's.
 
 Kratos's links come from the fake identity provider; the ID token from the
 fake Hydra (tests/fake_hydra.py).
@@ -534,6 +539,195 @@ def test_the_gate_comes_first_and_ends_every_session(client, identity, fake_hydr
     fake_hydra.claims = {"amr": ["password"]}
     assert _refused(sign_in(client, fake_hydra, str(identity_id)))["error"] == "account_disabled"
     assert _calls(identity, "revoke_sessions") == [identity_id]
+
+
+# ── the callback: linking first (#263) ───────────────────────────────
+
+
+@pytest.mark.parametrize("links", [[], ["dev-clinic:sub-1"]], ids=["never-linked", "linked-not-used"])
+def test_a_password_sign_in_with_nothing_accepted_is_sent_to_link(
+    client, identity, fake_hydra, clinic, links,
+):
+    """An account whose institution requires SSO and that has no accepted
+    link (never linked, reset or moved) can't sign in with its institution
+    yet. Its password sign-in is refused with `sso_link_needed`, and this
+    browser's Kratos session is left for Account security to link with. So
+    is Hydra's login session: ending it would end that Kratos session too
+    (Hydra revokes the one it was accepted with) [verified-live]."""
+    identity_id = _account(identity, "someone", institution=clinic, links=links)
+    this_browser = identity.sign_in_browser(identity_id)
+    owners_browser = identity.sign_in_browser(identity_id)
+    client.cookies.set(SESSION_COOKIE, this_browser, domain=TEST_COOKIE_DOMAIN)
+    fake_hydra.claims = {"amr": ["password"], "sid": "sid-this"}
+
+    r = sign_in(client, fake_hydra, str(identity_id), next_path="/healthworker/queue")
+
+    assert _refused(r) == {
+        "error": "sso_link_needed", "institution": "dev-clinic", "next": "/healthworker/queue",
+    }
+    assert client.cookies.get("session") is None
+    assert _refusals(identity_id) == ["sso_link_needed"]
+    assert identity.ended_login_sessions == []
+    assert this_browser in identity.browser_sessions
+    assert owners_browser in identity.browser_sessions
+    assert _calls(identity, "end_browser_session") == []
+    assert _calls(identity, "revoke_sessions") == []
+    # Decided on the accepted links alone: Kratos isn't asked.
+    assert _calls(identity, "oidc_links") == []
+    assert _accepted("someone") == []
+
+
+def test_with_a_link_accepted_a_password_sign_in_is_still_sso_required(
+    client, identity, fake_hydra, clinic,
+):
+    """Unchanged for an account that has signed in with its institution:
+    `sso_required`, and this browser's Kratos session ends."""
+    identity_id = _account(
+        identity, "someone", institution=clinic,
+        links=["dev-clinic:sub-1"], accepted=["dev-clinic:sub-1"],
+    )
+    this_browser = identity.sign_in_browser(identity_id)
+    client.cookies.set(SESSION_COOKIE, this_browser, domain=TEST_COOKIE_DOMAIN)
+    fake_hydra.claims = {"amr": ["password"], "sid": "sid-this"}
+
+    assert _refused(sign_in(client, fake_hydra, str(identity_id))) == {
+        "error": "sso_required", "institution": "dev-clinic",
+    }
+    assert _refusals(identity_id) == ["sso_required"]
+    assert identity.ended_login_sessions == ["sid-this"]
+    assert this_browser not in identity.browser_sessions
+
+
+def test_linking_after_sso_link_needed_then_signing_in_with_the_institution(
+    client, identity, fake_hydra, clinic,
+):
+    """The way through: refused with `sso_link_needed`, the person links in
+    Kratos's settings flow with the session it left, then "Continue with
+    <institution>" signs them in and accepts the link (first use)."""
+    identity_id = _account(identity, "someone", institution=clinic)
+    fake_hydra.claims = {"amr": ["password"], "sid": "sid-1"}
+    assert _refused(sign_in(client, fake_hydra, str(identity_id)))["error"] == "sso_link_needed"
+
+    identity.identities[identity_id].oidc_links.append("dev-clinic:sub-1")  # linked in Kratos
+    client.cookies.clear()
+    _sso(fake_hydra, sid="sid-2")
+    _signed_in(sign_in(client, fake_hydra, str(identity_id)), client, "someone")
+    assert _accepted("someone") == ["dev-clinic:sub-1"]
+    assert len(_events(identity_id, "sso_link_accepted")) == 1
+
+    # From then on, a password sign-in is plain `sso_required`.
+    client.cookies.clear()
+    fake_hydra.claims = {"amr": ["password"], "sid": "sid-3"}
+    assert _refused(sign_in(client, fake_hydra, str(identity_id)))["error"] == "sso_required"
+
+
+def test_without_the_requirement_nothing_is_sent_to_link(
+    client, identity, fake_hydra, open_clinic,
+):
+    identity_id = _account(identity, "someone", institution=open_clinic)
+    fake_hydra.claims = {"amr": ["password"]}
+    _signed_in(sign_in(client, fake_hydra, str(identity_id)), client, "someone")
+    assert _refusals(identity_id) == []
+
+
+# ── GET /auth/kratos/institution (#263) ──────────────────────────────
+
+INSTITUTION = "/auth/kratos/institution"
+SAME_ORIGIN = {"Sec-Fetch-Site": "same-origin"}
+
+
+def _kratos_session(client, identity, identity_id: uuid.UUID) -> str:
+    """This browser holds a Kratos session for `identity_id`, and no other."""
+    cookie = identity.sign_in_browser(identity_id)
+    client.cookies.set(SESSION_COOKIE, cookie, domain=TEST_COOKIE_DOMAIN)
+    return cookie
+
+
+def test_a_kratos_session_learns_its_own_accounts_institution(client, identity, clinic):
+    identity_id = _account(identity, "someone", institution=clinic)
+    cookie = _kratos_session(client, identity, identity_id)
+
+    r = client.get(INSTITUTION, headers=SAME_ORIGIN)
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"institution": {
+        "name": "Dev Clinic", "slug": "dev-clinic", "providerIds": ["dev-clinic"],
+        "ssoRequired": True,
+    }}
+    assert r.headers["cache-control"] == "no-store"
+    # Whose it is comes from Kratos, by the cookie; no app session needed.
+    assert _calls(identity, "session_identity") == [cookie]
+    assert "session" not in client.cookies
+
+
+def test_an_institution_that_doesnt_require_it_says_so(client, identity, open_clinic):
+    _kratos_session(client, identity, _account(identity, "someone", institution=open_clinic))
+    assert client.get(INSTITUTION, headers=SAME_ORIGIN).json()["institution"]["ssoRequired"] is False
+
+
+def test_no_institution_is_null(client, identity, clinic):
+    _kratos_session(client, identity, _account(identity, "someone"))
+    r = client.get(INSTITUTION, headers=SAME_ORIGIN)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"institution": None}
+
+
+def test_the_sys_admin_has_none(client, identity, clinic):
+    """Even one set behind the API's back (#261 refuses it)."""
+    _kratos_session(client, identity, _account(identity, "ops", role="sys-admin", institution=clinic))
+    assert client.get(INSTITUTION, headers=SAME_ORIGIN).json() == {"institution": None}
+
+
+def test_an_identity_without_an_account_has_none(client, identity, clinic):
+    _kratos_session(client, identity, identity.create("stray@clinic.example"))
+    assert client.get(INSTITUTION, headers=SAME_ORIGIN).json() == {"institution": None}
+
+
+@pytest.mark.parametrize("cookie", [None, "stale-or-forged"], ids=["no-cookie", "dead-cookie"])
+def test_without_a_live_kratos_session_it_says_nothing(client, identity, clinic, cookie):
+    _account(identity, "someone", institution=clinic)
+    if cookie:
+        client.cookies.set(SESSION_COOKIE, cookie, domain=TEST_COOKIE_DOMAIN)
+    r = client.get(INSTITUTION, headers=SAME_ORIGIN)
+    assert r.status_code == 401
+    assert r.json()["detail"]["error"] == "no_kratos_session"
+    assert _calls(identity, "session_identity") == ([cookie] if cookie else [])
+
+
+def test_it_never_tells_another_accounts_institution(client, identity, clinic):
+    """Only the Kratos session's own account: never one the request names,
+    and not the app session's either."""
+    elsewhere = _institution(
+        "Other Clinic", domains=["other.example"], providers=["other-clinic"], sso_required=True,
+    )
+    mine = _account(identity, "mine", institution=clinic)
+    theirs = _account(identity, "theirs", institution=elsewhere)
+    signed_in_as(client, "theirs")  # their app session, in this browser
+    _kratos_session(client, identity, mine)
+
+    for params in ({}, {"username": "theirs"}, {"identity": str(theirs)}, {"slug": "other-clinic"}):
+        r = client.get(INSTITUTION, params=params, headers=SAME_ORIGIN)
+        assert r.json()["institution"]["name"] == "Dev Clinic", params
+
+    # With only their app session, and no Kratos session: nothing.
+    client.cookies.delete(SESSION_COOKIE, domain=TEST_COOKIE_DOMAIN)
+    assert client.get(INSTITUTION, headers=SAME_ORIGIN).status_code == 401
+
+
+def test_kratos_down_is_a_503(client, identity, clinic):
+    _kratos_session(client, identity, _account(identity, "someone", institution=clinic))
+    identity.fail.add("session_identity")
+    r = client.get(INSTITUTION, headers=SAME_ORIGIN)
+    assert r.status_code == 503
+    assert r.json()["detail"]["error"] == "identity_unavailable"
+
+
+def test_another_site_cant_ask(client, identity, clinic):
+    _kratos_session(client, identity, _account(identity, "someone", institution=clinic))
+    r = client.get(INSTITUTION, headers={"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"})
+    assert r.status_code == 403
+    assert r.json()["detail"]["error"] == "csrf_failed"
+    assert _calls(identity, "session_identity") == []
 
 
 # ── POST …/reset-institution-sign-in ─────────────────────────────────
