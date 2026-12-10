@@ -126,8 +126,10 @@ const MESSAGES: Record<string, string> = {
   network_error: "Couldn't reach the server. Check your connection and try again.",
   request_failed: "Something went wrong. Try again.",
   // Caddy's rate limits on sign-in, recovery and password changes (plan §3.7).
-  // A clinic shares one address, so "from here", not "you".
-  too_many_attempts: "Too many attempts from here. Wait a minute, then try again.",
+  // Not "you": a clinic shares one address, and recovery also has a limit
+  // across everyone, so the attempts may not be this person's.
+  too_many_attempts:
+    "Too many attempts right now. Wait a minute, then try again. If it keeps happening, tell your administrator.",
   // Generic server-side errors — shown when the backend doesn't return a
   // recognisable domain code (e.g. unhandled exception or schema mismatch).
   internal_error: "Something went wrong on the server. Try again in a moment.",

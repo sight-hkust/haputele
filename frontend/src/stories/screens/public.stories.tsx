@@ -65,7 +65,9 @@ export const SignInRateLimited: Story = {
     await userEvent.type(await canvas.findByLabelText("Email"), flows.EMAIL);
     await userEvent.type(canvas.getByLabelText("Password", { exact: true }), "a-long-passphrase");
     await userEvent.click(canvas.getByRole("button", { name: /^Sign in$/ }));
-    await canvas.findByText("Too many attempts from here. Wait a minute, then try again.");
+    await canvas.findByText(
+      "Too many attempts right now. Wait a minute, then try again. If it keeps happening, tell your administrator.",
+    );
   },
 };
 export const ConfirmItsYouAfterSetupCode: Story = {
