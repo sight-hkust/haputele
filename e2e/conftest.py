@@ -1,0 +1,136 @@
+"""People the tests sign in as, made the way the system makes them.
+
+The sys-admin comes from first-run setup (plan §3.8): on a fresh stack the
+suite claims it with the setup token; on a stack it already claimed, the
+emergency command gives the sys-admin a new setup code under a new address.
+Everyone else is created through the app by an admin and chooses a password
+with their setup code, so the suite can run again on the same stack.
+"""
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, field
+
+import httpx
+import pytest
+
+from people import Person, create_account, signed_in
+from stack import API, Browser, Mailpit, address, compose_exec, password, wait_until_ready
+
+
+@dataclass
+class FirstRun:
+    """What first-run setup looked like, for test_first_run_setup."""
+    sysadmin: Person
+    fresh: bool
+    states: list[str] = field(default_factory=list)
+    claim: dict = field(default_factory=dict)
+    landed: str = ""
+    token_after: int | None = None
+
+
+def _status() -> str:
+    return httpx.get(f"{API}/setup/status", timeout=10).json()["state"]
+
+
+def _claim(token: str, email: str) -> httpx.Response:
+    return httpx.post(f"{API}/setup/claim", timeout=30, json={
+        "token": token,
+        "sysAdmin": {"email": email},
+        "instituteIdentity": {
+            "name": "E2E Clinic",
+            "addressLines": ["1 Test Road", "Colombo 03"],
+            "contactPhone": "+94 11 555 0100",
+            "contactEmail": "clinic@e2e.example",
+        },
+        "appTimezone": "Asia/Colombo",
+        "exportTimezone": "Asia/Colombo",
+        "masterConsentVersion": "v1",
+    })
+
+
+def _emergency_code(email: str) -> tuple[str, str]:
+    """`sysadmin_setup_code --email`: a new code and link for the sys-admin."""
+    out = compose_exec("python", "-m", "app.scripts.sysadmin_setup_code", "--email", email)
+    code = re.search(r"^\s{4}(\S+)\s*$", out, re.MULTILINE)
+    link = re.search(r"^Open (\S+)", out, re.MULTILINE)
+    assert code and link, out
+    return code.group(1), link.group(1)
+
+
+@pytest.fixture(scope="session")
+def first_run() -> FirstRun:
+    wait_until_ready()
+    email, secret = address("sysadmin"), password()
+    state = _status()
+    browser = Browser()
+    try:
+        if state == "unclaimed":
+            token = os.environ.get("E2E_SETUP_TOKEN") or compose_exec("cat", "/data/setup-token").strip()
+            r = _claim(token, email)
+            assert r.status_code == 201, r.text
+            claim = r.json()
+            run = FirstRun(
+                sysadmin=Person(email, secret, claim["username"], "sys-admin"),
+                fresh=True, states=[state, _status()], claim=claim,
+            )
+            browser.redeem_setup_code(claim["setup"]["link"], claim["setup"]["code"], secret)
+            run.landed = browser.sign_in(email, secret).url
+            run.states.append(_status())
+            run.token_after = httpx.post(
+                f"{API}/setup/verify-token", json={"token": token}, timeout=10,
+            ).status_code
+            return run
+        code, link = _emergency_code(email)
+        browser.redeem_setup_code(link, code, secret)
+        landed = browser.sign_in(email, secret).url
+        me = browser.me()
+        assert me.status_code == 200, me.text
+        return FirstRun(
+            sysadmin=Person(email, secret, me.json()["username"], "sys-admin"),
+            fresh=False, landed=landed,
+        )
+    finally:
+        browser.close()
+
+
+@pytest.fixture(scope="session")
+def sysadmin(first_run: FirstRun) -> Person:
+    return first_run.sysadmin
+
+
+@pytest.fixture
+def mail() -> Mailpit:
+    return Mailpit()
+
+
+@pytest.fixture
+def browsers():
+    """New browsers on demand, closed after the test."""
+    made: list[Browser] = []
+
+    def make() -> Browser:
+        made.append(Browser())
+        return made[-1]
+
+    yield make
+    for b in made:
+        b.close()
+
+
+@pytest.fixture(scope="session")
+def admin(first_run: FirstRun) -> Person:
+    b = Browser()
+    try:
+        assert b.sign_in(first_run.sysadmin.email, first_run.sysadmin.password).error is None
+        return create_account(b, "admin", Mailpit())
+    finally:
+        b.close()
+
+
+@pytest.fixture
+def healthworker(admin: Person, browsers, mail) -> Person:
+    """A fresh one per test: tests disable it and change its password."""
+    return create_account(signed_in(browsers, admin), "healthworker", mail)
+
