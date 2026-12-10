@@ -134,10 +134,13 @@ An unlinked institution account can't sign in: Kratos refuses it with message 40
 
 Then have each person **sign in once with "Continue with <institution>"**. That first institution sign-in is what makes the link theirs in HapuTele (`sso_link_accepted` in `auth_events`; plan §9.3). Until it happens, whoever links first is trusted, so someone who knows the password could link their own institution account in the owner's place.
 
-**To see who is ready**, check both halves; the account panel doesn't show them yet. HapuTele keeps the link it accepted in `accounts.sso_links`. Kratos keeps the link the person holds now, under `credentials.oidc.identifiers` of their identity (`GET /admin/identities/<accounts.kratos_identity_id>` on Kratos's admin API). An empty `sso_links` alone isn't the whole story: someone can unlink in Account security after their link was accepted, and `sso_links` keeps it. Someone is ready when Kratos holds exactly one link and it is the one in `sso_links`. Otherwise, with the requirement on:
-- **nothing accepted, one link in Kratos:** they're asked to "Continue with <institution>", which accepts it;
-- **nothing in Kratos** (never linked, or unlinked since): they're sent to link (step 9), and only the same institution account as before is accepted if one was;
-- **anything else** (another institution account, or two): they get "Your institution sign-in has changed" until an admin resets it (below).
+**To see who is ready** (#273), use the screens; they check what Kratos holds now against what HapuTele accepted, by the same rule as sign-in (plan §9.3):
+- **Everyone at once:** on the **Institutions** screen, open the institution and tick **Require sign-in with the institution**, without saving. The form counts its people, e.g. "12 of 15 linked. 3 will need to link before they can sign in." It checks at most the first 1000 people, and says so if there are more, or if it couldn't check some ("Check again"). Press **Cancel** to leave the setting as it was.
+- **One person:** their account panel (Accounts, or the doctor's page), under **Institution sign-in**:
+  - **Linked:** they can sign in with the institution. It doesn't say whether they have yet: with the requirement on, someone who hasn't is asked to "Continue with <institution>", which makes the link theirs.
+  - **Not linked yet:** nothing linked (never, or unlinked in Account security since). With the requirement on, they're sent to link (step 9); if they had a link before, only the same institution account is accepted.
+  - **Needs a reset:** another institution account, two, or another institution's: with the requirement on, they get "Your institution sign-in has changed" until you reset it (below).
+  - **Couldn't check:** Kratos didn't answer. Try again in a moment.
 
 **The first-use risk** stays after the requirement is on (step 9): for an account with no accepted link (never linked, reset, or moved), a password sign-in is sent to link ("Link your <institution> account to continue", then the password again), and whoever does that first, with the institution account they sign in with, is accepted. Someone with the password could always have done the same through Kratos directly; the page only makes it easy for the owner. So do this step before step 9, and keep passwords private.
 
