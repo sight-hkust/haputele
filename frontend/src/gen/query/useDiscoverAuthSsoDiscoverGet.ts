@@ -13,7 +13,7 @@ type DiscoverAuthSsoDiscoverGetOptions = {
   body?: never | undefined;
   path?: never | undefined;
   query: ({
-  email: string;
+  domain: string;
 });
   headers?: never | undefined;
 }

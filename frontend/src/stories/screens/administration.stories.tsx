@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, screen, userEvent, within } from "storybook/test";
 import { Screen } from "../screen";
 import { scenario } from "../scenario";
 
@@ -31,6 +32,21 @@ export const InviteDoctor: Story = {
 export const DoctorProfile: Story = {
   args: { path: "/admin/doctors/1" },
   parameters: scenario({ role: "admin" }),
+};
+// "Reset institution sign-in" (#262): the doctor belongs to Demo General
+// Hospital. Confirm, and their linked institution account is removed.
+export const ResetInstitutionSignIn: Story = {
+  args: { path: "/admin/doctors/1" },
+  parameters: scenario({ role: "admin" }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", { name: "Institution sign-in" });
+    await userEvent.click(canvas.getByRole("button", { name: "Reset institution sign-in" }));
+    await canvas.findByText(/^Unlink their Demo General Hospital sign-in\?/);
+    const confirm = canvas.getAllByRole("button", { name: "Reset institution sign-in" });
+    await userEvent.click(confirm[confirm.length - 1]);
+    await canvas.findByText(/^Reset\. Their Demo General Hospital sign-in is unlinked\./);
+  },
 };
 export const AwaitingApproval: Story = {
   args: { path: "/admin/doctors/1" },
@@ -73,6 +89,24 @@ export const EmptyAccounts: Story = {
 export const Institutions: Story = {
   args: { path: "/sysadmin/institutions" },
   parameters: scenario({ role: "sys-admin" }),
+};
+// Turning "Require sign-in with the institution" on says, before saving, that
+// everyone there is signed out (#262).
+export const RequireInstitutionSignIn: Story = {
+  args: { path: "/sysadmin/institutions" },
+  parameters: scenario({ role: "sys-admin" }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Edit Demo General Hospital" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    const warning =
+      "Everyone at Demo General Hospital will be signed out and must sign in with Demo General Hospital.";
+    expect(dialog.queryByText(warning)).toBeNull();
+    await userEvent.click(dialog.getByLabelText(/Require sign-in with the institution/));
+    await dialog.findByText(warning);
+  },
 };
 export const EmptyInstitutions: Story = {
   args: { path: "/sysadmin/institutions" },

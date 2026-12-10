@@ -48,8 +48,9 @@ function buttonKey(node: InputNode) {
 export function FlowForm({
   ui,
   onSubmit,
-  renderOidc = (nodes) => <ActionButtons nodes={nodes} pending={null} />,
+  renderOidc = (nodes) => <ActionButtons nodes={nodes} pending={null} locked={false} />,
   onFieldChange,
+  busy = false,
   hideMessages = false,
   className,
 }: {
@@ -71,12 +72,18 @@ export function FlowForm({
    * email this way. Never told a password.
    */
   onFieldChange?: (name: string, value: string, settled: boolean) => void;
+  /**
+   * The page is submitting the flow another way (an institution's sign-in): the
+   * form takes no submit meanwhile, and its fields and buttons are disabled.
+   */
+  busy?: boolean;
   /** The page shows the flow-level messages itself (e.g. above a heading). */
   hideMessages?: boolean;
   className?: string;
 }) {
   const idPrefix = useId();
   const [pending, setPending] = useState<string | null>(null);
+  const locked = pending !== null || busy;
 
   const inputs = ui.nodes.filter(isInputNode);
   const oidc = inputs.filter((node) => node.group === "oidc");
@@ -104,7 +111,7 @@ export function FlowForm({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) return;
+    if (locked) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const values: FlowFormValues = {};
     new FormData(event.currentTarget, submitter).forEach((value, name) => {
@@ -127,7 +134,7 @@ export function FlowForm({
       onSubmit={submit}
       onChange={fieldChanged(false)}
       onBlur={fieldChanged(true)}
-      aria-busy={pending !== null}
+      aria-busy={locked}
       className={cn("flex w-full flex-col gap-4", className)}
     >
       {!hideMessages && <FlowMessages messages={ui.messages} />}
@@ -145,10 +152,10 @@ export function FlowForm({
           node={node}
           id={`${idPrefix}-${node.attributes.name}`}
           autoFocus={node === focusTarget}
-          disabled={pending !== null}
+          disabled={locked}
         />
       ))}
-      {actions.length > 0 && <ActionButtons nodes={actions} pending={pending} />}
+      {actions.length > 0 && <ActionButtons nodes={actions} pending={pending} locked={locked} />}
       {sso != null && sso !== false && (
         <>
           <OrDivider />
@@ -170,7 +177,15 @@ export function OrDivider() {
   );
 }
 
-function ActionButtons({ nodes, pending }: { nodes: InputNode[]; pending: string | null }) {
+function ActionButtons({
+  nodes,
+  pending,
+  locked,
+}: {
+  nodes: InputNode[];
+  pending: string | null;
+  locked: boolean;
+}) {
   return (
     <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
       {nodes.map((node) => {
@@ -185,7 +200,7 @@ function ActionButtons({ nodes, pending }: { nodes: InputNode[]; pending: string
             variant={primary ? "primary" : "secondary"}
             size={primary ? "lg" : "md"}
             formNoValidate={!primary}
-            disabled={pending !== null || node.attributes.disabled}
+            disabled={locked || node.attributes.disabled}
             className="w-full sm:w-auto"
           >
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}

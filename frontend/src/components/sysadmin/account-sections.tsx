@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { KeyRound, ShieldCheck } from "lucide-react";
+import { KeyRound, Link2Off, ShieldCheck } from "lucide-react";
 
 import { EmailSetupCodeOption, SetupCodeCard } from "@/components/accounts/setup-code";
 import { Button } from "@/components/primitives/button";
@@ -16,12 +16,14 @@ import { emailError } from "@/lib/login-email";
 import { explainError } from "@/lib/error-codes";
 import {
   useInstitutions,
+  useResetAccountInstitutionSignIn,
   useResetAccountPassword,
+  useResetDoctorInstitutionSignIn,
   useResetDoctorPassword,
   useUpdateAccount,
   useUpdateDoctor,
 } from "@/lib/use-api";
-import type { Institution, InstitutionRef, SetupCode } from "@/types/api";
+import type { Institution, InstitutionRef, InstitutionSignInReset, SetupCode } from "@/types/api";
 
 // The slice of an account these editable sections need. Both the roster
 // entry and the /sysadmin/me payload are structurally compatible.
@@ -292,6 +294,131 @@ export function DoctorPasswordSection({
         email={email}
         onReset={(emailSetupCode) => reset.mutateAsync({ id: doctorId, emailSetupCode })}
       />
+    </Section>
+  );
+}
+
+// An operating account's institution sign-in, on the account panel.
+export function AccountInstitutionSignInSection({
+  username,
+  institution,
+}: {
+  username: string;
+  institution: InstitutionRef;
+}) {
+  const reset = useResetAccountInstitutionSignIn();
+  return (
+    <InstitutionSignInSection
+      institution={institution}
+      onReset={() => reset.mutateAsync({ username })}
+    />
+  );
+}
+
+// A doctor's: the same, on the doctor's endpoint.
+export function DoctorInstitutionSignInSection({
+  doctorId,
+  institution,
+}: {
+  doctorId: number;
+  institution: InstitutionRef;
+}) {
+  const reset = useResetDoctorInstitutionSignIn();
+  return (
+    <InstitutionSignInSection
+      institution={institution}
+      onReset={() => reset.mutateAsync({ id: doctorId })}
+    />
+  );
+}
+
+/**
+ * "Reset institution sign-in" (#262): removes the institution accounts linked to
+ * the person's sign-in, so the next one they link becomes theirs. For when the
+ * link changed, or isn't theirs, and their institution refuses them
+ * ("Your institution sign-in has changed").
+ */
+export function InstitutionSignInSection({
+  institution,
+  onReset,
+}: {
+  institution: InstitutionRef;
+  onReset: () => Promise<InstitutionSignInReset>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<InstitutionSignInReset | null>(null);
+
+  const run = async () => {
+    setPending(true);
+    setError(null);
+    try {
+      setDone(await onReset());
+      setConfirming(false);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? explainError(err.error)
+          : "Couldn't reach the server. Try again in a moment.",
+      );
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <Section title="Institution sign-in">
+      {done ? (
+        <div className="flex flex-col gap-3">
+          <p role="status" className="text-sm text-[var(--foreground)]">
+            {done.removedProviders.length > 0
+              ? `Reset. Their ${institution.name} sign-in is unlinked. The next one they link becomes theirs.`
+              : "Reset. Nothing was linked."}
+          </p>
+          <div>
+            <Button variant="ghost" size="sm" onClick={() => setDone(null)}>
+              Done
+            </Button>
+          </div>
+        </div>
+      ) : !confirming ? (
+        <div className="flex flex-col gap-3">
+          <Hint>
+            If their {institution.name} sign-in changed, or isn&rsquo;t theirs, reset it. The next{" "}
+            {institution.name} account they link becomes theirs.
+          </Hint>
+          <div>
+            <Button variant="secondary" onClick={() => setConfirming(true)}>
+              <Link2Off className="size-4" aria-hidden />
+              Reset institution sign-in
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50/50 p-4">
+          <p className="text-sm font-medium text-rose-900">
+            Unlink their {institution.name} sign-in? Their password doesn&rsquo;t change.
+          </p>
+          {error ? <ErrorBanner>{error}</ErrorBanner> : null}
+          <div className="flex gap-2">
+            <Button variant="destructive" size="sm" onClick={run} disabled={pending}>
+              {pending ? "Resetting…" : "Reset institution sign-in"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setConfirming(false);
+                setError(null);
+              }}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
     </Section>
   );
 }

@@ -118,14 +118,22 @@ const institutionSubmitNeverAnswers = http.post(`${K}/self-service/login`, async
   await delay("infinite");
   return new HttpResponse(null, { status: 500 });
 });
+// What the page asked discovery, so a story can check no address was sent.
+let discoveryQueries: string[] = [];
+const recordDiscovery = http.get("/api/auth/sso/discover", ({ request }) => {
+  discoveryQueries.push(new URL(request.url).search);
+  // Nothing returned: the scenario's handler answers.
+});
 export const ContinueWithInstitution: Story = {
   args: { path: `/login?flow=${flows.signInWithInstitutions.id}` },
   parameters: signInScreen("/login", [
     loginFlow(flows.signInWithInstitutions),
+    recordDiscovery,
     institutionSubmitNeverAnswers,
   ]),
   beforeEach: () => {
     institutionSubmit = null;
+    discoveryQueries = [];
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -144,6 +152,34 @@ export const ContinueWithInstitution: Story = {
         upstream_parameters: { login_hint: flows.INSTITUTION_EMAIL },
       }),
     );
+    // Discovery was sent the domain alone, never the address.
+    expect(discoveryQueries).toEqual(["?domain=example.test"]);
+    // One submission at a time: the password form waits.
+    expect(canvas.getByRole("button", { name: /^Sign in$/ })).toBeDisabled();
+  },
+};
+// The other way round: while the password is checked, the institution's button
+// can't start a second submission of the same flow.
+export const SigningInWaitsForThePassword: Story = {
+  args: { path: `/login?flow=${flows.signInWithInstitutions.id}` },
+  parameters: signInScreen("/login", [
+    loginFlow(flows.signInWithInstitutions),
+    institutionSubmitNeverAnswers,
+  ]),
+  beforeEach: () => {
+    institutionSubmit = null;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByLabelText("Email"), flows.INSTITUTION_EMAIL);
+    await userEvent.tab();
+    const institution = await canvas.findByRole("button", {
+      name: "Continue with Demo General Hospital",
+    });
+    await userEvent.type(canvas.getByLabelText("Password", { exact: true }), "a-password-here");
+    await userEvent.click(canvas.getByRole("button", { name: /^Sign in$/ }));
+    await waitFor(() => expect(institutionSubmit).toMatchObject({ method: "password" }));
+    expect(institution).toBeDisabled();
   },
 };
 // The email finds no institution: a quiet link opens the list, searchable by
@@ -210,6 +246,19 @@ export const InstitutionSignInRequired: Story = {
       /^Demo General Hospital asks you to sign in with your Demo General Hospital account/,
     );
     await canvas.findByRole("button", { name: /Sign in again/ });
+  },
+};
+// The callback refused an institution link the app never accepted as the
+// account's (§9.3): someone else's, or a changed one. Only an admin can help.
+export const InstitutionSignInChanged: Story = {
+  args: { path: "/login?error=sso_link_unrecognised" },
+  parameters: signInScreen("/login"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", { name: "Institution sign-in changed" });
+    await canvas.findByText(
+      "Your institution sign-in has changed. Ask your administrator to reset it.",
+    );
   },
 };
 export const FirstRunSetup: Story = {

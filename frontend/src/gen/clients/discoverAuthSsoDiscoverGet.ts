@@ -21,16 +21,16 @@ type DiscoverAuthSsoDiscoverGetResponses = {
 
 /**
  * `GET /auth/sso/discover`
- * @description The institution whose email domains include `email`'s and whose
- * provider Kratos offers, or none. 422 `email_invalid` for something
- * that isn't an email address.
+ * @description The institution whose email domains include `domain` (an email's,
+ * after its `@`) and whose provider Kratos offers, or none. 422
+ * `domain_invalid` for something an email's domain can't be.
  * @summary Discover
  */
 export function discoverAuthSsoDiscoverGet<ThrowOnError extends boolean = true>(options: Options<({
   body?: never | undefined;
   path?: never | undefined;
   query: ({
-  email: string;
+  domain: string;
 });
   headers?: never | undefined;
 }), ThrowOnError>): Unwrappable<RequestResult<DiscoverAuthSsoDiscoverGetResponses, ThrowOnError>> {

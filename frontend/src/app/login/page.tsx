@@ -359,27 +359,37 @@ function SignInForm({
   // Kratos fills the email back in after a wrong password, and a refresh fixes it.
   const { email, onFieldChange } = useSettledEmail(nodeValue(ui, "identifier"));
   const preselect = useRememberedInstitution();
+  // One submission of the flow at a time, whichever way: the password, or an
+  // institution's provider. A second click while one runs is ignored. The ref
+  // holds it between a click and the re-render that disables the other way.
   const [pending, setPending] = useState<string | null>(null);
-
-  const continueWith = async (provider: string, loginHint?: string) => {
-    setPending(provider);
+  const pendingRef = useRef<string | null>(null);
+  const once = async (what: string, values: FlowFormValues | UpdateLoginFlowWithOidcMethod) => {
+    if (pendingRef.current !== null) return;
+    pendingRef.current = what;
+    setPending(what);
     try {
-      await onSubmit({
-        method: "oidc",
-        provider,
-        csrf_token: nodeValue(ui, "csrf_token"),
-        ...(loginHint ? { upstream_parameters: { login_hint: loginHint } } : {}),
-      });
+      await onSubmit(values);
     } finally {
+      pendingRef.current = null;
       setPending(null);
     }
   };
+
+  const continueWith = (provider: string, loginHint?: string) =>
+    once(provider, {
+      method: "oidc",
+      provider,
+      csrf_token: nodeValue(ui, "csrf_token"),
+      ...(loginHint ? { upstream_parameters: { login_hint: loginHint } } : {}),
+    });
 
   return (
     <>
       <FlowForm
         ui={{ ...ui, messages: signInMessages(ui.messages) }}
-        onSubmit={onSubmit}
+        onSubmit={(values) => once(PASSWORD, values)}
+        busy={pending !== null && pending !== PASSWORD}
         renderOidc={() => null}
         onFieldChange={sso ? onFieldChange : undefined}
       />
@@ -395,6 +405,10 @@ function SignInForm({
     </>
   );
 }
+
+// What `pending` holds while the password form submits; a provider ID otherwise
+// (which has no colon).
+const PASSWORD = "method:password";
 
 /** The value of the flow's input `name` (the email, the CSRF token), or "". */
 function nodeValue(ui: UiContainer, name: string): string {
@@ -480,6 +494,9 @@ const REFUSALS: Record<string, Refusal> = {
   identity_unavailable: { title: "Couldn't reach the sign-in service", retry: "Try again" },
   // Its own screen, SsoRequired.
   sso_required: { title: "Sign in with your institution" },
+  // The identity holds an institution link the app didn't accept as the
+  // account's (§9.3): only an admin's reset helps.
+  sso_link_unrecognised: { title: "Institution sign-in changed" },
 };
 
 function SignInRefused({

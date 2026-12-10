@@ -19,6 +19,7 @@ import { DoctorSetupReissue } from "@/components/accounts/setup-code";
 import { DoctorForm } from "@/components/admin/doctor-form";
 import {
   DoctorInstitutionSection,
+  DoctorInstitutionSignInSection,
   DoctorPasswordSection,
 } from "@/components/sysadmin/account-sections";
 import { BackLink } from "@/components/primitives/back-link";
@@ -309,6 +310,12 @@ export default function DoctorDetailPage() {
       {d.onboardingStatus !== "rejected" ? (
         <Card variant="elevated" className="p-8">
           <DoctorPasswordSection doctorId={d.id} email={d.email} />
+        </Card>
+      ) : null}
+
+      {d.onboardingStatus !== "rejected" && d.institution ? (
+        <Card variant="elevated" className="p-8">
+          <DoctorInstitutionSignInSection doctorId={d.id} institution={d.institution} />
         </Card>
       ) : null}
 

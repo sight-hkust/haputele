@@ -112,6 +112,7 @@ export type KratosProviderStatus = Generated.KratosProviderOut["status"];
 // institutions whose provider Kratos has, each with that provider.
 export type SsoDiscovery = Generated.SsoDiscoveryOut;
 export type SsoInstitution = Generated.SsoInstitutionOut;
+export type InstitutionSignInReset = Generated.InstitutionSignInResetOut;
 export type SysadminMe = Generated.SysadminMeOut & {
   fullName: string | null;
   contact: string | null;
