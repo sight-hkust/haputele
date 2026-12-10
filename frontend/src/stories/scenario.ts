@@ -38,7 +38,8 @@ export type ScenarioOptions = {
   // Account security's institution (#263): the account whose Kratos session the
   // browser holds belongs to this one (by slug), whose "SSO required" may be
   // set. None by default.
-  kratosInstitution?: { slug: string; ssoRequired?: boolean };
+  // `providerIds` overrides the institution's own (one with two providers).
+  kratosInstitution?: { slug: string; ssoRequired?: boolean; providerIds?: string[] };
 };
 
 // A setup code as the API returns it (#220): shown, unless the request asked
@@ -320,7 +321,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
             ? {
                 name: institution.name,
                 slug: institution.slug,
-                providerIds: institution.kratosProviders.map((p) => p.id),
+                providerIds: own?.providerIds ?? institution.kratosProviders.map((p) => p.id),
                 ssoRequired: own?.ssoRequired ?? institution.ssoRequired,
               }
             : null,

@@ -11,10 +11,12 @@ import { IdentityLoading, IdentityScreen, QuietLink } from "@/components/ory/ide
 import {
   InstitutionLink,
   type InstitutionNode,
+  cameToLink,
   hasOidcNodes,
   institutionNodes,
   institutionResult,
   nodeKey,
+  safeNextPath,
 } from "@/components/ory/institution-link";
 import { rememberInstitution } from "@/components/ory/institution-sign-in";
 import { Button, buttonVariants } from "@/components/primitives/button";
@@ -40,17 +42,18 @@ import { useKratosSessionInstitution } from "@/lib/use-api";
 // security". It changes the password, and links or unlinks the account's
 // institution account (§9.3, #263): Kratos's flow offers every SSO provider it
 // has, and the page offers only the institution's, which the API names from
-// this browser's Kratos session (GET /auth/kratos/institution). Kratos marks a
-// link or unlink `active: "oidc"`, so its success isn't read as a password
-// change. Two ways in:
+// this browser's Kratos session (GET /auth/kratos/institution). Kratos says
+// "saved" for all three, so the page remembers which it submitted. Ways in:
 //   - /settings?flow=… : Kratos sent the browser here, usually straight after a
 //     setup or recovery code, or back from linking at the institution. Fetch
 //     the flow by id.
-//   - /settings        : the topbar link, or /login's "Link your account" after
-//     the callback's `sso_link_needed`. Create a flow with an AJAX call rather
+//   - /settings        : the topbar link. Create a flow with an AJAX call rather
 //     than a navigation: settings needs a session, so the "valid session
 //     detected" trap of §3.6 can't happen, and a signed-out visitor gets a 401
 //     here and a "Sign in" button rather than a bare redirect.
+//   - /settings?link=<slug>&next=… : back from the Kratos sign-in /login's "Link
+//     your account" starts after the callback's `sso_link_needed`. As /settings,
+//     and the link starts at once; `next` is kept for "Continue with <name>".
 // Kratos enforces privileged_session_max_age (5 minutes): a password change, a
 // link or an unlink on an older session gets 403 session_refresh_required, with
 // Kratos's refresh login to follow. /login renders it ("Confirm it's you") and
@@ -90,11 +93,13 @@ const FLOW_EXPIRED: UiText = {
   text: "The settings flow expired, please try again.",
 };
 
-// What the page was submitting when it left for Kratos's refresh login or an
-// institution's sign-in page. Kratos finishes it there and comes back to the
-// flow, already a success, without always saying which it was: a link's return
-// is marked `active: "oidc"`, an unlink finished after a refresh may not be.
-type Submitted = "password" | "oidc";
+// What the page submitted: the password, or a link or an unlink. Kept when it
+// leaves for Kratos's refresh login or an institution's sign-in page: Kratos
+// finishes it there and comes back to the flow, already a success, without
+// always saying which it was (a link's return is marked `active: "oidc"`, an
+// unlink finished after a refresh may not be, and neither says which way).
+type Submitted = "password" | "link" | "unlink";
+const SUBMITTED: readonly unknown[] = ["password", "link", "unlink"];
 const LEFT_WITH = "haputele.settings.leftWith";
 
 function leaveWith(flowId: string, submitted: Submitted) {
@@ -112,9 +117,35 @@ function cameBackTo(flowId: string): Submitted | undefined {
     sessionStorage.removeItem(LEFT_WITH);
     const left = raw ? (JSON.parse(raw) as { flowId?: unknown; submitted?: unknown }) : null;
     if (left?.flowId !== flowId) return undefined;
-    return left.submitted === "password" || left.submitted === "oidc" ? left.submitted : undefined;
+    return SUBMITTED.includes(left.submitted) ? (left.submitted as Submitted) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+// Where "Continue with <name>" goes once linked: the page the refused sign-in
+// was for (`?next=` from /login's "Link your account"). Kept across the trip
+// to the institution, for a while.
+const NEXT_KEY = "haputele.settings.next";
+const NEXT_MS = 30 * 60_000;
+
+function keepNext(next: string) {
+  try {
+    sessionStorage.setItem(NEXT_KEY, JSON.stringify({ next, at: Date.now() }));
+  } catch {
+    // No storage: "Continue with <name>" goes to the dashboard.
+  }
+}
+
+function takeNext(): string | null {
+  try {
+    const raw = sessionStorage.getItem(NEXT_KEY);
+    sessionStorage.removeItem(NEXT_KEY);
+    const kept = raw ? (JSON.parse(raw) as { next?: unknown; at?: unknown }) : null;
+    if (typeof kept?.next !== "string" || typeof kept.at !== "number") return null;
+    return Date.now() - kept.at < NEXT_MS ? safeNextPath(kept.next) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -128,7 +159,15 @@ export default function SettingsPage() {
 
 function Settings() {
   const router = useRouter();
-  const flowId = useSearchParams().get("flow");
+  const search = useSearchParams();
+  const flowId = search.get("flow");
+  // Back from /login's "Link your account" (`?link=`): link at once. Read on
+  // the first render: showing the flow rewrites the URL.
+  const [cameForLink] = useState(() => cameToLink(search));
+  const [cameWithNext] = useState(() => safeNextPath(search.get("next")));
+  useEffect(() => {
+    if (cameWithNext) keepNext(cameWithNext);
+  }, [cameWithNext]);
   const [state, setState] = useState<State>({ kind: "loading" });
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The id of the flow on screen, so writing it into the URL doesn't refetch it.
@@ -150,7 +189,10 @@ function Settings() {
       // `active`) [verified-live on v26.2.0], so a reload of it would say
       // "Password saved". Its URL names the fresh flow Kratos points the form
       // at instead: a reload shows the form.
-      const urlId = submitted === "oidc" && flow.state === "success" ? submitFlowId(flow) : flow.id;
+      const urlId =
+        submitted && submitted !== "password" && flow.state === "success"
+          ? submitFlowId(flow)
+          : flow.id;
       held.current = urlId;
       setState((prev) => ({
         kind: "flow",
@@ -217,7 +259,8 @@ function Settings() {
   const submit = async (values: FlowFormValues) => {
     if (state.kind !== "flow") return;
     setSubmitError(null);
-    const how: Submitted = values.method === "oidc" ? "oidc" : "password";
+    const how: Submitted =
+      values.method !== "oidc" ? "password" : "link" in values ? "link" : "unlink";
     const posted = submitFlowId(state.flow);
     try {
       const flow = await kratos.updateSettingsFlow({
@@ -285,8 +328,35 @@ function Settings() {
   const institution = useKratosSessionInstitution(
     flowShown && hasOidcNodes(flowShown.ui) ? flowShown.identity.id : null,
   );
+  const ours = institution.data ?? null;
   const dashboard = useDashboard(viaCode);
   const [leaving, setLeaving] = useState(false);
+
+  // No Kratos session after all (ended in another tab, say): signed out.
+  const institutionStatus = institution.error?.status;
+  useEffect(() => {
+    if (institutionStatus === 401) setState({ kind: "signed-out" });
+  }, [institutionStatus]);
+
+  // No csrf_token: the SDK sends none for this method, and Kratos goes by the
+  // session cookie [verified-live on v26.2.0].
+  const linkOrUnlink = (node: InstitutionNode) =>
+    once(nodeKey(node), { method: "oidc", [node.action]: node.provider });
+
+  // Came to link (`?link=`): once the institution's link is offered, start it,
+  // which goes on to the institution's sign-in page. Once per visit, and not
+  // when it's linked already.
+  const linkOnArrival = useRef(cameForLink);
+  const arrivalLink =
+    linkOnArrival.current && flowShown && flowShown.state !== "success" && ours
+      ? institutionNodes(flowShown.ui, ours.providerIds)
+      : null;
+  useEffect(() => {
+    if (!arrivalLink || arrivalLink.length === 0) return;
+    linkOnArrival.current = false;
+    const link = arrivalLink.find((node) => node.action === "link");
+    if (link && !arrivalLink.some((node) => node.action === "unlink")) void linkOrUnlink(link);
+  });
 
   if (state.kind === "loading") return <IdentityLoading />;
   if (state.kind === "signed-out") return <SignedOut />;
@@ -295,24 +365,21 @@ function Settings() {
 
   const { flow } = state;
   const email = (flow.identity.traits as { email?: string } | null)?.email;
-  const ours = institution.data ?? null;
   const nodes = ours ? institutionNodes(flow.ui, ours.providerIds) : [];
   const offered = ours !== null && nodes.length > 0;
   // A link or unlink succeeded, not a password: what this page submitted (or
   // left with, `leaveWith`), else Kratos's `active: "oidc"`. Kratos sets that on
   // a link's return but not on an unlink's answer, and the message is the same
   // 1050001 [verified-live on v26.2.0].
-  const oidcDone =
-    flow.state === "success" &&
-    (state.submitted ? state.submitted === "oidc" : flow.active === "oidc");
-  const result = offered ? institutionResult(oidcDone, nodes) : null;
-  const saved = flow.state === "success" && !oidcDone;
+  const done =
+    flow.state !== "success"
+      ? null
+      : (state.submitted ?? (flow.active === "oidc" ? "oidc" : "password"));
+  const oidcDone = done !== null && done !== "password";
+  const result = offered && oidcDone ? institutionResult(done, nodes) : null;
+  const saved = done === "password";
   const messages = oidcDone ? flow.ui.messages?.filter((m) => m.id !== SAVED) : flow.ui.messages;
 
-  // No csrf_token: the SDK sends none for this method, and Kratos goes by the
-  // session cookie [verified-live on v26.2.0].
-  const linkOrUnlink = (node: InstitutionNode) =>
-    once(nodeKey(node), { method: "oidc", [node.action]: node.provider });
   // No app session here (a code, or a sign-in sent to link first): sign in with
   // the institution now. A fresh sign-in, not this Kratos session's password
   // one, so the login form offers the institution and asks for no password.
@@ -323,7 +390,8 @@ function Settings() {
     // still offers the institution.
     await endKratosSession().catch(() => {});
     rememberInstitution(ours.slug);
-    window.location.assign("/login");
+    const onward = takeNext();
+    window.location.assign(onward ? `/login?next=${encodeURIComponent(onward)}` : "/login");
   };
 
   return (
@@ -372,7 +440,7 @@ function Settings() {
               <h2 className="text-sm font-medium text-[var(--foreground)]">Change your password</h2>
             </>
           )}
-          {institution.isError && (
+          {institution.isError && institutionStatus !== 401 && (
             <p className="text-sm text-rose-700">{explainError("sso_institution_unavailable")}</p>
           )}
           <FlowForm

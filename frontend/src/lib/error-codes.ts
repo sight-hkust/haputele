@@ -121,7 +121,7 @@ const MESSAGES: Record<string, string> = {
   // hasn't linked its institution account yet (#263). The page names the
   // institution when it can.
   sso_link_needed:
-    "Your institution asks you to sign in with your institution account. Link it first: it takes a minute. Then sign in with it.",
+    "Your institution asks you to sign in with your institution account, and yours isn't linked yet. To link it, enter your password once more, then sign in with your institution account.",
   // Account security couldn't find out the account's institution (#263).
   sso_institution_unavailable:
     "Couldn't load your institution sign-in. Reload the page to try again.",

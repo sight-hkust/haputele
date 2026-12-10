@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type {
   LoginFlow,
@@ -17,6 +16,7 @@ import { BrandLogo } from "@/components/brand/brand-logo";
 import { LoginHeroGraphic } from "@/components/marketing/login-hero-graphic";
 import { FlowForm, type FlowFormValues } from "@/components/ory/flow-form";
 import { IdentityLoading, QuietLink } from "@/components/ory/identity-screen";
+import { linkSignInFor, linkSignInUrl } from "@/components/ory/institution-link";
 import {
   InstitutionSignIn,
   oidcProviders,
@@ -282,10 +282,46 @@ function KratosLogin({ flowId }: { flowId: string }) {
     }
   };
 
+  // Signing in to link an institution account: "Link your account" after the
+  // callback's `sso_link_needed` (#263), a plain Kratos sign-in back to Account
+  // security. Only the password: the institution account isn't linked yet.
+  const linkFor = state.kind === "flow" ? linkSignInFor(state.flow) : null;
+  const linkInstitutions = useSsoInstitutions({ enabled: !!linkFor });
+  const linkName = linkFor
+    ? linkInstitutions.data?.find((i) => i.slug === linkFor)?.name
+    : undefined;
+
   if (state.kind === "loading") return <IdentityLoading />;
   if (state.kind === "problem") return <SignInProblem problem={state.problem} next={null} />;
 
   const { flow } = state;
+  if (linkFor !== null) {
+    return (
+      <LoginLayout
+        eyebrow="Account security"
+        title={linkName ? `Link your ${linkName} account` : "Link your institution account"}
+        description={
+          linkName
+            ? `Enter your password to link ${linkName}.`
+            : "Enter your password to link your institution account."
+        }
+        footer={
+          <>
+            Forgot your password? <QuietLink href="/recovery">Reset it</QuietLink>
+          </>
+        }
+      >
+        {submitError && <ErrorBanner>{submitError}</ErrorBanner>}
+        <SignInForm
+          key={`${flow.id}-${state.version}`}
+          ui={flow.ui}
+          onSubmit={submit}
+          preselect={null}
+          offerInstitutions={false}
+        />
+      </LoginLayout>
+    );
+  }
   // A refresh asks the person whose Kratos session this browser holds for their
   // password again; the email is fixed [verified-live]. Two ways here:
   //   - Account security, once the session is older than Kratos's privileged
@@ -361,14 +397,16 @@ function SignInForm({
   ui,
   onSubmit,
   preselect,
+  offerInstitutions = true,
 }: {
   ui: UiContainer;
   onSubmit: (values: FlowFormValues | UpdateLoginFlowWithOidcMethod) => Promise<void>;
   // The institution an "SSO required" refusal left to offer at once.
   preselect: string | null;
+  offerInstitutions?: boolean;
 }) {
   const providers = useMemo(() => oidcProviders(ui), [ui]);
-  const sso = providers.size > 0;
+  const sso = offerInstitutions && providers.size > 0;
   // Kratos fills the email back in after a wrong password, and a refresh fixes it.
   const { email, onFieldChange } = useSettledEmail(nodeValue(ui, "identifier"));
   // One submission of the flow at a time, whichever way: the password, or an
@@ -516,7 +554,7 @@ function SignInRefused({
 }) {
   const known = Object.hasOwn(REFUSALS, code) ? code : "sign_in_failed";
   if (known === "sso_required") return <SsoRequired slug={institution} next={next} />;
-  if (known === "sso_link_needed") return <SsoLinkNeeded slug={institution} />;
+  if (known === "sso_link_needed") return <SsoLinkNeeded slug={institution} next={next} />;
   const refusal = REFUSALS[known];
   return (
     <LoginLayout
@@ -558,41 +596,42 @@ function SsoRequired({ slug, next }: { slug: string | null; next: string | null 
 }
 
 /**
- * The account's institution requires its own sign-in, and the account hasn't
- * linked its institution account yet (never, or since an admin reset it or moved
- * it): the password was right, but can't sign in (§9.3, #263). The callback left
- * this browser's Kratos session, so Account security can link the institution
- * account with it; "Continue with <name>" then signs in.
+ * The account's institution requires its own sign-in, and the account has no
+ * institution account linked (never, or since an admin reset it or moved it):
+ * the password was right, but can't sign in (§9.3, #263). The callback ended
+ * this sign-in, so nothing is left on a shared computer; "Link your account"
+ * signs in to Kratos again with the password (`linkSignInUrl`), back to
+ * Account security to link, and "Continue with <name>" then signs in.
  */
-function SsoLinkNeeded({ slug }: { slug: string | null }) {
+function SsoLinkNeeded({ slug, next }: { slug: string | null; next: string | null }) {
   const institutions = useSsoInstitutions({ enabled: slug !== null });
   const name = slug ? institutions.data?.find((i) => i.slug === slug)?.name : undefined;
+  // Built in the browser (this page renders only there): it needs this site's address.
+  const [href] = useState(() =>
+    typeof window === "undefined" ? undefined : linkSignInUrl(slug, next),
+  );
   return (
     <LoginLayout
       eyebrow="Sign in"
       title={name ? `Link your ${name} account to continue` : REFUSALS.sso_link_needed.title}
       description={
         name
-          ? `${name} asks you to sign in with your ${name} account, and yours isn't linked to HapuTele yet. Link it now: it takes a minute. Then sign in with “Continue with ${name}”.`
+          ? `${name} asks you to sign in with your ${name} account, and yours isn't linked to HapuTele yet. To link it, enter your password once more, then sign in at ${name}.`
           : explainError("sso_link_needed")
       }
       footer={
-        // This browser still holds their sign-in to Kratos (a shared computer).
         <>
-          Not you? <NotYou />
+          Forgot your password? <QuietLink href="/recovery">Reset it</QuietLink>
         </>
       }
     >
-      <Link
-        href="/settings"
-        className={buttonVariants({ size: "lg", className: "w-full sm:w-fit" })}
-      >
+      <a href={href} className={buttonVariants({ size: "lg", className: "w-full sm:w-fit" })}>
         Link your account
         <ArrowRight
           className="h-4 w-4 transition-transform group-hover:translate-x-1"
           aria-hidden
         />
-      </Link>
+      </a>
     </LoginLayout>
   );
 }

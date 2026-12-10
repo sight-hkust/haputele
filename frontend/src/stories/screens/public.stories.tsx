@@ -279,18 +279,48 @@ export const InstitutionStillOfferedAfterAWrongPassword: Story = {
 // sign-in, for an account that hasn't linked its institution account yet
 // (#263). It left this browser's Kratos session, so Account security can link.
 export const InstitutionLinkNeeded: Story = {
-  args: { path: "/login?error=sso_link_needed&institution=demo-general-hospital" },
+  args: {
+    path: "/login?error=sso_link_needed&institution=demo-general-hospital&next=%2Fhealthworker%2Fqueue",
+  },
   parameters: signInScreen("/login"),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole("heading", {
       name: "Link your Demo General Hospital account to continue",
     });
-    await canvas.findByText(/^Demo General Hospital asks you to sign in with your Demo General/);
+    await canvas.findByText(/enter your password once more, then sign in at Demo General Hospital/);
+    // The callback ended this sign-in: a plain Kratos sign-in (no Hydra
+    // challenge) back to Account security, to link, keeping where it was going.
     const link = canvas.getByRole("link", { name: /Link your account/ });
-    expect(link).toHaveAttribute("href", "/settings");
-    // A shared computer: whoever's Kratos session this is can end it.
-    await canvas.findByRole("button", { name: "Sign in as someone else" });
+    const href = new URL(link.getAttribute("href") ?? "", window.location.origin);
+    expect(href.pathname).toBe(`${K}/self-service/login/browser`);
+    expect([...href.searchParams.keys()]).toEqual(["return_to"]);
+    const back = new URL(href.searchParams.get("return_to") ?? "");
+    expect(back.origin).toBe(window.location.origin);
+    expect(back.pathname).toBe("/settings");
+    expect(back.searchParams.get("link")).toBe("demo-general-hospital");
+    expect(back.searchParams.get("next")).toBe("/healthworker/queue");
+    // Nobody is signed in here any more: nothing to sign out of.
+    expect(canvas.queryByRole("button", { name: "Sign in as someone else" })).toBeNull();
+  },
+};
+// "Link your account": Kratos's plain sign-in, which comes back to Account
+// security. Only the password: the institution account isn't linked yet.
+export const SignInToLink: Story = {
+  args: { path: "/login?flow=storybook-sign-in-to-link" },
+  parameters: signInScreen("/login", [
+    http.get(`${K}/self-service/login/flows`, () =>
+      HttpResponse.json(LoginFlowToJSON(flows.signInToLink())),
+    ),
+  ]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", { name: "Link your Demo General Hospital account" });
+    await canvas.findByText("Enter your password to link Demo General Hospital.");
+    await canvas.findByLabelText("Email");
+    await canvas.findByLabelText("Password", { exact: true });
+    expect(canvas.queryByRole("button", { name: /Continue with/ })).toBeNull();
+    expect(canvas.queryByText(/Sign in with your institution/)).toBeNull();
   },
 };
 // The callback refused an institution link the app never accepted as the

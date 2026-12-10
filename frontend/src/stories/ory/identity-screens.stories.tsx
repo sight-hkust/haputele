@@ -262,7 +262,7 @@ export const UnlinkedAfterConfirming: Story = {
   beforeEach: () => {
     sessionStorage.setItem(
       "haputele.settings.leftWith",
-      JSON.stringify({ flowId: flows.settingsJustUnlinked.id, submitted: "oidc" }),
+      JSON.stringify({ flowId: flows.settingsJustUnlinked.id, submitted: "unlink" }),
     );
   },
   play: async ({ canvasElement }) => {
@@ -271,6 +271,88 @@ export const UnlinkedAfterConfirming: Story = {
     expect(canvas.queryByText(passwordCopy)).toBeNull();
     // Remembered once.
     expect(sessionStorage.getItem("haputele.settings.leftWith")).toBeNull();
+  },
+};
+// An institution with two providers, both linked: unlinking one leaves the
+// other's Unlink, and the message says what was done, not what's left.
+export const UnlinkOneOfTwo: Story = {
+  render: () => <SettingsPage />,
+  parameters: identityScreen(
+    "/settings",
+    { flow: flows.settingsTwoLinked.id },
+    [
+      settingsFlow(flows.settingsTwoLinked),
+      http.post(`${K}/self-service/settings`, async ({ request }) => {
+        settingsSubmit = await request.json();
+        return HttpResponse.json(SettingsFlowToJSON(flows.settingsOneOfTwoUnlinked));
+      }),
+    ],
+    {
+      role: "healthworker",
+      kratosInstitution: { ...DEMO_GENERAL, providerIds: ["demo-general", "demo-general-2"] },
+    },
+  ),
+  beforeEach: () => {
+    settingsSubmit = null;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const unlinks = await canvas.findAllByRole("button", { name: "Unlink Demo General Hospital" });
+    expect(unlinks).toHaveLength(2);
+    await userEvent.click(unlinks[0]);
+    await canvas.findByText("Demo General Hospital unlinked.");
+    expect(settingsSubmit).toEqual({ method: "oidc", unlink: "demo-general" });
+    expect(canvas.getAllByRole("button", { name: "Unlink Demo General Hospital" })).toHaveLength(1);
+    expect(canvas.queryByText("Demo General Hospital linked.")).toBeNull();
+  },
+};
+// Back from "Link your account" on /login (after `sso_link_needed`): Kratos's
+// sign-in returns to /settings?link=…&next=…, and the link starts at once.
+const settingsNew = (flow: SettingsFlow) =>
+  http.get(`${K}/self-service/settings/browser`, () => HttpResponse.json(SettingsFlowToJSON(flow)));
+export const LinkOnArrival: Story = {
+  render: () => <SettingsPage />,
+  parameters: identityScreen(
+    "/settings",
+    { link: DEMO_GENERAL.slug, next: "/healthworker/queue" },
+    [settingsNew(flows.settingsInstitutionNotLinked), settingsSubmitNeverAnswers],
+    { kratosInstitution: { ...DEMO_GENERAL, ssoRequired: true } },
+  ),
+  beforeEach: () => {
+    settingsSubmit = null;
+    sessionStorage.removeItem("haputele.settings.next");
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // Nothing clicked: on to the institution's sign-in page.
+    await waitFor(() => expect(settingsSubmit).toEqual({ method: "oidc", link: "demo-general" }));
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Link Demo General Hospital" })).toBeDisabled(),
+    );
+    // Kept for "Continue with Demo General Hospital", once back.
+    const kept = JSON.parse(sessionStorage.getItem("haputele.settings.next") ?? "null");
+    expect(kept?.next).toBe("/healthworker/queue");
+  },
+};
+// The Kratos session ended under the page (another tab signed out): the
+// institution's lookup says so, and the page says sign in, not "reload".
+export const SettingsSessionEnded: Story = {
+  render: () => <SettingsPage />,
+  parameters: identityScreen(
+    "/settings",
+    { flow: flows.settingsInstitutionNotLinked.id },
+    [
+      settingsFlow(flows.settingsInstitutionNotLinked),
+      http.get("/api/auth/kratos/institution", () =>
+        HttpResponse.json({ error: "no_kratos_session" }, { status: 401 }),
+      ),
+    ],
+    { kratosInstitution: DEMO_GENERAL },
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", { name: "Sign in to change your password" });
+    expect(canvas.queryByText(/Reload the page/)).toBeNull();
   },
 };
 // Where the institution requires its sign-in, only an admin unlinks it

@@ -8,10 +8,11 @@
 // sign-in page and comes back to /settings; unlinking answers at once.
 
 import { useId } from "react";
-import type { UiContainer } from "@ory/client-fetch";
+import type { LoginFlow, UiContainer } from "@ory/client-fetch";
 import { ArrowRight, Building2, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/primitives/button";
+import { KRATOS_PUBLIC_URL } from "@/lib/ory";
 import type { KratosSessionInstitution } from "@/types/api";
 
 /** One of the flow's `oidc` buttons: link a provider, or unlink it. */
@@ -36,16 +37,61 @@ export function hasOidcNodes(ui: UiContainer): boolean {
 }
 
 /**
- * What a link or unlink that just succeeded (`oidcDone`, which the page works
- * out) did: the institution's buttons then offer to undo it.
+ * What a link or unlink that just succeeded did: what the page submitted
+ * (`link`, `unlink`). Only when it can't tell (`oidc`: Kratos's `active` says
+ * it was one or the other, the page didn't keep which) does it go by which way
+ * the buttons now point, which may mislead where an institution has two
+ * providers and one stays linked after an unlink.
  */
 export function institutionResult(
-  oidcDone: boolean,
+  done: "link" | "unlink" | "oidc" | null,
   nodes: InstitutionNode[],
 ): "linked" | "unlinked" | null {
-  if (!oidcDone || nodes.length === 0) return null;
-  if (nodes.some((node) => node.action === "unlink")) return "linked";
-  return "unlinked";
+  if (done === null || nodes.length === 0) return null;
+  if (done !== "oidc") return done === "link" ? "linked" : "unlinked";
+  return nodes.some((node) => node.action === "unlink") ? "linked" : "unlinked";
+}
+
+// After `sso_link_needed` (#263) the callback has ended this sign-in's
+// sessions, so a shared computer keeps nothing. Linking needs a Kratos session,
+// so the person signs in to Kratos again with their password: a plain Kratos
+// login (no Hydra challenge, the same kind of flow as Account security's
+// refresh), which comes back to Account security, `?link=<slug>`, to link.
+const LINK_PARAM = "link";
+
+/** A path on this site to go on to, or null: never another site's. */
+export function safeNextPath(next: string | null | undefined): string | null {
+  if (!next?.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return null;
+  return next;
+}
+
+/** Kratos's plain sign-in, back to Account security to link `slug`'s account. */
+export function linkSignInUrl(slug: string | null, next: string | null): string {
+  const back = new URL("/settings", window.location.origin);
+  back.searchParams.set(LINK_PARAM, slug ?? "");
+  const onward = safeNextPath(next);
+  if (onward) back.searchParams.set("next", onward);
+  return `${KRATOS_PUBLIC_URL}/self-service/login/browser?return_to=${encodeURIComponent(back.toString())}`;
+}
+
+/**
+ * The institution (its slug, `""` if unnamed) a login flow signs in to link,
+ * or null for any other flow: one `linkSignInUrl` started.
+ */
+export function linkSignInFor(flow: LoginFlow): string | null {
+  if (flow.oauth2_login_challenge || flow.refresh || !flow.return_to) return null;
+  try {
+    const back = new URL(flow.return_to);
+    if (back.origin !== window.location.origin || back.pathname !== "/settings") return null;
+    return back.searchParams.get(LINK_PARAM);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether Account security was opened to link (`linkSignInUrl`'s way back). */
+export function cameToLink(search: URLSearchParams): boolean {
+  return search.get(LINK_PARAM) !== null;
 }
 
 /**

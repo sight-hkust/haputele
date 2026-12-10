@@ -285,6 +285,19 @@ export const settingsJustLinked = settings("success", institutionLinked, [SAVED]
 });
 /** The answer to an unlink. */
 export const settingsJustUnlinked = settings("success", institutionNotLinked, [SAVED]);
+// An institution with two providers, both linked; then one unlinked, the
+// other still linked.
+const secondProvider = (action: "link" | "unlink") =>
+  oidcButton(action, "demo-general-2", "Demo General (staff)");
+export const settingsTwoLinked = settings("show_form", [
+  ...institutionLinked,
+  secondProvider("unlink"),
+]);
+export const settingsOneOfTwoUnlinked = settings(
+  "success",
+  [...institutionNotLinked, secondProvider("unlink")],
+  [SAVED],
+);
 
 // Login flows (#221), as Kratos sends them for Hydra's challenge.
 const identifierInput = (value?: string) =>
@@ -422,6 +435,29 @@ export const signInNotLinked = login(
     ],
   },
 );
+
+/**
+ * "Link your account" after `sso_link_needed` (#263): Kratos's plain browser
+ * login, no Hydra challenge, back to Account security to link Demo General
+ * Hospital. Kratos still lists its provider buttons; the page doesn't offer them.
+ */
+export function signInToLink(): LoginFlow {
+  const id = "storybook-sign-in-to-link";
+  const flow = login(id, [
+    csrf,
+    ...institutionButtons,
+    identifierInput(),
+    currentPassword,
+    signInButton,
+  ]);
+  const returnTo = `${window.location.origin}/settings?link=demo-general-hospital&next=%2Fhealthworker%2Fqueue`;
+  return {
+    ...flow,
+    oauth2_login_challenge: undefined,
+    return_to: returnTo,
+    request_url: `${KRATOS}/self-service/login/browser?return_to=${encodeURIComponent(returnTo)}`,
+  };
+}
 
 /**
  * A login flow with institution buttons (§9), as dev's `dev-clinic` provider
