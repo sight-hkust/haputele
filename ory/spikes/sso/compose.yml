@@ -1,0 +1,53 @@
+# SSO-1 spike: Kratos OSS's OIDC method against a mock institutional IdP,
+# with Hydra in front as in the app (plan §9). Everything runs on one
+# network with nothing published, so it can't clash with a dev stack:
+#   docker compose -p haputele-sso-spike -f ory/spikes/sso/compose.yml run --rm driver
+#   docker compose -p haputele-sso-spike -f ory/spikes/sso/compose.yml down
+# The driver (spike.py, standard library only) plays the browser, the app's
+# login page and the app's consent handler.
+services:
+  idp:
+    image: ghcr.io/navikt/mock-oauth2-server:8.0.1
+    environment:
+      SERVER_PORT: "8080"
+      JSON_CONFIG: '{"interactiveLogin": true}'
+
+  kratos:
+    image: oryd/kratos:v26.2.0
+    environment:
+      DSN: memory
+    command: ["serve", "--config", "/etc/config/kratos/kratos.yml", "--dev", "--watch-courier"]
+    volumes:
+      # A directory, so editing kratos.yml on the host reaches the container
+      # (the hot-reload check).
+      - ./kratos:/etc/config/kratos
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4434/health/ready"]
+      interval: 2s
+      retries: 30
+    depends_on: [idp, hydra]
+
+  hydra:
+    image: oryd/hydra:v26.2.0
+    environment:
+      DSN: memory
+    command: ["serve", "all", "--config", "/etc/config/hydra/hydra.yml", "--dev"]
+    volumes:
+      - ./hydra.yml:/etc/config/hydra/hydra.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4445/health/ready"]
+      interval: 2s
+      retries: 30
+
+  driver:
+    image: python:3.12-alpine
+    working_dir: /spike
+    command: ["python", "-u", "spike.py"]
+    volumes:
+      - ./spike.py:/spike/spike.py:ro
+      - ./kratos:/spike/kratos
+    depends_on:
+      kratos:
+        condition: service_healthy
+      hydra:
+        condition: service_healthy
