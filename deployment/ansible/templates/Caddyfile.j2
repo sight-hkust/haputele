@@ -18,24 +18,18 @@
 {{ domain }} {
 	# JSON access logs, to the host's journal (#240): every request, so a
 	# 429 and the client it refused are on record (plan §8.7). Caddy already
-	# leaves out cookies and Authorization; the one-time codes and verifiers
-	# of the OAuth2 round trip, in URLs and redirects, are left out too.
+	# leaves out cookies and Authorization. URLs carry secrets and health
+	# data too: OAuth2 codes and verifiers, LiveKit's access_token, patient
+	# searches, and the capture and doctor-onboarding links' tokens, which
+	# are in the path. So every query value is replaced (the keys stay, for
+	# debugging), and so are those two paths' tokens, in the request and in
+	# redirects. Verified on Caddy v2.11.9, Location's array included.
 	log {
 		output stdout
 		format filter {
 			wrap json
-			request>uri query {
-				replace code REDACTED
-				replace login_verifier REDACTED
-				replace consent_verifier REDACTED
-				replace logout_verifier REDACTED
-			}
-			resp_headers>Location query {
-				replace code REDACTED
-				replace login_verifier REDACTED
-				replace consent_verifier REDACTED
-				replace logout_verifier REDACTED
-			}
+			request>uri regexp "{{ caddy_log_redact }}" "${1}${2}REDACTED"
+			resp_headers>Location regexp "{{ caddy_log_redact }}" "${1}${2}REDACTED"
 		}
 	}
 

@@ -12,6 +12,7 @@ secrets and settings the templates use.
 Reads files outside backend/, so it skips where only backend/ is present
 (the image).
 """
+import os
 import re
 from pathlib import Path
 
@@ -297,7 +298,9 @@ def caddy():
     group_vars = yaml.safe_load((DEPLOY / "ansible/group_vars/all.yml").read_text())
     env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
     prod = env.from_string((TEMPLATES / "Caddyfile.j2").read_text()).render(
-        domain="haputele.example", caddy_rate_limits=group_vars["caddy_rate_limits"]
+        domain="haputele.example",
+        caddy_rate_limits=group_vars["caddy_rate_limits"],
+        caddy_log_redact=group_vars["caddy_log_redact"],
     )
     spike = (ROOT / "ory/spikes/subpath/Caddyfile").read_text()
     return _caddy_directives(prod), _caddy_directives(spike), group_vars
@@ -363,7 +366,9 @@ def test_caddy_limits_same_origin_writes_per_client_then_globally(caddy):
         "kratos_settings": zone("kratos_settings", "{rate_limit_client}", limits["settings"]),
     }
     assert everyone == {"kratos_recovery_all": zone("kratos_recovery_all", "recovery", limits["recovery_all"])}
-    # probe.py's check 5 needs the cap above one client's limit.
+    # A clinic's limit sits under everyone's. (probe.py's check 5 needs
+    # more, RECOVERY_EVENTS < RECOVERY_GLOBAL_EVENTS < 2 × RECOVERY_EVENTS,
+    # so it runs with its own low limits, not these.)
     assert limits["recovery"] < limits["recovery_all"]
 
 
@@ -405,3 +410,35 @@ def test_caddy_is_recreated_when_its_config_changes(compose):
     assert prod["services"]["caddy"]["labels"] == {
         "haputele.config-checksum": "${CADDY_CONFIG_CHECKSUM}"
     }
+
+
+def test_caddy_access_log_hides_secrets_in_urls(caddy):
+    """Every query value, and the capture and doctor-onboarding links'
+    path tokens, are replaced in the access log, in the request and in
+    redirects (#239's review): OAuth2 codes, LiveKit's access_token and
+    patient searches would otherwise sit in the journal for 90 days."""
+    prod, _, group_vars = caddy
+    pattern = group_vars["caddy_log_redact"]
+    for field in ("request>uri", "resp_headers>Location"):
+        assert f'{field} regexp "{pattern}" "${{1}}${{2}}REDACTED"' in prod, field
+    redact = re.compile(pattern)
+
+    def logged(uri: str) -> str:
+        return redact.sub(lambda m: (m.group(1) or "") + (m.group(2) or "") + "REDACTED", uri)
+
+    assert logged("/livekit/rtc?access_token=eyJ.a.b&auto_subscribe=1") == (
+        "/livekit/rtc?access_token=REDACTED&auto_subscribe=REDACTED"
+    )
+    assert logged("/api/patients?search=Kamala%20Silva") == "/api/patients?search=REDACTED"
+    assert logged("/api/auth/callback?code=c&state=s") == "/api/auth/callback?code=REDACTED&state=REDACTED"
+    for path in ("/capture/", "/api/capture/", "/doctor-onboarding/", "/api/doctor-onboarding/"):
+        assert logged(f"{path}tok-123") == f"{path}REDACTED", path
+    assert logged("/api/patients/42") == "/api/patients/42"
+    # Every route that takes a token in its path is covered.
+    routers = ROOT / "backend/app/routers"
+    tokened = {
+        re.search(r'prefix="(/[^"]+)"', (routers / f).read_text()).group(1)
+        for f in os.listdir(routers)
+        if f.endswith(".py") and re.search(r'@router\.\w+\("/\{token\}', (routers / f).read_text())
+    }
+    assert tokened == {"/capture", "/doctor-onboarding"}
