@@ -45,6 +45,9 @@ export type ScenarioOptions = {
   // Whether each person (by username) has linked their institution account
   // (#273); "linked" unless named. A reset leaves them "not_linked".
   signInStates?: Record<string, InstitutionSignInState>;
+  // Asking for someone's (by username) fails with this status and error code
+  // instead: a refusal (403, 404), or the server failing (5xx).
+  signInErrors?: Record<string, { status: number; code: string }>;
 };
 
 // A setup code as the API returns it (#220): shown, unless the request asked
@@ -208,15 +211,25 @@ export function createHandlers(options: ScenarioOptions = {}) {
   const signInStates = new Map(Object.entries(options.signInStates ?? {}));
   const signInState = (entry: AccountRosterEntry | undefined) =>
     entry?.institution ? (signInStates.get(entry.username) ?? "linked") : null;
+  const signInAnswer = (entry: AccountRosterEntry | undefined) => {
+    const failure = entry ? options.signInErrors?.[entry.username] : undefined;
+    return failure
+      ? errorResponse(failure.code, failure.status)
+      : HttpResponse.json({ state: signInState(entry) });
+  };
   const resetSignIn = (entry: AccountRosterEntry | undefined) => {
     if (entry) signInStates.set(entry.username, "not_linked");
     return institutionSignInReset(entry?.institution?.id);
   };
-  // How many of an institution's people have linked (#273).
+  // How many of an institution's people have linked (#273). Like the
+  // server, those who can't sign in (disabled, a deactivated doctor, or not
+  // set up yet) are counted apart.
   const readiness = (institution: Institution): InstitutionReadiness => {
-    const states = state.accounts
-      .filter((a) => a.institution?.id === institution.id)
-      .map((a) => signInState(a));
+    const members = state.accounts.filter((a) => a.institution?.id === institution.id);
+    const states = members
+      .filter((a) => !a.disabledAt && a.doctorActive !== false)
+      .map((a) => signInState(a))
+      .filter((s) => s !== "not_set_up");
     const count = (s: InstitutionSignInState) => states.filter((x) => x === s).length;
     return {
       people: states.length,
@@ -225,6 +238,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
       notLinked: count("not_linked"),
       needsReset: count("needs_reset"),
       unknown: count("unknown"),
+      notCounted: members.length - states.length,
       partial: count("unknown") > 0,
     };
   };
@@ -547,7 +561,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
         if (action === "reset-institution-sign-in" && method === "POST")
           return json(resetSignIn(doctorAccount));
         if (action === "institution-sign-in" && method === "GET")
-          return json({ state: signInState(doctorAccount) });
+          return signInAnswer(doctorAccount);
         if (action === "reinvite-reapply" && method === "POST")
           return new HttpResponse(null, { status: 204 });
         if (method === "DELETE") {
@@ -911,7 +925,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
         if (method === "POST" && accountMatch[2] === "reset-institution-sign-in")
           return json(resetSignIn(entry));
         if (method === "GET" && accountMatch[2] === "institution-sign-in")
-          return json({ state: signInState(entry) });
+          return signInAnswer(entry);
         if (method === "POST") {
           entry.disabledAt = accountMatch[2] === "disable" ? new Date().toISOString() : null;
           return json(entry);

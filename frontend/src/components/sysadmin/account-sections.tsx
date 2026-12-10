@@ -8,7 +8,7 @@ import { KeyRound, Link2Off, RefreshCw, ShieldCheck } from "lucide-react";
 import { EmailSetupCodeOption, SetupCodeCard } from "@/components/accounts/setup-code";
 import { Button } from "@/components/primitives/button";
 import { Card } from "@/components/primitives/card";
-import { ErrorBanner } from "@/components/primitives/error-banner";
+import { ApiErrorBanner, ErrorBanner } from "@/components/primitives/error-banner";
 import { Input, Label } from "@/components/primitives/input";
 import { Select } from "@/components/primitives/select";
 import { EmailHint } from "@/components/primitives/email-hint";
@@ -490,6 +490,8 @@ const SIGN_IN_STATE_HINT: Record<InstitutionSignInState, (name: string) => strin
   needs_reset: (name) =>
     `Their ${name} sign-in has changed, so it won't work. Reset it, then ask them to link their ${name} account again.`,
   unknown: (name) => `Couldn't check their ${name} sign-in right now.`,
+  not_set_up: (name) =>
+    `They haven't set up their account yet. Once they have, they can link their ${name} account on the Account security page.`,
 };
 
 const SIGN_IN_STATE_TONE: Record<InstitutionSignInState, string> = {
@@ -497,6 +499,7 @@ const SIGN_IN_STATE_TONE: Record<InstitutionSignInState, string> = {
   not_linked: "border-amber-200 bg-amber-50 text-amber-800",
   needs_reset: "border-rose-200 bg-rose-50 text-rose-700",
   unknown: "border-[var(--border)] bg-[var(--muted)]/60 text-[var(--muted-foreground)]",
+  not_set_up: "border-[var(--border)] bg-[var(--muted)]/60 text-[var(--muted-foreground)]",
 };
 
 const SIGN_IN_STATE_DOT: Record<InstitutionSignInState, string> = {
@@ -504,10 +507,12 @@ const SIGN_IN_STATE_DOT: Record<InstitutionSignInState, string> = {
   not_linked: "bg-amber-500",
   needs_reset: "bg-rose-500",
   unknown: "bg-[var(--muted-foreground)]",
+  not_set_up: "bg-[var(--muted-foreground)]",
 };
 
 // Whether they've linked their institution account (#273), from their sign-in
-// as it is now. A request that failed reads as "Couldn't check" too.
+// as it is now. The server or the network failing reads as "Couldn't check",
+// which may pass; a refusal (403, 404) says why instead.
 function SignInStateLine({
   institution,
   signIn,
@@ -517,6 +522,9 @@ function SignInStateLine({
 }) {
   if (signIn.isPending) {
     return <p className="text-sm text-[var(--muted-foreground)]">Checking…</p>;
+  }
+  if (signIn.isError && signIn.error.status >= 400 && signIn.error.status < 500) {
+    return <ApiErrorBanner error={signIn.error} />;
   }
   const state: InstitutionSignInState | null = signIn.isError
     ? "unknown"

@@ -276,6 +276,17 @@ function invalidateDoctorsAndInstitutions(qc: ReturnType<typeof useQueryClient>)
   ]);
 }
 
+// Who has linked their institution account (#273): a person's state, and
+// the institution's count. A reset, a new identity (password reset, setup
+// code) or disabling someone changes them. Moving someone, and changing an
+// institution, invalidate all of ["institutions"], these included.
+function invalidateSignInChecks(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ["institutions", "sign-in"] }),
+    qc.invalidateQueries({ queryKey: ["institutions", "readiness"] }),
+  ]);
+}
+
 export type DoctorCreateRequest = {
   // No username: the server derives it from `email` (D23). No password
   // either (#220): the doctor gets a setup code, shown in the response or
@@ -337,11 +348,13 @@ export function useUpdateDoctor(id: number) {
   });
 }
 
-// Doctor setup codes change the doctor list and the sys-admin's roster.
+// Doctor setup codes change the doctor list and the sys-admin's roster,
+// and replace the identity, with any institution link it held.
 const refreshDoctors = (qc: ReturnType<typeof useQueryClient>) =>
   Promise.all([
     qc.invalidateQueries({ queryKey: ["doctors"] }),
     qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    invalidateSignInChecks(qc),
   ]);
 
 // A fresh setup code for a doctor, emailed unless `emailSetupCode` is
@@ -1354,8 +1367,13 @@ export function useResetAccountPassword() {
       });
       return data;
     },
-    // "Awaiting setup" changes with the new code.
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    // "Awaiting setup" changes with the new code, and the new identity
+    // holds no institution link.
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+        invalidateSignInChecks(qc),
+      ]),
   });
 }
 
@@ -1372,7 +1390,7 @@ export function useResetAccountInstitutionSignIn() {
         });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["institutions", "sign-in"] }),
+    onSuccess: () => invalidateSignInChecks(qc),
   });
 }
 
@@ -1387,7 +1405,7 @@ export function useResetDoctorInstitutionSignIn() {
         });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["institutions", "sign-in"] }),
+    onSuccess: () => invalidateSignInChecks(qc),
   });
 }
 
@@ -1430,7 +1448,12 @@ export function useDisableAccount() {
       });
       return data as AccountRosterEntry;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    // The institution counts only those who can sign in.
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+        invalidateSignInChecks(qc),
+      ]),
   });
 }
 
@@ -1444,7 +1467,12 @@ export function useEnableAccount() {
       });
       return data as AccountRosterEntry;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    // The institution counts only those who can sign in.
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+        invalidateSignInChecks(qc),
+      ]),
   });
 }
 

@@ -8,7 +8,8 @@
  * account (#273), by the rule the sign-in check uses (plan §9.3; each
  * count as `InstitutionSignInOut`'s states), so the sys-admin knows who
  * can still sign in once "Require sign-in with the institution" is on.
- * linked + notLinked + needsReset + unknown == checked <= people.
+ * linked + notLinked + needsReset + unknown == checked <= people, and
+ * people + notCounted is its `accountCount`.
  */
 export type InstitutionReadinessOut = {
   people: number;
@@ -17,5 +18,6 @@ export type InstitutionReadinessOut = {
   notLinked: number;
   needsReset: number;
   unknown: number;
+  notCounted: number;
   partial: boolean;
 }

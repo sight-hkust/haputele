@@ -406,18 +406,22 @@ function InstitutionForm({
 // its people for this, so it's asked only then.
 function Readiness({ institution, name }: { institution: Institution; name: string }) {
   const readiness = useInstitutionReadiness(institution.id);
-  const { data } = readiness;
+  const { data, error } = readiness;
   if (readiness.isPending)
     return (
       <p role="status" className="text-xs text-[var(--muted-foreground)]">
         Checking who has linked their {name} account…
       </p>
     );
+  // A refusal (403, 404) says why; looking again won't change it. The server
+  // or the network failing may pass.
+  const refused =
+    error && error.status >= 400 && error.status < 500 ? explainError(error.error) : null;
   const lines = data
     ? readinessText(data, name)
-    : [`Couldn't check who has linked their ${name} account.`];
+    : [refused ?? `Couldn't check who has linked their ${name} account.`];
   const ready = data !== undefined && data.people > 0 && data.linked === data.people;
-  const retry = !data || data.unknown > 0;
+  const retry = !refused && (!data || data.unknown > 0);
   const Icon = ready ? CheckCircle2 : Users;
   return (
     <div

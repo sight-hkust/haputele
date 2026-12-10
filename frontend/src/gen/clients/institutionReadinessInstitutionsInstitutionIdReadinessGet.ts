@@ -22,9 +22,9 @@ type InstitutionReadinessInstitutionsInstitutionIdReadinessGetResponses = {
 /**
  * `GET /institutions/{institution_id}/readiness`
  * @description Who at the institution has linked their institution account, for
- * turning "SSO required" on. Asks Kratos about every account (a call per
- * hundred, at most 1000 accounts), so the screen asks only when the
- * sys-admin is about to turn it on. 404 `institution_not_found`.
+ * turning "SSO required" on. Asks Kratos about everyone who can sign in
+ * (a call per hundred, at most 1000 people), so the screen asks only
+ * when the sys-admin is about to turn it on. 404 `institution_not_found`.
  * @summary Institution Readiness
  */
 export function institutionReadinessInstitutionsInstitutionIdReadinessGet<ThrowOnError extends boolean = true>(options: Options<({

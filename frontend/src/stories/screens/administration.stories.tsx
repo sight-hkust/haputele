@@ -162,6 +162,54 @@ export const AccountInstitutionUnknown: Story = {
     await canvas.findByRole("button", { name: "Check again" });
   },
 };
+// The server failing reads the same: it may pass, so offer to look again.
+export const AccountInstitutionServerError: Story = {
+  args: { path: "/sysadmin/accounts" },
+  parameters: scenario({
+    role: "sys-admin",
+    signInErrors: { "demo.admin": { status: 503, code: "identity_unavailable" } },
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = await openPanel(canvasElement, ADMIN_ROW);
+    // Retried once before it gives up.
+    await canvas.findByText(
+      "Couldn't check their Demo General Hospital sign-in right now.",
+      undefined,
+      {
+        timeout: 5000,
+      },
+    );
+    await canvas.findByRole("button", { name: "Check again" });
+  },
+};
+// A refusal (here, the account was deleted meanwhile) says why: looking again
+// won't help.
+export const AccountInstitutionRefused: Story = {
+  args: { path: "/sysadmin/accounts" },
+  parameters: scenario({
+    role: "sys-admin",
+    signInErrors: { "demo.admin": { status: 404, code: "account_not_found" } },
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = await openPanel(canvasElement, ADMIN_ROW);
+    await canvas.findByText("That account no longer exists.");
+    expect(canvas.queryByText(/^Couldn't check/)).toBeNull();
+    expect(canvas.queryByRole("button", { name: "Check again" })).toBeNull();
+  },
+};
+// No setup code used yet: there's no sign-in to link from, so don't ask them to.
+export const AccountInstitutionNotSetUp: Story = {
+  args: { path: "/sysadmin/accounts" },
+  parameters: scenario({ role: "sys-admin", signInStates: { "demo.admin": "not_set_up" } }),
+  play: async ({ canvasElement }) => {
+    const canvas = await openPanel(canvasElement, ADMIN_ROW);
+    await canvas.findByText("Not set up yet");
+    await canvas.findByText(
+      "They haven't set up their account yet. Once they have, they can link their Demo General Hospital account on the Account security page.",
+    );
+    expect(canvas.queryByText(/^Ask them to sign in/)).toBeNull();
+  },
+};
 export const DoctorInstitutionLinked: Story = {
   args: { path: "/sysadmin/accounts" },
   parameters: scenario({ role: "sys-admin" }),
@@ -242,6 +290,23 @@ export const InstitutionNotReadyToRequire: Story = {
     await dialog.findByText("1 will need to link before they can sign in.");
     await dialog.findByText("1 needs their institution sign-in reset before they can sign in.");
     expect(dialog.queryByText(/^Everyone can sign in/)).toBeNull();
+  },
+};
+// Someone who can't sign in yet (no setup code used) doesn't hold it up, and is
+// mentioned apart.
+export const InstitutionReadyExceptNotSetUp: Story = {
+  args: { path: "/sysadmin/institutions" },
+  parameters: scenario({ role: "sys-admin", signInStates: { "demo.doctor": "not_set_up" } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Edit Demo General Hospital" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.click(dialog.getByLabelText(/Require sign-in with the institution/));
+    await dialog.findByText("1 of 1 linked.");
+    await dialog.findByText("Everyone can sign in with Demo General Hospital.");
+    await dialog.findByText("Not counted: 1 who hasn't set up their account yet or is disabled.");
   },
 };
 export const EmptyInstitutions: Story = {
