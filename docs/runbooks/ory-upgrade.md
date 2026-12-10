@@ -2,7 +2,7 @@
 
 How to watch for Ory releases and advisories, and how to upgrade production's Kratos and Hydra. The policy is in [`docs/ory-auth-migration.md`](../ory-auth-migration.md) §8.5: we run free OSS Ory (D1), so fixes arrive only with releases, twice a year from 2027. The first deploy of Ory is the cutover, [`ory-cutover.md`](ory-cutover.md).
 
-Kratos and Hydra share one version number and are upgraded together. Production runs `v26.2.0` today.
+Kratos and Hydra share one version number and are upgraded together. The pinned version is `v26.2.0`; production runs it from the cutover on.
 
 ## Who does what
 
@@ -14,7 +14,8 @@ Kratos and Hydra share one version number and are upgraded together. Production 
 
 - `<domain>`: the site's hostname, Terraform's `domain` (`deployment/variables.tf`, default `haputele.sightprojects.app`). Check it's the live one; this runbook can't.
 - `<new>`: the Ory release, for example `v26.3.0` (Ory's tags start with `v`).
-- `<stamp>`: a folder name for a backup, made by the commands below.
+- `<stamp>`: a folder name for a backup, made by the commands below. It's the backup's time in UTC, for example `20270315T0200Z`.
+- `<backup-time>`: the same time for SQL, for example `2027-03-15 02:00+00`.
 
 ## Commands on the VM
 
@@ -59,7 +60,7 @@ One PR into `main`. Before the cutover, production doesn't run Ory yet: target `
    grep -n 'oryd/' docker-compose.yml deployment/ansible/files/docker-compose.prod.yml
    ```
    Change `oryd/kratos:v26.2.0` and `oryd/hydra:v26.2.0` to `<new>` on every line it lists (`kratos-migrate`, `kratos`, `hydra-migrate`, `hydra`). On a Dependabot PR, check which of the two files it changed, and add the other to the same PR.
-3. **Config changes:** make them in both the dev config (`ory/kratos/kratos.yml`, `ory/hydra/hydra.yml`) and production's templates (`deployment/ansible/templates/kratos.yml.j2`, `hydra.yml.j2`). `test_ory_prod_config.py` holds them in step.
+3. **Config changes:** make them in both the dev config (`ory/kratos/kratos.yml`, `ory/hydra/hydra.yml`) and production's templates (`deployment/ansible/templates/kratos.yml.j2`, `hydra.yml.j2`). `test_ory_prod_config.py` holds them in step. Put in only what `<new>` needs; leave other config changes for a later PR, after the upgrade. The old Kratos and Hydra may run the new config before they're replaced (step 4).
 4. **Migration commands:** on `v26.2.0`, `migrate sql` prints a deprecation warning (Hydra suggests `migrate sql up`). If `<new>` drops the old form, change the `command` of `kratos-migrate` and `hydra-migrate` in both compose files, and the playbook's "Read the Ory migration status" task.
 5. **Behaviour the code relies on:** comments and tests name what was verified on `v26.2.0`. Re-check each:
    ```sh
@@ -86,22 +87,31 @@ CI runs `test_ory_prod_config.py` only when the PR touches `backend/**`, or, onc
 
 ## 3. Back up
 
-Required before every Ory upgrade (plan §8.4, §8.5). The backup tooling isn't built yet; this is the `pg_dump` fallback. Dump all three: a rollback restores them together.
+Required before every Ory upgrade (plan §8.4, §8.5). The backup tooling isn't built yet; this is the `pg_dump` fallback. Dump all three. A rollback restores `kratos` and `hydra` (step 7); the app's dump is the fallback if its database is damaged too.
 
-On the VM:
+On the VM. The dumps hold patient data and password hashes, so `umask 077` keeps them readable by `admin` alone:
 
 ```sh
-B=~/backups/$(date -u +%Y%m%dT%H%MZ); mkdir -p "$B"
+umask 077
+B=~/backups/$(date -u +%Y%m%dT%H%MZ); mkdir -m 700 -p "$B"
 dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$B/app.dump"
 dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d kratos -Fc' > "$B/kratos.dump"
 dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d hydra -Fc' > "$B/hydra.dump"
 ls -l "$B"
 ```
 
-Copy the folder off the VM, from your own machine:
+Also keep the Kratos and Hydra config the playbook rendered, to put back if step 4 stops (it holds secrets; `cp -a` keeps its owners and modes):
 
 ```sh
+sudo cp -a /opt/haputele/ory "$B.ory"
+```
+
+Copy the dumps off the VM, from your own machine, and keep them private there too:
+
+```sh
+umask 077
 scp -r admin@<domain>:backups/<stamp> .
+chmod -R go-rwx <stamp>
 ```
 
 A dump is only usable with the secrets it was made under: Kratos's `secrets.cipher` and Hydra's `secrets.system` (plan §8.4). They live in Terraform's state (`random.tf`) and must not be rotated in the same change.
@@ -123,7 +133,18 @@ Pick a quiet hour. Sessions people already have keep working; new sign-ins wait 
    migration that stopped partway. Back up the kratos and hydra databases, then rerun the
    playbook with -e ory_migrate_upgrade=true.
    ```
-   Nothing has migrated, and the old Kratos and Hydra still serve. But the playbook has already put the new `.env` and compose file on the VM and pulled the new images.
+   By then the playbook (`deployment/ansible/playbook.yml`) has, in this order:
+   1. rendered `kratos.yml` and `hydra.yml`, and copied `identity.schema.json` and `courier.jsonnet`, into `/opt/haputele/ory/`;
+   2. rendered `.env` and the Caddyfile, and copied the compose file;
+   3. pulled the new images;
+   4. started `db` and run `db-init`.
+
+   Nothing has migrated, and no Kratos or Hydra container has been replaced: the old versions still run. **But they read their config from `/opt/haputele/ory/`, and Kratos reloads it when the file changes** (PR #259's SSO spike saw this on the dev stack); assume Hydra may too. So if the bump changed the config, the old versions may already run the new config. Go on to step 5 now. To stop here instead, put back the config from step 3:
+   ```sh
+   sudo cp -a ~/backups/<stamp>.ory/. /opt/haputele/ory/
+   dc ps
+   ```
+   If `kratos` or `hydra` isn't `healthy`, `dc restart kratos hydra` restarts the old containers. Don't run `dc up` here: it would start the new versions on the unmigrated databases.
 
    If a release has no migrations, the playbook doesn't stop: skip step 5.
 
@@ -183,19 +204,17 @@ Then sign in once with a real account. If someone has a working mailbox, have th
 
 ## 7. Rollback
 
-**Decide (owner).** Roll back if sign-in or recovery is broken and can't be fixed quickly. Restore all three databases from step 3's backup (plan §8.4): everything since the backup is lost, which is why the upgrade happens in a quiet hour.
+**Decide (owner).** Roll back if sign-in or recovery is broken and can't be fixed quickly. Restore `kratos` and `hydra` from step 3's backup, and leave the app database as it is. The upgrade doesn't change the app database, and restoring it would lose every patient, appointment and consultation since the backup. Step 6 instead fixes the accounts that changed since. This assumes the bump added no app migration (`backend/alembic/versions/`). If it did, restore `app.dump` too, as in the cutover runbook's section 3, step 2, and all app data since the backup is lost.
 
 1. **Stop the app and Ory:**
    ```sh
    dc stop api identity-reconcile frontend kratos hydra
    ```
-2. **Restore all three.** `db-init` recreates `kratos` and `hydra`, empty and owned by their roles, before the restore:
+2. **Restore `kratos` and `hydra`.** `db-init` recreates them, empty and owned by their roles, before the restore:
    ```sh
    B=~/backups/<stamp>
-   dc exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
    dc exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --force kratos && dropdb -U "$POSTGRES_USER" --force hydra'
    dc run --rm db-init
-   dc exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error' < "$B/app.dump"
    dc exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d kratos --exit-on-error' < "$B/kratos.dump"
    dc exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d hydra --exit-on-error' < "$B/hydra.dump"
    ```
@@ -205,5 +224,19 @@ Then sign in once with a real account. If someone has a working mailbox, have th
    ```
 4. **Deploy** from `main`, intent `apply`, as in step 4. The restored databases are at the old version, so nothing is pending and the playbook doesn't stop.
 5. **Check** as in step 6, expecting the old version.
+6. **Fix the accounts that changed after the backup.** Kratos is back at the backup; the app isn't.
+   - An account created or reset after the backup links an identity Kratos no longer has, so it can't sign in. The reconcile loop lists these but doesn't fix them:
+     ```sh
+     dc logs --since 15m identity-reconcile | grep "which Kratos doesn't have"
+     ```
+   - A password chosen or changed after the backup is back to the old one, or to none:
+     ```sh
+     dc exec -T db sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+     SELECT DISTINCT username FROM auth_events
+     WHERE occurred_at >= '<backup-time>'
+       AND event IN ('password_changed', 'recovered', 'setup_code_used', 'password_reset');
+     SQL
+     ```
+   For each account on either list, the sys-admin or an admin uses "Reset password" on it, and the person chooses a password again with the new setup code. For the sys-admin's own account, use `dc exec api python -m app.scripts.sysadmin_setup_code` ([cutover runbook](ory-cutover.md) step 2.6). Identities that no account links any more (accounts deleted or reset after the backup) are deleted by the reconcile loop's next run. If there are more than 25 (`IDENTITY_RECONCILE_MAX_ORPHAN_DELETES`), it deletes none and logs "refusing to delete".
 
-Accounts created, and passwords changed, after the backup are gone. Tell the admins: they recreate those accounts, or reset them for a new setup code.
+Clinical data is kept. What's lost is Kratos's and Hydra's changes since the backup: passwords, setup codes and their sessions. Tell the admins which accounts they need to reset.

@@ -112,6 +112,6 @@ If nobody has used HapuTele yet, leave out the lines about old usernames and pas
 >
 > Sign in at `<site>/login` with **your email address** and your password.
 >
-> Your admin may make your account for you instead. Then you get an email with a setup code: open its link, type the code and choose a password.
+> Your admin may make your account for you instead. Then you get a setup code and a link, by email or from the admin in person. Open the link, type the code and choose a password.
 >
 > Questions? `<contact>`

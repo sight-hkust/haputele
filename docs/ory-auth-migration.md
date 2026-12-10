@@ -698,11 +698,11 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 ### 7.2 Building and releasing it
 
 - **Phase 1 ships to production on its own.** It doesn't touch Ory.
-- **Phase 2 lands on an integration branch** (`feature/issue-218-ory-auth`), with one PR per issue targeting it. CI runs the same checks on PRs into it as on PRs into `main`. It merges to `main` only once Phase 3 is live and the Phase 4 runbook is ready: the merge itself ships nothing, but every deploy after it is the cutover.
+- **Phase 2 lands on an integration branch** (`feature/issue-218-ory-auth`), with one PR per issue targeting it. CI runs the same checks on PRs into it as on PRs into `main`. It merges to `main` once the Phase 3 work that targets `main` is live (#243, #245) and the Phase 4 runbook is ready: the merge itself ships nothing, but every deploy after it is the cutover. The rest of Phase 3 is on the integration branch (#237–#240), and `deploy.yml` applies only from `main`, so it goes live with the cutover deploy ([runbook](runbooks/ory-cutover.md) §1.1).
   - `main` then stays deployable for hotfixes in the meantime.
   - Deploys are manual (`deploy.yml` is `workflow_dispatch`), so nothing ships by accident either way.
 - **Cutover day:**
-  1. §3.7's throttling and the Phase 3 infrastructure are live.
+  1. #243 and #245 are live. §3.7's throttling and the rest of Phase 3 go live with the cutover deploy and are checked right after it ([runbook](runbooks/ory-cutover.md) §2.5).
   2. Deploy in a maintenance window.
   3. Claim the system with the setup token (§3.8). The sys-admin signs in through Kratos and works through the getting-started checklist.
   4. Admins recreate accounts. Users were told beforehand that they'll get a new account and sign in with an email.
@@ -727,7 +727,8 @@ Switching to UUIDs or emails would rewrite 7 columns on clinical tables and abou
 ### 7.4 Rollback
 
 - **Restore all three databases** from the pre-cutover backups: the app DB, and `kratos` and `hydra` (empty then, so dropping and recreating them also works). Restoring only the app DB leaves identities in Kratos, and a second cutover attempt fails with `email_taken`.
-- **Then redeploy the previous image** (the `image_tag` input of `.github/workflows/deploy.yml`). Its entrypoint runs `alembic upgrade head`, so it only starts on a database at a revision it knows: restore first, or run `alembic downgrade` from the new image. This holds for every release with a migration, Phase 1's `0019` included.
+- **Then put `main` back on the previous release:** revert the cutover's merge and image pin, and deploy from `main`. Redeploying the previous image alone (the `image_tag` input of `.github/workflows/deploy.yml`) isn't enough after the merge: the new playbook still runs Ory's jobs, and the old image lacks their scripts. A retry first reverts that revert ([runbook](runbooks/ory-cutover.md) §3).
+- **Restore before redeploying.** The previous image's entrypoint runs `alembic upgrade head`, so it only starts on a database at a revision it knows. This holds for every release with a migration, Phase 1's `0019` included. `alembic downgrade` is no way back past `0024_drop_account_password`, which drops the old password hashes.
 - Anything created after cutover is lost, so decide within the maintenance window.
 
 ---
@@ -779,7 +780,7 @@ As in `docker-compose.yml`, with exact tags pinned:
 
 ### 8.4 Backups
 
-- Dump the app DB, then `kratos`, then `hydra`, and restore them together.
+- Dump the app DB, then `kratos`, then `hydra`, and restore them together. An Ory upgrade's rollback is the exception: it restores `kratos` and `hydra` only, keeps the app's clinical data, and resets the accounts that changed since ([runbook](runbooks/ory-upgrade.md) §7).
 - **A dump is only useful with the secrets it was made under.** Hydra encrypts its signing keys and client secrets with `secrets.system`, and Kratos encrypts with `secrets.cipher`. Keep the secrets in the vault for as long as the dumps, and rotate them only the documented way, keeping the old secret as a fallback.
 - Restore-test on a scratch VM before cutover and after every Ory upgrade.
 

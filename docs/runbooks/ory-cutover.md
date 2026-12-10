@@ -63,7 +63,7 @@ These must be live in production before the cutover. Each is a PR; the owner mer
      dc exec caddy caddy list-modules | grep rate_limit
      ```
      Expect `haputele-caddy` and `http.handlers.rate_limit`.
-3. **`main` merged into `feature/issue-218-ory-auth`,** so the integration branch has #243 and #245.
+3. **`main` merged into `feature/issue-218-ory-auth`,** so the integration branch has #243 and #245. After a rollback (section 3), do this only once the revert of the cutover merge has itself been reverted on `main` ("To try again"). Before that, this merge carries the revert onto the integration branch and removes the Ory work there too.
 4. **#251, Caddy serves Kratos and Hydra behind the allowlist and rate limits (issue #239), into `feature/issue-218-ory-auth`.** It needs steps 2 and 3 first: its playbook checks the Caddyfile with `docker_image_caddy`, and stock Caddy refuses `rate_limit`.
 5. **CI is green** on `feature/issue-218-ory-auth`.
 
@@ -179,10 +179,11 @@ On the VM. Before the cutover deploy, `kratos` and `hydra` don't exist yet in pr
 dc exec -T db sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -l'
 ```
 
-Dump the app database, and `kratos` and `hydra` too if they're listed:
+Dump the app database, and `kratos` and `hydra` too if they're listed. The dumps hold patient data and password hashes, so `umask 077` keeps them readable by `admin` alone:
 
 ```sh
-B=~/backups/$(date -u +%Y%m%dT%H%MZ); mkdir -p "$B"
+umask 077
+B=~/backups/$(date -u +%Y%m%dT%H%MZ); mkdir -m 700 -p "$B"
 dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$B/app.dump"
 dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d kratos -Fc' > "$B/kratos.dump"   # only if listed
 dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d hydra -Fc' > "$B/hydra.dump"     # only if listed
@@ -190,10 +191,12 @@ dc exec -T db pg_restore -l < "$B/app.dump" | head -5
 echo "$B"
 ```
 
-The last check prints the dump's header (`dbname: haputele`). Then copy the folder off the VM, from your own machine:
+The last check prints the dump's header (`dbname: haputele`). Then copy the folder off the VM, from your own machine, and keep it private there too:
 
 ```sh
+umask 077
 scp -r admin@<domain>:backups/<stamp> .
+chmod -R go-rwx <stamp>
 ```
 
 ### 2.3 Reset the app database (only if decided in step 1.4)
@@ -225,7 +228,7 @@ On this first run, the playbook (`deployment/ansible/playbook.yml`):
 5. registers the `haputele-web` OAuth2 client with Hydra (`hydra-client`).
 
 If it fails:
-- **Before "Bring the stack up":** the old stack is still serving. Fix the cause and run `apply` again.
+- **Before "Bring the stack up":** no app container has been replaced ("Start the database" may have restarted `db`). Without step 2.3's reset, the old stack still serves. After it, `api` and `frontend` stay stopped on the empty database. Either way, fix the cause and run `apply` again.
 - **At "Stop before an Ory upgrade's migrations":** a first migration stopped partway. Migrate by hand as in [`ory-upgrade.md`](ory-upgrade.md) step 5; `kratos` and `hydra` hold nothing yet, so no extra backup is needed.
 - **At or after "Bring the stack up":** the new stack is running. Fix and run `apply` again, or roll back (section 3). **Decide:** owner.
 
@@ -361,6 +364,7 @@ Rollback restores the databases first, then puts `main` back on the previous rel
    git revert -m 1 <merge-sha>   # without -m 1 if it was a squash merge
    git revert <pin-commit-sha>
    ```
+   Note the SHA of the commit on `main` that undoes the merge (the PR's squash commit, if it was squash-merged). Trying again needs it.
 5. **Deploy** from `main`, as in step 2.4. The plan should destroy the nine `random_password` secrets and leave `aws_lightsail_instance.debian_vm` alone. The previous playbook removes the `kratos`, `hydra` and `identity-reconcile` containers (`up --remove-orphans`).
 6. **Check:**
    ```sh
@@ -374,4 +378,12 @@ Optional: `sudo rm -r /opt/haputele/ory` removes the rendered Kratos and Hydra c
 
 **Why not only the `image_tag` input?** Plan §7.4 says to redeploy the previous image with it. After the merge, that runs the old image under the new playbook and compose file, which run Ory's jobs on the backend image: `hydra-client` runs `python -m app.scripts.ensure_oidc_client` and `identity-reconcile` runs `python -m app.scripts.identity_reconcile`. Images from before the merge (`<previous>`) have neither. The old app would start, but the deploy would end failed at "Register the app's OAuth2 client with Hydra", and `identity-reconcile` would restart in a loop. Use `image_tag=<previous>` only as a stopgap while the revert is merged, and only after steps 1–3.
 
-**To try again:** start from step 1.2. The `kratos` and `hydra` databases are fresh, and Terraform makes new secrets.
+**To try again** (owner):
+
+1. **Revert the revert on `main` first,** in a PR, and merge it. `<revert-sha>` is the commit noted in step 4.
+   ```sh
+   git revert <revert-sha>
+   ```
+   Merging `feature/issue-218-ory-auth` into `main` again isn't enough: git counts its commits as merged already, so the Ory changes wouldn't come back.
+2. **Only then merge `main` into `feature/issue-218-ory-auth`** if it needs anything from `main` (step 1.1, item 3). Before step 1, that merge carries the revert onto the integration branch and removes the Ory work there too.
+3. **Start from step 1.2.** In step 1.6, merging the integration branch brings any fixes made since the rollback. Tag and pin a new `<release>`. The `kratos` and `hydra` databases are fresh, and Terraform makes new secrets.
