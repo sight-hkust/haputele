@@ -66,6 +66,7 @@ import type {
   SessionConsentResponse,
   SetupStatusResponse,
   InstitutionSignInReset,
+  KratosSessionInstitution,
   SsoDiscovery,
   SsoInstitution,
   SysAdminSetupResponse,
@@ -1534,6 +1535,30 @@ export function useSsoInstitutions(opts?: { enabled?: boolean }) {
   return useGeneratedQuery<SsoInstitution[]>(generated, {
     queryKey: ["sso", "institutions"],
     enabled: opts?.enabled ?? true,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/**
+ * The institution of the account whose Kratos session this browser holds, for
+ * Account security (#263); null for none. The API asks Kratos whose session the
+ * cookie is, so it needs no app session: Account security is often reached
+ * without one (a setup code, or a sign-in sent to link first). Keyed by the
+ * settings flow's identity, so another person's session never reads this one's.
+ * Not the generated client: a 401 here (no Kratos session) mustn't send the
+ * page to /login.
+ */
+export function useKratosSessionInstitution(identityId: string | null) {
+  return useQuery<KratosSessionInstitution | null, ApiError>({
+    queryKey: ["kratos-session", "institution", identityId],
+    queryFn: async () =>
+      (
+        await api<{ institution: KratosSessionInstitution | null }>("/auth/kratos/institution", {
+          skipAuthRedirect: true,
+        })
+      ).institution,
+    enabled: identityId !== null,
     staleTime: 60_000,
     retry: false,
   });

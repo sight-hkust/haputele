@@ -170,11 +170,17 @@ const saveButton = node(
   info(1070003, "Save"),
 );
 
-function settings(state: string, nodes: UiNode[], messages?: UiText[]): SettingsFlow {
+function settings(
+  state: string,
+  nodes: UiNode[],
+  messages?: UiText[],
+  { active }: { active?: string } = {},
+): SettingsFlow {
   return {
     id: "storybook-settings",
     type: "browser",
     state,
+    ...(active ? { active } : {}),
     issued_at: ISSUED,
     expires_at: EXPIRES,
     request_url: `${KRATOS}/self-service/settings/browser`,
@@ -186,7 +192,8 @@ function settings(state: string, nodes: UiNode[], messages?: UiText[]): Settings
       traits: { email: EMAIL },
     },
     ui: {
-      action: `${KRATOS}/self-service/settings?flow=storybook-settings`,
+      // After a success Kratos points the form at a fresh flow [verified-live].
+      action: `${KRATOS}/self-service/settings?flow=${state === "success" ? "storybook-settings-2" : "storybook-settings"}`,
       method: "POST",
       nodes,
       ...(messages ? { messages } : {}),
@@ -237,6 +244,47 @@ export const settingsSaved = settings(
   [passwordInput(), csrf, saveButton],
   [success(1050001, "Your changes have been saved!")],
 );
+
+// Linking an institution account (#263). Kratos's settings flow has a button
+// for every provider it has, `link=<id>`, and `unlink=<id>` once linked
+// [verified-live]; Account security offers only the account's institution's
+// (Demo General Hospital's `demo-general`, stories/fixtures.ts). Both succeed
+// with Kratos's 1050001, the same message a password gets; a link's return is
+// marked `active: "oidc"`, an unlink's answer isn't [verified-live].
+const oidcButton = (action: "link" | "unlink", id: string, label: string) =>
+  node(
+    "oidc",
+    { name: action, type: "submit", value: id },
+    info(
+      action === "link" ? 1050002 : 1050003,
+      `${action === "link" ? "Link" : "Unlink"} ${label}`,
+      { provider: label },
+    ),
+  );
+const otherProvider = oidcButton("link", "demo-kandy", "Demo Kandy");
+const institutionNotLinked = [
+  passwordInput(),
+  csrf,
+  saveButton,
+  oidcButton("link", "demo-general", "Demo General"),
+  otherProvider,
+];
+const institutionLinked = [
+  passwordInput(),
+  csrf,
+  saveButton,
+  oidcButton("unlink", "demo-general", "Demo General"),
+  otherProvider,
+];
+const SAVED = success(1050001, "Your changes have been saved!");
+export const settingsInstitutionNotLinked = settings("show_form", institutionNotLinked);
+export const settingsInstitutionLinked = settings("show_form", institutionLinked);
+/** Back from the institution's sign-in page, linked. */
+export const settingsJustLinked = settings("success", institutionLinked, [SAVED], {
+  active: "oidc",
+});
+/** The answer to an unlink. */
+export const settingsJustUnlinked = settings("success", institutionNotLinked, [SAVED]);
 
 // Login flows (#221), as Kratos sends them for Hydra's challenge.
 const identifierInput = (value?: string) =>

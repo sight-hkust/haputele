@@ -113,6 +113,9 @@ export type KratosProviderStatus = Generated.KratosProviderOut["status"];
 export type SsoDiscovery = Generated.SsoDiscoveryOut;
 export type SsoInstitution = Generated.SsoInstitutionOut;
 export type InstitutionSignInReset = Generated.InstitutionSignInResetOut;
+// Account security's institution (#263): the one of the account whose Kratos
+// session this browser holds, to link or unlink.
+export type KratosSessionInstitution = Generated.KratosSessionInstitution;
 export type SysadminMe = Generated.SysadminMeOut & {
   fullName: string | null;
   contact: string | null;

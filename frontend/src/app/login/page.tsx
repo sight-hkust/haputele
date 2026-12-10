@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type {
   LoginFlow,
@@ -23,7 +24,7 @@ import {
   useRememberedInstitution,
   useSettledEmail,
 } from "@/components/ory/institution-sign-in";
-import { Button } from "@/components/primitives/button";
+import { Button, buttonVariants } from "@/components/primitives/button";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { SectionLabel } from "@/components/primitives/section-label";
 import { AppVersion } from "@/components/shell/app-version";
@@ -39,6 +40,7 @@ import {
   kratosFailure,
   kratosRedirect,
   kratosReplacementFlowId,
+  nodeValue,
   submitFlowId,
   submitFailureMessage,
 } from "@/lib/ory";
@@ -420,15 +422,6 @@ function SignInForm({
 // (which has no colon).
 const PASSWORD = "method:password";
 
-/** The value of the flow's input `name` (the email, the CSRF token), or "". */
-function nodeValue(ui: UiContainer, name: string): string {
-  for (const node of ui.nodes) {
-    const attrs = node.attributes as { name?: unknown; value?: unknown };
-    if (attrs.name === name && typeof attrs.value === "string") return attrs.value;
-  }
-  return "";
-}
-
 // Kratos's info message on a refresh flow [verified-live].
 const CONFIRM_IT_IS_YOU = 1010003;
 // Kratos's generic error, 4000001. After an institution sign-in nobody has
@@ -504,6 +497,9 @@ const REFUSALS: Record<string, Refusal> = {
   identity_unavailable: { title: "Couldn't reach the sign-in service", retry: "Try again" },
   // Its own screen, SsoRequired.
   sso_required: { title: "Sign in with your institution" },
+  // The same, for an account that hasn't linked its institution account yet
+  // (#263): its own screen, SsoLinkNeeded.
+  sso_link_needed: { title: "Link your institution account to continue" },
   // The identity holds an institution link the app didn't accept as the
   // account's (§9.3): only an admin's reset helps.
   sso_link_unrecognised: { title: "Institution sign-in changed" },
@@ -520,6 +516,7 @@ function SignInRefused({
 }) {
   const known = Object.hasOwn(REFUSALS, code) ? code : "sign_in_failed";
   if (known === "sso_required") return <SsoRequired slug={institution} next={next} />;
+  if (known === "sso_link_needed") return <SsoLinkNeeded slug={institution} />;
   const refusal = REFUSALS[known];
   return (
     <LoginLayout
@@ -556,6 +553,46 @@ function SsoRequired({ slug, next }: { slug: string | null; next: string | null 
       }
     >
       <SignInButton next={next} onStart={slug ? () => rememberInstitution(slug) : undefined} />
+    </LoginLayout>
+  );
+}
+
+/**
+ * The account's institution requires its own sign-in, and the account hasn't
+ * linked its institution account yet (never, or since an admin reset it or moved
+ * it): the password was right, but can't sign in (§9.3, #263). The callback left
+ * this browser's Kratos session, so Account security can link the institution
+ * account with it; "Continue with <name>" then signs in.
+ */
+function SsoLinkNeeded({ slug }: { slug: string | null }) {
+  const institutions = useSsoInstitutions({ enabled: slug !== null });
+  const name = slug ? institutions.data?.find((i) => i.slug === slug)?.name : undefined;
+  return (
+    <LoginLayout
+      eyebrow="Sign in"
+      title={name ? `Link your ${name} account to continue` : REFUSALS.sso_link_needed.title}
+      description={
+        name
+          ? `${name} asks you to sign in with your ${name} account, and yours isn't linked to HapuTele yet. Link it now: it takes a minute. Then sign in with “Continue with ${name}”.`
+          : explainError("sso_link_needed")
+      }
+      footer={
+        // This browser still holds their sign-in to Kratos (a shared computer).
+        <>
+          Not you? <NotYou />
+        </>
+      }
+    >
+      <Link
+        href="/settings"
+        className={buttonVariants({ size: "lg", className: "w-full sm:w-fit" })}
+      >
+        Link your account
+        <ArrowRight
+          className="h-4 w-4 transition-transform group-hover:translate-x-1"
+          aria-hidden
+        />
+      </Link>
     </LoginLayout>
   );
 }

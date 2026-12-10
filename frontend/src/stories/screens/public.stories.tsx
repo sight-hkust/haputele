@@ -275,6 +275,24 @@ export const InstitutionStillOfferedAfterAWrongPassword: Story = {
     await canvas.findByRole("button", offered);
   },
 };
+// The callback refused a password where the institution requires its own
+// sign-in, for an account that hasn't linked its institution account yet
+// (#263). It left this browser's Kratos session, so Account security can link.
+export const InstitutionLinkNeeded: Story = {
+  args: { path: "/login?error=sso_link_needed&institution=demo-general-hospital" },
+  parameters: signInScreen("/login"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", {
+      name: "Link your Demo General Hospital account to continue",
+    });
+    await canvas.findByText(/^Demo General Hospital asks you to sign in with your Demo General/);
+    const link = canvas.getByRole("link", { name: /Link your account/ });
+    expect(link).toHaveAttribute("href", "/settings");
+    // A shared computer: whoever's Kratos session this is can end it.
+    await canvas.findByRole("button", { name: "Sign in as someone else" });
+  },
+};
 // The callback refused an institution link the app never accepted as the
 // account's (§9.3): someone else's, or a changed one. Only an admin can help.
 export const InstitutionSignInChanged: Story = {

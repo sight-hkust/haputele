@@ -44,6 +44,7 @@ export { getSessionConsentAppointmentsApptIdConsentGet } from './getSessionConse
 export { getSummaryPdfAppointmentsApptIdSummaryPdfGet } from './getSummaryPdfAppointmentsApptIdSummaryPdfGet'
 export { healthHealthGet } from './healthHealthGet'
 export { inviteNewDoctorDoctorsInvitesPost } from './inviteNewDoctorDoctorsInvitesPost'
+export { kratosSessionInstitutionAuthKratosInstitutionGet } from './kratosSessionInstitutionAuthKratosInstitutionGet'
 export { listAccountsAccountsGet } from './listAccountsAccountsGet'
 export { listAppointmentsAppointmentsGet } from './listAppointmentsAppointmentsGet'
 export { listAttachmentsAppointmentsApptIdAttachmentsGet } from './listAttachmentsAppointmentsApptIdAttachmentsGet'

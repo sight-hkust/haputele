@@ -6,8 +6,17 @@ import { useRouter, useSearchParams } from "next/navigation";
 import type { SettingsFlow, UiText, UpdateSettingsFlowBody } from "@ory/client-fetch";
 import { ArrowRight, LogOut, RotateCw } from "lucide-react";
 
-import { FlowForm, FlowMessages, type FlowFormValues } from "@/components/ory/flow-form";
+import { FlowForm, FlowMessages, Notice, type FlowFormValues } from "@/components/ory/flow-form";
 import { IdentityLoading, IdentityScreen, QuietLink } from "@/components/ory/identity-screen";
+import {
+  InstitutionLink,
+  type InstitutionNode,
+  hasOidcNodes,
+  institutionNodes,
+  institutionResult,
+  nodeKey,
+} from "@/components/ory/institution-link";
+import { rememberInstitution } from "@/components/ory/institution-sign-in";
 import { Button, buttonVariants } from "@/components/primitives/button";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { ApiError } from "@/lib/api";
@@ -25,22 +34,27 @@ import {
   submitFlowId,
   submitFailureMessage,
 } from "@/lib/ory";
+import { useKratosSessionInstitution } from "@/lib/use-api";
 
 // Kratos's settings page (kratos.yml `flows.settings.ui_url`): "Account
-// security". With profile and link methods disabled, the only thing it changes
-// is the password. Kratos also sends "Link <institution>" buttons once an SSO
-// provider is configured (§9); they're hidden until linking is built here
-// (#263), since this page reads every success as a password change. Two ways in:
+// security". It changes the password, and links or unlinks the account's
+// institution account (§9.3, #263): Kratos's flow offers every SSO provider it
+// has, and the page offers only the institution's, which the API names from
+// this browser's Kratos session (GET /auth/kratos/institution). Kratos marks a
+// link or unlink `active: "oidc"`, so its success isn't read as a password
+// change. Two ways in:
 //   - /settings?flow=… : Kratos sent the browser here, usually straight after a
-//     setup or recovery code. Fetch the flow by id.
-//   - /settings        : the topbar link. Create a flow with an AJAX call rather
+//     setup or recovery code, or back from linking at the institution. Fetch
+//     the flow by id.
+//   - /settings        : the topbar link, or /login's "Link your account" after
+//     the callback's `sso_link_needed`. Create a flow with an AJAX call rather
 //     than a navigation: settings needs a session, so the "valid session
 //     detected" trap of §3.6 can't happen, and a signed-out visitor gets a 401
 //     here and a "Sign in" button rather than a bare redirect.
-// Kratos enforces privileged_session_max_age (5 minutes): a password change on
-// an older session gets 403 session_refresh_required, with Kratos's refresh
-// login to follow. /login renders it ("Confirm it's you") and Kratos comes back
-// here afterwards.
+// Kratos enforces privileged_session_max_age (5 minutes): a password change, a
+// link or an unlink on an older session gets 403 session_refresh_required, with
+// Kratos's refresh login to follow. /login renders it ("Confirm it's you") and
+// Kratos comes back here afterwards.
 
 type State =
   | { kind: "loading" }
@@ -53,6 +67,8 @@ type State =
       // The browser may still hold someone else's app session (shared clinic
       // computers), so don't offer "Back to your dashboard": it would be theirs.
       viaCode: boolean;
+      // What this page last submitted, once Kratos answered with this flow.
+      submitted?: "password" | "oidc";
     }
   | { kind: "signed-out" }
   | { kind: "refresh-required" }
@@ -60,6 +76,12 @@ type State =
 
 // Kratos's "you recovered your account, change your password now" message.
 const RECOVERED = 1060001;
+// Kratos's "Your changes have been saved!", on any successful flow. The copy
+// says the password was saved, so a link or unlink gets its own message.
+const SAVED = 1050001;
+// What `pending` holds while the password form submits; `<action>:<provider>`
+// while a link or unlink does.
+const PASSWORD = "method:password";
 
 // Shown above a fresh flow when the old one couldn't be used (copy in error-codes.ts).
 const FLOW_EXPIRED: UiText = {
@@ -95,19 +117,25 @@ function Settings() {
   }, [viaCode, session]);
 
   const show = useCallback(
-    (flow: SettingsFlow, notice?: UiText) => {
-      held.current = flow.id;
+    (flow: SettingsFlow, notice?: UiText, submitted?: "password" | "oidc") => {
+      // An unlink's answer looks like a saved password (state success, no
+      // `active`) [verified-live on v26.2.0], so a reload of it would say
+      // "Password saved". Its URL names the fresh flow Kratos points the form
+      // at instead: a reload shows the form.
+      const urlId = submitted === "oidc" && flow.state === "success" ? submitFlowId(flow) : flow.id;
+      held.current = urlId;
       setState((prev) => ({
         kind: "flow",
         flow,
         notice,
+        submitted,
         version: prev.kind === "flow" ? prev.version + 1 : 0,
         viaCode:
           (prev.kind === "flow" && prev.viaCode) ||
           !!flow.ui.messages?.some((message) => message.id === RECOVERED),
       }));
-      if (new URLSearchParams(window.location.search).get("flow") !== flow.id) {
-        router.replace(`/settings?flow=${encodeURIComponent(flow.id)}`);
+      if (new URLSearchParams(window.location.search).get("flow") !== urlId) {
+        router.replace(`/settings?flow=${encodeURIComponent(urlId)}`);
       }
     },
     [router],
@@ -158,6 +186,7 @@ function Settings() {
   const submit = async (values: FlowFormValues) => {
     if (state.kind !== "flow") return;
     setSubmitError(null);
+    const how = values.method === "oidc" ? "oidc" : "password";
     try {
       const flow = await kratos.updateSettingsFlow({
         flow: submitFlowId(state.flow),
@@ -170,11 +199,11 @@ function Settings() {
       if (flow.state === "success" && flow.return_to && next && "redirect_browser_to" in next) {
         return followKratosRedirect(next.redirect_browser_to);
       }
-      show(flow);
+      show(flow, undefined, how);
     } catch (err) {
       const { status, body } = await kratosFailure(err);
       const id = kratosErrorId(body);
-      if (status === 400 && isKratosFlow(body)) return show(body as SettingsFlow);
+      if (status === 400 && isKratosFlow(body)) return show(body as SettingsFlow, undefined, how);
       if (status === 403 && id === "session_refresh_required") {
         // Kratos's refresh login, rendered by /login, which comes back here.
         // Not for someone who came with a code: they have no password to
@@ -193,6 +222,33 @@ function Settings() {
     }
   };
 
+  // One submission of the flow at a time, whichever way: the password, or a
+  // link or unlink. A second click while one runs is ignored. The ref holds it
+  // between a click and the re-render that disables the other way.
+  const [pending, setPending] = useState<string | null>(null);
+  const pendingRef = useRef<string | null>(null);
+  const once = async (what: string, values: FlowFormValues) => {
+    if (pendingRef.current !== null) return;
+    pendingRef.current = what;
+    setPending(what);
+    try {
+      await submit(values);
+    } finally {
+      pendingRef.current = null;
+      setPending(null);
+    }
+  };
+
+  // The account's institution, asked for only once the flow offers a provider
+  // at all: with SSO off, as in production until an institution is onboarded,
+  // the page asks nothing more than before.
+  const flowShown = state.kind === "flow" ? state.flow : null;
+  const institution = useKratosSessionInstitution(
+    flowShown && hasOidcNodes(flowShown.ui) ? flowShown.identity.id : null,
+  );
+  const dashboard = useDashboard(viaCode);
+  const [leaving, setLeaving] = useState(false);
+
   if (state.kind === "loading") return <IdentityLoading />;
   if (state.kind === "signed-out") return <SignedOut />;
   if (state.kind === "refresh-required") return <RefreshRequired />;
@@ -200,11 +256,41 @@ function Settings() {
 
   const { flow } = state;
   const email = (flow.identity.traits as { email?: string } | null)?.email;
-  const saved = flow.state === "success";
+  const ours = institution.data ?? null;
+  const nodes = ours ? institutionNodes(flow.ui, ours.providerIds) : [];
+  const offered = ours !== null && nodes.length > 0;
+  // A link or unlink succeeded, not a password: what this page submitted, or
+  // for a flow it didn't (back from the institution after a link), Kratos's
+  // `active: "oidc"`. Kratos sets that on a link's return but not on an
+  // unlink's answer, and the message is the same 1050001 [verified-live on v26.2.0].
+  const oidcDone =
+    flow.state === "success" &&
+    (state.submitted ? state.submitted === "oidc" : flow.active === "oidc");
+  const result = offered ? institutionResult(oidcDone, nodes) : null;
+  const saved = flow.state === "success" && !oidcDone;
+  const messages = oidcDone ? flow.ui.messages?.filter((m) => m.id !== SAVED) : flow.ui.messages;
+
+  // No csrf_token: the SDK sends none for this method, and Kratos goes by the
+  // session cookie [verified-live on v26.2.0].
+  const linkOrUnlink = (node: InstitutionNode) =>
+    once(nodeKey(node), { method: "oidc", [node.action]: node.provider });
+  // No app session here (a code, or a sign-in sent to link first): sign in with
+  // the institution now. A fresh sign-in, not this Kratos session's password
+  // one, so the login form offers the institution and asks for no password.
+  const continueWithInstitution = async () => {
+    if (!ours) return;
+    setLeaving(true);
+    // If it can't be ended, the login form asks this session's password and
+    // still offers the institution.
+    await endKratosSession().catch(() => {});
+    rememberInstitution(ours.slug);
+    window.location.assign("/login");
+  };
+
   return (
     <IdentityScreen
       eyebrow="Account security"
-      title={saved ? "Password saved" : "Change your password"}
+      title={saved ? "Password saved" : offered ? "How you sign in" : "Change your password"}
       description={
         email ? (
           <>
@@ -225,12 +311,40 @@ function Settings() {
           <ContinueLink viaCode={state.viaCode} />
         </>
       ) : (
-        <FlowForm
-          key={`${flow.id}-${state.version}`}
-          ui={flow.ui}
-          onSubmit={submit}
-          renderOidc={() => null}
-        />
+        <>
+          {result && ours && (
+            <Notice tone="success">
+              {ours.name} {result}.
+            </Notice>
+          )}
+          <FlowMessages messages={messages} />
+          {offered && ours && (
+            <>
+              <InstitutionLink
+                institution={ours}
+                nodes={nodes}
+                signedIn={dashboard !== null}
+                pending={pending}
+                onSubmit={linkOrUnlink}
+                onContinue={continueWithInstitution}
+                leaving={leaving}
+              />
+              <div className="h-px bg-[var(--border)]" aria-hidden />
+              <h2 className="text-sm font-medium text-[var(--foreground)]">Change your password</h2>
+            </>
+          )}
+          {institution.isError && (
+            <p className="text-sm text-rose-700">{explainError("sso_institution_unavailable")}</p>
+          )}
+          <FlowForm
+            key={`${flow.id}-${state.version}`}
+            ui={flow.ui}
+            onSubmit={(values) => once(PASSWORD, values)}
+            busy={leaving || (pending !== null && pending !== PASSWORD)}
+            hideMessages
+            renderOidc={() => null}
+          />
+        </>
       )}
     </IdentityScreen>
   );
@@ -285,10 +399,10 @@ function SignedOut() {
 }
 
 // The 5-minute privileged window (kratos.yml) closed before the password was
-// saved, for someone who came here with a setup code (anyone else confirms
-// their password on /login instead). They have no password to sign in with:
-// they start over with a code, which needs this session gone first (Kratos
-// won't start a recovery while one is alive).
+// saved (or the institution linked), for someone who came here with a setup
+// code (anyone else confirms their password on /login instead). They have no
+// password to sign in with: they start over with a code, which needs this
+// session gone first (Kratos won't start a recovery while one is alive).
 function RefreshRequired() {
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -296,7 +410,7 @@ function RefreshRequired() {
     <IdentityScreen
       eyebrow="Account security"
       title="Confirm it's you"
-      description={`${kratosErrorText("session_refresh_required", "")} Your password wasn't changed. Sign in again and come back, or start over with a new code.`}
+      description={`${kratosErrorText("session_refresh_required", "")} Nothing was changed. Sign in again and come back, or start over with a new code.`}
     >
       {error && <ErrorBanner>{error}</ErrorBanner>}
       <div className="flex flex-col gap-3 sm:flex-row">

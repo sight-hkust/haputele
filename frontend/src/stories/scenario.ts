@@ -35,6 +35,10 @@ export type ScenarioOptions = {
   sessionConsent?: boolean;
   livekitUnavailable?: boolean;
   captureExpired?: boolean;
+  // Account security's institution (#263): the account whose Kratos session the
+  // browser holds belongs to this one (by slug), whose "SSO required" may be
+  // set. None by default.
+  kratosInstitution?: { slug: string; ssoRequired?: boolean };
 };
 
 // A setup code as the API returns it (#220): shown, unless the request asked
@@ -306,6 +310,22 @@ export function createHandlers(options: ScenarioOptions = {}) {
       }
       if (path === "/auth/kratos/sign-out" && method === "POST")
         return new HttpResponse(null, { status: 204 });
+      // Account security's institution (#263): the Kratos session's account's,
+      // with every provider it has; the page offers those the flow lists.
+      if (path === "/auth/kratos/institution" && method === "GET") {
+        const own = options.kratosInstitution;
+        const institution = own && state.institutions.find((i) => i.slug === own.slug);
+        return json({
+          institution: institution
+            ? {
+                name: institution.name,
+                slug: institution.slug,
+                providerIds: institution.kratosProviders.map((p) => p.id),
+                ssoRequired: own?.ssoRequired ?? institution.ssoRequired,
+              }
+            : null,
+        });
+      }
       // Signing in with an institution (#262): public, and only institutions
       // whose provider the server has ("configured"), each with the first one.
       if (path === "/auth/sso/institutions" && method === "GET") return json(signInChoices());

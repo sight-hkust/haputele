@@ -44,6 +44,7 @@ export { getSessionConsentAppointmentsApptIdConsentGetQueryKey, getSessionConsen
 export { getSummaryPdfAppointmentsApptIdSummaryPdfGetQueryKey, getSummaryPdfAppointmentsApptIdSummaryPdfGetQueryOptions } from './useGetSummaryPdfAppointmentsApptIdSummaryPdfGet'
 export { healthHealthGetQueryKey, healthHealthGetQueryOptions } from './useHealthHealthGet'
 export { inviteNewDoctorDoctorsInvitesPostMutationKey, inviteNewDoctorDoctorsInvitesPostMutationOptions } from './useInviteNewDoctorDoctorsInvitesPost'
+export { kratosSessionInstitutionAuthKratosInstitutionGetQueryKey, kratosSessionInstitutionAuthKratosInstitutionGetQueryOptions } from './useKratosSessionInstitutionAuthKratosInstitutionGet'
 export { listAccountsAccountsGetQueryKey, listAccountsAccountsGetQueryOptions } from './useListAccountsAccountsGet'
 export { listAppointmentsAppointmentsGetQueryKey, listAppointmentsAppointmentsGetQueryOptions } from './useListAppointmentsAppointmentsGet'
 export { listAttachmentsAppointmentsApptIdAttachmentsGetQueryKey, listAttachmentsAppointmentsApptIdAttachmentsGetQueryOptions } from './useListAttachmentsAppointmentsApptIdAttachmentsGet'
