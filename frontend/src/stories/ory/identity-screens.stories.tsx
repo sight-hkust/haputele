@@ -248,6 +248,31 @@ export const UnlinkInstitution: Story = {
     await canvas.findByRole("link", { name: "Back to your dashboard" });
   },
 };
+// An unlink on an older session: the page left for "Confirm it's you", and
+// Kratos finished the unlink before coming back here [verified-live]. The flow
+// doesn't say it was an unlink; the page remembered.
+export const UnlinkedAfterConfirming: Story = {
+  render: () => <SettingsPage />,
+  parameters: identityScreen(
+    "/settings",
+    { flow: flows.settingsJustUnlinked.id },
+    [settingsFlow(flows.settingsJustUnlinked)],
+    { role: "healthworker", kratosInstitution: DEMO_GENERAL },
+  ),
+  beforeEach: () => {
+    sessionStorage.setItem(
+      "haputele.settings.leftWith",
+      JSON.stringify({ flowId: flows.settingsJustUnlinked.id, submitted: "oidc" }),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Demo General Hospital unlinked.");
+    expect(canvas.queryByText(passwordCopy)).toBeNull();
+    // Remembered once.
+    expect(sessionStorage.getItem("haputele.settings.leftWith")).toBeNull();
+  },
+};
 // Where the institution requires its sign-in, only an admin unlinks it
 // ("Reset institution sign-in").
 export const UnlinkHiddenWhenRequired: Story = {

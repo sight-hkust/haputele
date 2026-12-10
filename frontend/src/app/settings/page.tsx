@@ -68,7 +68,7 @@ type State =
       // computers), so don't offer "Back to your dashboard": it would be theirs.
       viaCode: boolean;
       // What this page last submitted, once Kratos answered with this flow.
-      submitted?: "password" | "oidc";
+      submitted?: Submitted;
     }
   | { kind: "signed-out" }
   | { kind: "refresh-required" }
@@ -89,6 +89,34 @@ const FLOW_EXPIRED: UiText = {
   type: "info",
   text: "The settings flow expired, please try again.",
 };
+
+// What the page was submitting when it left for Kratos's refresh login or an
+// institution's sign-in page. Kratos finishes it there and comes back to the
+// flow, already a success, without always saying which it was: a link's return
+// is marked `active: "oidc"`, an unlink finished after a refresh may not be.
+type Submitted = "password" | "oidc";
+const LEFT_WITH = "haputele.settings.leftWith";
+
+function leaveWith(flowId: string, submitted: Submitted) {
+  try {
+    sessionStorage.setItem(LEFT_WITH, JSON.stringify({ flowId, submitted }));
+  } catch {
+    // No storage: the page falls back on Kratos's `active`.
+  }
+}
+
+/** What the page left `flowId` with, once; anything else is forgotten. */
+function cameBackTo(flowId: string): Submitted | undefined {
+  try {
+    const raw = sessionStorage.getItem(LEFT_WITH);
+    sessionStorage.removeItem(LEFT_WITH);
+    const left = raw ? (JSON.parse(raw) as { flowId?: unknown; submitted?: unknown }) : null;
+    if (left?.flowId !== flowId) return undefined;
+    return left.submitted === "password" || left.submitted === "oidc" ? left.submitted : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export default function SettingsPage() {
   return (
@@ -117,7 +145,7 @@ function Settings() {
   }, [viaCode, session]);
 
   const show = useCallback(
-    (flow: SettingsFlow, notice?: UiText, submitted?: "password" | "oidc") => {
+    (flow: SettingsFlow, notice?: UiText, submitted?: Submitted) => {
       // An unlink's answer looks like a saved password (state success, no
       // `active`) [verified-live on v26.2.0], so a reload of it would say
       // "Password saved". Its URL names the fresh flow Kratos points the form
@@ -166,7 +194,10 @@ function Settings() {
       }
       try {
         const flow = await kratos.getSettingsFlow({ id: flowId });
-        if (!cancelled) show(flow);
+        if (!cancelled) {
+          const left = cameBackTo(flow.id);
+          show(flow, undefined, flow.state === "success" ? left : undefined);
+        }
       } catch (err) {
         const { status } = await kratosFailure(err);
         if (cancelled) return;
@@ -186,10 +217,11 @@ function Settings() {
   const submit = async (values: FlowFormValues) => {
     if (state.kind !== "flow") return;
     setSubmitError(null);
-    const how = values.method === "oidc" ? "oidc" : "password";
+    const how: Submitted = values.method === "oidc" ? "oidc" : "password";
+    const posted = submitFlowId(state.flow);
     try {
       const flow = await kratos.updateSettingsFlow({
-        flow: submitFlowId(state.flow),
+        flow: posted,
         updateSettingsFlowBody: values as unknown as UpdateSettingsFlowBody,
       });
       // Settings reached from a sign-in (recovery started on Hydra's login page)
@@ -208,13 +240,20 @@ function Settings() {
         // Kratos's refresh login, rendered by /login, which comes back here.
         // Not for someone who came with a code: they have no password to
         // confirm, so they start over with a new code instead.
+        // Kratos then finishes this submission itself [verified-live].
         const refresh = kratosRedirect(body);
-        if (refresh && !state.viaCode) return followKratosRedirect(refresh);
+        if (refresh && !state.viaCode) {
+          leaveWith(posted, how);
+          return followKratosRedirect(refresh);
+        }
         return setState({ kind: "refresh-required" });
       }
       if (status === 401) return setState({ kind: "signed-out" });
-      if (status === 422 && kratosRedirect(body))
+      // A link: on to the institution's sign-in page, back to this flow.
+      if (status === 422 && kratosRedirect(body)) {
+        leaveWith(posted, how);
         return followKratosRedirect(kratosRedirect(body) as string);
+      }
       // 403 CSRF, 404 or 410: the flow can't be used any more. Nothing was saved.
       if (status === 403 || status === 404 || status === 410)
         return restart(status === 410 ? FLOW_EXPIRED : undefined);
@@ -259,10 +298,10 @@ function Settings() {
   const ours = institution.data ?? null;
   const nodes = ours ? institutionNodes(flow.ui, ours.providerIds) : [];
   const offered = ours !== null && nodes.length > 0;
-  // A link or unlink succeeded, not a password: what this page submitted, or
-  // for a flow it didn't (back from the institution after a link), Kratos's
-  // `active: "oidc"`. Kratos sets that on a link's return but not on an
-  // unlink's answer, and the message is the same 1050001 [verified-live on v26.2.0].
+  // A link or unlink succeeded, not a password: what this page submitted (or
+  // left with, `leaveWith`), else Kratos's `active: "oidc"`. Kratos sets that on
+  // a link's return but not on an unlink's answer, and the message is the same
+  // 1050001 [verified-live on v26.2.0].
   const oidcDone =
     flow.state === "success" &&
     (state.submitted ? state.submitted === "oidc" : flow.active === "oidc");
