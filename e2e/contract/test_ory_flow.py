@@ -56,6 +56,16 @@ def test_sign_in_through_hydra(sysadmin, browsers):
     assert not [name for name, _ in jar if name.startswith("oidc_tx")]
 
 
+def test_a_second_sign_in_is_remembered(healthworker, browsers):
+    """Signing in again on the same browser, without signing out, needs no
+    password: Hydra remembers the login and Kratos's session accepts it."""
+    b = signed_in(browsers, healthworker)
+    again = b.sign_in(healthworker.email, "not-the-password", next_path="/queue")
+    assert not again.password_asked
+    assert again.url == f"{APP}/queue"
+    assert b.me().status_code == 200
+
+
 def test_wrong_password_stays_in_kratos(sysadmin, browsers):
     b = browsers()
     landed = b.sign_in(sysadmin.email, "not-the-password")

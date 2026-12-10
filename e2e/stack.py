@@ -40,8 +40,12 @@ RUN = secrets.token_hex(3)
 _serial = itertools.count(1)
 
 
+# Every address the suite makes is here, which marks a stack it set up.
+E2E_DOMAIN = "e2e.example"
+
+
 def address(name: str) -> str:
-    return f"{name}+{RUN}-{next(_serial)}@e2e.example"
+    return f"{name}+{RUN}-{next(_serial)}@{E2E_DOMAIN}"
 
 
 def password() -> str:
@@ -102,6 +106,8 @@ class _BrowserTransport(httpx.BaseTransport):
                 API + url[len(APP) + len("/api"):],
                 headers=request.headers,
                 content=request.read(),
+                # The client's timeouts travel here.
+                extensions=request.extensions,
             )
             request.headers["host"] = urlsplit(API).netloc
         return self._inner.handle_request(request)
@@ -114,6 +120,8 @@ class _BrowserTransport(httpx.BaseTransport):
 class SignIn:
     """Where a sign-in ended: the app URL it landed on, or the Kratos error."""
     url: str = ""
+    # False when Hydra and Kratos remembered the sign-in and showed no form.
+    password_asked: bool = True
     kratos_status: int | None = None
     kratos_error: dict | None = None
 
@@ -188,13 +196,18 @@ class Browser:
         r = self.api("GET", "/auth/login", params={"next": next_path})
         assert r.status_code in (302, 303, 307), r.text
         url = self.follow(urljoin(APP, r.headers["location"]), until=_leaves(HYDRA_PUBLIC))
-        params = query(url)
-        if "login_challenge" not in params:
-            # Hydra remembered the login and went straight on.
-            return SignIn(url=self.follow(url, until=_in_app))
-        # The login page: a Kratos browser flow for Hydra's challenge.
-        r = self.kratos("GET", "/self-service/login/browser",
-                        params={"login_challenge": params["login_challenge"]})
+        challenge = query(url)["login_challenge"]
+        # The login page navigates to Kratos's flow for the challenge
+        # (frontend/src/app/login/page.tsx), and Kratos answers with a
+        # redirect: back to the page with a flow, or straight on to Hydra
+        # when Hydra remembered the login and Kratos's session accepts it.
+        r = self.http.get(f"{KRATOS_PUBLIC}/self-service/login/browser",
+                          params={"login_challenge": challenge})
+        assert r.status_code in (302, 303), r.text
+        target = urljoin(KRATOS_PUBLIC, r.headers["location"])
+        if not target.startswith(f"{APP}/login?"):
+            return SignIn(url=self.follow(target, until=_in_app), password_asked=False)
+        r = self.kratos("GET", "/self-service/login/flows", params={"id": query(target)["flow"]})
         assert r.status_code == 200, r.text
         flow = r.json()
         r = self.kratos("POST", "/self-service/login", params={"flow": flow["id"]}, json={

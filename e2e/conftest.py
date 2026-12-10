@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 from people import Person, create_account, signed_in
-from stack import API, Browser, Mailpit, address, compose_exec, password, wait_until_ready
+from stack import API, E2E_DOMAIN, Browser, Mailpit, address, compose_exec, password, wait_until_ready
 
 
 @dataclass
@@ -59,6 +59,25 @@ def _emergency_code(email: str) -> tuple[str, str]:
     return code.group(1), link.group(1)
 
 
+def _refuse_a_real_sysadmin() -> None:
+    """The emergency command replaces the sys-admin's identity and email.
+    Do that only to one an earlier run of this suite made, or when told the
+    stack is a throwaway one, never to someone's dev sys-admin."""
+    current = compose_exec("python", "-c", (
+        "from app.database import SessionLocal\n"
+        "from app.services import first_run\n"
+        "print(first_run.sysadmins(SessionLocal())[0].email or '')"
+    )).strip()
+    if current.endswith(f"@{E2E_DOMAIN}") or os.environ.get("E2E_RESET_SYSADMIN") == "1":
+        return
+    pytest.exit(
+        f"This stack is already set up, with sys-admin {current}. The suite would replace "
+        "their password and email. Run it on a fresh stack (`docker compose down -v`, "
+        "or its own COMPOSE_PROJECT_NAME), or set E2E_RESET_SYSADMIN=1 if this one is a "
+        "throwaway.", returncode=2,
+    )
+
+
 @pytest.fixture(scope="session")
 def first_run() -> FirstRun:
     wait_until_ready()
@@ -82,6 +101,7 @@ def first_run() -> FirstRun:
                 f"{API}/setup/verify-token", json={"token": token}, timeout=10,
             ).status_code
             return run
+        _refuse_a_real_sysadmin()
         code, link = _emergency_code(email)
         browser.redeem_setup_code(link, code, secret)
         landed = browser.sign_in(email, secret).url
