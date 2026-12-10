@@ -652,6 +652,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
   - first-run setup: claim, setup code, sign-in through Kratos, the checklist;
   - a cross-origin POST being rejected;
   - the SSO cases in §9.4.
+  - **Done (#254), except the SSO cases, which come with SSO-1:** `e2e/browser/`, Python Playwright on the contract tests' harness, run by the `browser` job of `.github/workflows/e2e.yml` with the frontend built against `http://localhost:4433` (`docs/E2E.md`). People are made over HTTP; each test drives the pages only for what it checks. A refused sign-in ends the Kratos and Hydra sessions behind it, so an approved doctor signs in with the form again. The cross-origin POST is tried from another site (SameSite=Lax keeps the cookie off: 401) and from another port of localhost, the same site (the Origin check: 403 `csrf_failed`).
 
 ---
 

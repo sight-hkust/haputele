@@ -29,7 +29,8 @@ def test_first_run_setup(first_run):
     """The setup token names the sys-admin, who signs in through Kratos;
     that first sign-in completes setup and retires the token (§3.8, D29)."""
     if not first_run.fresh:
-        pytest.skip("the stack was claimed before this run; start from `docker compose down -v`")
+        pytest.skip("the stack was claimed before this test, by an earlier run or the setup "
+                    "wizard in browser/; start from `docker compose down -v`")
     assert first_run.states == ["unclaimed", "claimed", "ready"]
     claim = first_run.claim
     assert claim["email"] == first_run.sysadmin.email
