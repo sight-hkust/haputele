@@ -164,7 +164,7 @@ class Browser:
         return None
 
     def api(self, method: str, path: str, **kwargs) -> httpx.Response:
-        headers = kwargs.pop("headers", {})
+        headers = dict(kwargs.pop("headers", None) or {})
         csrf = self.cookie("csrf_token")
         if csrf and method.upper() not in ("GET", "HEAD"):
             headers["X-CSRF-Token"] = csrf
@@ -334,7 +334,10 @@ def _epoch(stamp: str) -> float:
 
 
 def wait_until_ready(timeout: float = 180) -> None:
-    """Wait for the api and for Kratos and Hydra as the api sees them."""
+    """Wait for the api, for Kratos and Hydra as the api sees them, and for
+    their public APIs. Once setup is done the api stops reporting on Kratos
+    and Hydra, so a stack whose Kratos or Hydra just restarted is ready only
+    when they answer themselves."""
     deadline = time.time() + timeout
     last = ""
     while time.time() < deadline:
@@ -344,8 +347,15 @@ def wait_until_ready(timeout: float = 180) -> None:
             if r.status_code == 200 and (
                 body["state"] == "ready" or (body.get("kratosReady") and body.get("oidcClientReady"))
             ):
-                return
-            last = r.text
+                for service in (KRATOS_PUBLIC, HYDRA_PUBLIC):
+                    r = httpx.get(f"{service}/health/ready", timeout=5)
+                    if r.status_code != 200:
+                        last = f"{service}/health/ready answered {r.status_code}: {r.text}"
+                        break
+                else:
+                    return
+            else:
+                last = r.text
         except (httpx.HTTPError, ValueError) as exc:
             last = repr(exc)
         time.sleep(2)
