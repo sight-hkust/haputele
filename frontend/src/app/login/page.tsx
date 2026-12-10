@@ -27,6 +27,7 @@ import {
   kratosRedirect,
   kratosReplacementFlowId,
   submitFlowId,
+  submitFailureMessage,
 } from "@/lib/ory";
 import { useSetupStatus } from "@/lib/use-api";
 
@@ -253,7 +254,7 @@ function KratosLogin({ flowId }: { flowId: string }) {
       // The right password for a disabled identity [verified-live]: say so,
       // as the API's gate would (only the account's owner gets this far).
       if (status === 401) return setSubmitError(explainError("account_disabled"));
-      setSubmitError(status === 0 ? explainError("network_error") : explainError("request_failed"));
+      setSubmitError(submitFailureMessage(status));
     }
   };
 

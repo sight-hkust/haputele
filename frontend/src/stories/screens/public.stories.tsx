@@ -50,6 +50,24 @@ export const WrongPassword: Story = {
     await canvas.findByText("Incorrect email or password. Try again.");
   },
 };
+// Caddy's per-IP limit on sign-in POSTs (plan §3.7): a 429 with no body.
+export const SignInRateLimited: Story = {
+  args: { path: `/login?flow=${flows.signIn.id}` },
+  parameters: signInScreen("/login", [
+    loginFlow(flows.signIn),
+    http.post(
+      `${K}/self-service/login`,
+      () => new HttpResponse(null, { status: 429, headers: { "Retry-After": "60" } }),
+    ),
+  ]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByLabelText("Email"), flows.EMAIL);
+    await userEvent.type(canvas.getByLabelText("Password", { exact: true }), "a-long-passphrase");
+    await userEvent.click(canvas.getByRole("button", { name: /^Sign in$/ }));
+    await canvas.findByText("Too many attempts from here. Wait a minute, then try again.");
+  },
+};
 export const ConfirmItsYouAfterSetupCode: Story = {
   args: { path: `/login?flow=${flows.signInConfirm.id}` },
   parameters: signInScreen("/login", [loginFlow(flows.signInConfirm)]),

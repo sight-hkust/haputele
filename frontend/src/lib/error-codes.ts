@@ -125,6 +125,9 @@ const MESSAGES: Record<string, string> = {
     "This account has records attached to it and can't be deleted. Disable it instead to block sign-in while keeping its history.",
   network_error: "Couldn't reach the server. Check your connection and try again.",
   request_failed: "Something went wrong. Try again.",
+  // Caddy's rate limits on sign-in, recovery and password changes (plan §3.7).
+  // A clinic shares one address, so "from here", not "you".
+  too_many_attempts: "Too many attempts from here. Wait a minute, then try again.",
   // Generic server-side errors — shown when the backend doesn't return a
   // recognisable domain code (e.g. unhandled exception or schema mismatch).
   internal_error: "Something went wrong on the server. Try again in a moment.",

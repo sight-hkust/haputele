@@ -23,6 +23,7 @@ import {
   kratosRedirect,
   endKratosSession,
   submitFlowId,
+  submitFailureMessage,
 } from "@/lib/ory";
 
 // Kratos's settings page (kratos.yml `flows.settings.ui_url`): "Account
@@ -186,7 +187,7 @@ function Settings() {
       // 403 CSRF, 404 or 410: the flow can't be used any more. Nothing was saved.
       if (status === 403 || status === 404 || status === 410)
         return restart(status === 410 ? FLOW_EXPIRED : undefined);
-      setSubmitError(status === 0 ? explainError("network_error") : explainError("request_failed"));
+      setSubmitError(submitFailureMessage(status));
     }
   };
 
