@@ -19,11 +19,13 @@ audit trails. The email is the login identifier, and can change.
 """
 from __future__ import annotations
 
+import enum
 import logging
 import re
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import Literal
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -31,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Account, Doctor
 from .identity import IdentityConflict, IdentityError, IdentityProvider, IdentityRecord
+from .institutions import institution_for_email
 
 
 _logger = logging.getLogger("haputele.accounts")
@@ -51,6 +54,15 @@ _MAX_ATTEMPTS = 5
 # The unique indexes a duplicate login email trips: 0020's on accounts and
 # 0014's on live doctors.
 _EMAIL_INDEXES = frozenset({"accounts_email_key", "doctor_one_live_email_idx"})
+
+
+class _Default(enum.Enum):
+    FROM_EMAIL = enum.auto()
+
+
+# `add_account`'s default institution: the one whose domains include the
+# email's, if any (#261).
+FROM_EMAIL = _Default.FROM_EMAIL
 
 
 class EmailTaken(Exception):
@@ -127,16 +139,23 @@ def add_account(
     kratos_identity_id: uuid.UUID | None = None,
     full_name: str | None = None,
     contact: str | None = None,
+    institution_id: uuid.UUID | None | Literal[_Default.FROM_EMAIL] = FROM_EMAIL,
 ) -> Account:
     """Insert an account with a username derived from `email`, and flush it.
 
-    New accounts pass the identity from `new_identity`.
+    New accounts pass the identity from `new_identity`. Unless the caller
+    names an institution, or None, the account belongs to the one whose
+    email domains include its email's (#261): doctors, whom only their
+    invite or an admin's form creates, get theirs this way.
 
     Each attempt runs in a savepoint, so losing a race for the username
     retries with the next suffix instead of failing the request, and the
     caller's transaction survives. Raises `EmailTaken` if another account
     holds `email`. The caller commits.
     """
+    if institution_id is FROM_EMAIL:
+        match = institution_for_email(db, email)
+        institution_id = match.id if match is not None else None
     for _ in range(_MAX_ATTEMPTS):
         account = Account(
             username=derive_username(db, email),
@@ -145,6 +164,7 @@ def add_account(
             kratos_identity_id=kratos_identity_id,
             full_name=full_name,
             contact=contact,
+            institution_id=institution_id,
         )
         try:
             with db.begin_nested():

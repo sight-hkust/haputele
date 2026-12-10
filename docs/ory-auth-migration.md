@@ -863,6 +863,12 @@ SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
 
 - **Identity schema:** unchanged.
 - **App DB:** a new `institutions` table (`id, name, slug, email_domains, kratos_provider_ids, sso_required`) and `accounts.institution_id`, in the next Alembic revision (`0025` as of SSO-1).
+- **Done (#261): the registry.**
+  - Alembic `0025_institutions`: the table (name unique ignoring case, a url-safe unique slug, lowercased domains, `sso_required` only with a provider) and `accounts.institution_id`, `ON DELETE RESTRICT`. The downgrade drops both.
+  - `services/institutions.py` holds the rules: an email domain, and a provider ID (D20), each belong to one institution at most, checked under an advisory lock since arrays can't carry a unique index; domains are validated as the part after an email's `@`; deleting an institution accounts belong to is 409 `institution_in_use`. Changes are recorded in `auth_events` (`institution_created`, `_updated`, `_deleted`, and `account_institution_changed`), since they decide how accounts sign in.
+  - `/institutions`: the sys-admin creates, edits and deletes; admins and the sys-admin list. Each provider ID carries a `status`: `configured` if a new API login flow (`GET /self-service/login/api` on Kratos's public API) lists it as an `oidc` node [verified-live on v26.2.0], `not_configured` if not, `unknown` if Kratos doesn't answer. The reading is cached for 30 seconds (5 after a failure).
+  - Accounts: `add_account` gives a new account the institution whose domains include its email's, exact domains only, unless the caller names one or none: operating accounts, legacy doctors and onboarded doctors alike. Whoever manages an operating account sets or clears it (`institutionId` on create and PATCH), and the roster shows it. Changing the email doesn't change it. A doctor's institution isn't editable yet.
+  - UI: a sys-admin Institutions screen, the institution on the account forms and roster, and "Connect institutions (optional)" on the getting-started checklist.
 - **Discovery:**
   - `GET /auth/sso/discover?email=`;
   - `/login` shows "Continue with <institution>", which submits `method=oidc`, `provider=<id>` and `upstream_parameters.login_hint`;

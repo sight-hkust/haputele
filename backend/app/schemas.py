@@ -1,3 +1,4 @@
+import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, Optional, Union
@@ -83,6 +84,13 @@ class SetupCodeOut(BaseModel):
     link: str | None = None
     emailedTo: str | None = None
     expiresAt: datetime
+
+
+class InstitutionRef(BaseModel):
+    """The institution an account belongs to (#261), as the account forms
+    and roster show it."""
+    id: uuid.UUID
+    name: str
 
 
 # ── Doctors ───────────────────────────────────────────────────────────
