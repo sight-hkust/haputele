@@ -11,7 +11,9 @@ import type {
   AttachmentMeta,
   AccountRosterEntry,
   Institution,
+  InstitutionReadiness,
   InstitutionRef,
+  InstitutionSignInState,
 } from "@/types/api";
 import * as fixtures from "./fixtures";
 import { demoMedicationsXlsx, demoPdf, demoPrescriptionZip } from "./downloads";
@@ -40,6 +42,12 @@ export type ScenarioOptions = {
   // set. None by default.
   // `providerIds` overrides the institution's own (one with two providers).
   kratosInstitution?: { slug: string; ssoRequired?: boolean; providerIds?: string[] };
+  // Whether each person (by username) has linked their institution account
+  // (#273); "linked" unless named. A reset leaves them "not_linked".
+  signInStates?: Record<string, InstitutionSignInState>;
+  // Asking for someone's (by username) fails with this status and error code
+  // instead: a refusal (403, 404), or the server failing (5xx).
+  signInErrors?: Record<string, { status: number; code: string }>;
 };
 
 // A setup code as the API returns it (#220): shown, unless the request asked
@@ -198,6 +206,42 @@ export function createHandlers(options: ScenarioOptions = {}) {
       .slice(0, 1)
       .map((p) => p.id),
   });
+  // Whether someone has linked their institution account (#273): null for no
+  // institution, like the server.
+  const signInStates = new Map(Object.entries(options.signInStates ?? {}));
+  const signInState = (entry: AccountRosterEntry | undefined) =>
+    entry?.institution ? (signInStates.get(entry.username) ?? "linked") : null;
+  const signInAnswer = (entry: AccountRosterEntry | undefined) => {
+    const failure = entry ? options.signInErrors?.[entry.username] : undefined;
+    return failure
+      ? errorResponse(failure.code, failure.status)
+      : HttpResponse.json({ state: signInState(entry) });
+  };
+  const resetSignIn = (entry: AccountRosterEntry | undefined) => {
+    if (entry) signInStates.set(entry.username, "not_linked");
+    return institutionSignInReset(entry?.institution?.id);
+  };
+  // How many of an institution's people have linked (#273). Like the
+  // server, those who can't sign in (disabled, a deactivated doctor, or not
+  // set up yet) are counted apart.
+  const readiness = (institution: Institution): InstitutionReadiness => {
+    const members = state.accounts.filter((a) => a.institution?.id === institution.id);
+    const states = members
+      .filter((a) => !a.disabledAt && a.doctorActive !== false)
+      .map((a) => signInState(a))
+      .filter((s) => s !== "not_set_up");
+    const count = (s: InstitutionSignInState) => states.filter((x) => x === s).length;
+    return {
+      people: states.length,
+      checked: states.length,
+      linked: count("linked"),
+      notLinked: count("not_linked"),
+      needsReset: count("needs_reset"),
+      unknown: count("unknown"),
+      notCounted: members.length - states.length,
+      partial: count("unknown") > 0,
+    };
+  };
   // An account's institution as the roster shows it, or none.
   const institutionRef = (id: unknown): InstitutionRef | null => {
     const institution = state.institutions.find((i) => i.id === id);
@@ -468,7 +512,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
       if ((path === "/doctors/me/signature" || path === "/doctors/me/stamp") && method === "GET")
         return imageResponse(fixtures.demoSignature);
       const doctorMatch = path.match(
-        /^\/doctors\/(\d+|me)(?:\/(approve|reject|invites|reset-password|reset-institution-sign-in|reinvite-reapply|purge))?$/,
+        /^\/doctors\/(\d+|me)(?:\/(approve|reject|invites|reset-password|reset-institution-sign-in|institution-sign-in|reinvite-reapply|purge))?$/,
       );
       if (doctorMatch) {
         const id = doctorMatch[1] === "me" ? 1 : Number(doctorMatch[1]);
@@ -515,7 +559,9 @@ export function createHandlers(options: ScenarioOptions = {}) {
         if (["invites", "reset-password"].includes(action ?? "") && method === "POST")
           return json(setupCode(doctor.email, (await body()).emailSetupCode));
         if (action === "reset-institution-sign-in" && method === "POST")
-          return json(institutionSignInReset(doctorAccount?.institution?.id));
+          return json(resetSignIn(doctorAccount));
+        if (action === "institution-sign-in" && method === "GET")
+          return signInAnswer(doctorAccount);
         if (action === "reinvite-reapply" && method === "POST")
           return new HttpResponse(null, { status: 204 });
         if (method === "DELETE") {
@@ -857,7 +903,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
         return json({ ...entry, setup });
       }
       const accountMatch = path.match(
-        /^\/accounts\/([^/]+)(?:\/(disable|enable|reset-password|reset-institution-sign-in))?$/,
+        /^\/accounts\/([^/]+)(?:\/(disable|enable|reset-password|reset-institution-sign-in|institution-sign-in))?$/,
       );
       if (accountMatch) {
         const entry = state.accounts.find(
@@ -877,7 +923,9 @@ export function createHandlers(options: ScenarioOptions = {}) {
         if (method === "POST" && accountMatch[2] === "reset-password")
           return json(setupCode(entry.email, (await body()).emailSetupCode));
         if (method === "POST" && accountMatch[2] === "reset-institution-sign-in")
-          return json(institutionSignInReset(entry.institution?.id));
+          return json(resetSignIn(entry));
+        if (method === "GET" && accountMatch[2] === "institution-sign-in")
+          return signInAnswer(entry);
         if (method === "POST") {
           entry.disabledAt = accountMatch[2] === "disable" ? new Date().toISOString() : null;
           return json(entry);
@@ -916,6 +964,12 @@ export function createHandlers(options: ScenarioOptions = {}) {
         };
         state.institutions.push(institution);
         return json(institution, { status: 201 });
+      }
+      const readinessMatch = path.match(/^\/institutions\/([^/]+)\/readiness$/);
+      if (readinessMatch && method === "GET") {
+        const institution = state.institutions.find((i) => i.id === readinessMatch[1]);
+        if (!institution) return errorResponse("institution_not_found", 404);
+        return json(readiness(institution));
       }
       const institutionMatch = path.match(/^\/institutions\/([^/]+)$/);
       if (institutionMatch) {

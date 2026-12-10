@@ -1,7 +1,17 @@
 "use client";
 
 import { useId, useState } from "react";
-import { AlertTriangle, ChevronRight, Landmark, Plus, Trash2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  Landmark,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
 
 import { Section } from "@/components/sysadmin/account-sections";
 import { Button } from "@/components/primitives/button";
@@ -13,11 +23,17 @@ import { Modal } from "@/components/primitives/modal";
 import { PageHeader } from "@/components/primitives/page-header";
 import { cn } from "@/lib/cn";
 import { explainError } from "@/lib/error-codes";
-import { institutionErrorText, normalizeDomain, PROVIDER_STATUS_LABEL } from "@/lib/institutions";
+import {
+  institutionErrorText,
+  normalizeDomain,
+  PROVIDER_STATUS_LABEL,
+  readinessText,
+} from "@/lib/institutions";
 import { isPublicProviderEmail } from "@/lib/login-email";
 import {
   useCreateInstitution,
   useDeleteInstitution,
+  useInstitutionReadiness,
   useInstitutions,
   useUpdateInstitution,
 } from "@/lib/use-api";
@@ -349,12 +365,15 @@ function InstitutionForm({
           </span>
         </label>
         {institution && !institution.ssoRequired && ssoRequired ? (
-          // Saving ends their sessions (#262), so a password sign-in from
-          // before can't outlast the requirement.
-          <Warning>
-            Everyone at {name.trim() || institution.name} will be signed out and must sign in with{" "}
-            {name.trim() || institution.name}.
-          </Warning>
+          <>
+            {/* Saving ends their sessions (#262), so a password sign-in from
+                before can't outlast the requirement. */}
+            <Warning>
+              Everyone at {name.trim() || institution.name} will be signed out and must sign in with{" "}
+              {name.trim() || institution.name}.
+            </Warning>
+            <Readiness institution={institution} name={name.trim() || institution.name} />
+          </>
         ) : null}
         {ssoRequired && notOnServer.length > 0 ? (
           <Warning>
@@ -378,6 +397,63 @@ function InstitutionForm({
       </form>
 
       {institution ? <DeleteInstitution institution={institution} onDeleted={onDone} /> : null}
+    </div>
+  );
+}
+
+// Who at the institution has linked their institution account (#273), shown
+// as the requirement is about to go on. The server asks Kratos about each of
+// its people for this, so it's asked only then.
+function Readiness({ institution, name }: { institution: Institution; name: string }) {
+  const readiness = useInstitutionReadiness(institution.id);
+  const { data, error } = readiness;
+  if (readiness.isPending)
+    return (
+      <p role="status" className="text-xs text-[var(--muted-foreground)]">
+        Checking who has linked their {name} account…
+      </p>
+    );
+  // A refusal (403, 404) says why; looking again won't change it. The server
+  // or the network failing may pass.
+  const refused =
+    error && error.status >= 400 && error.status < 500 ? explainError(error.error) : null;
+  const lines = data
+    ? readinessText(data, name)
+    : [refused ?? `Couldn't check who has linked their ${name} account.`];
+  const ready = data !== undefined && data.people > 0 && data.linked === data.people;
+  const retry = !refused && (!data || data.unknown > 0);
+  const Icon = ready ? CheckCircle2 : Users;
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs",
+        ready
+          ? "border-emerald-200 bg-emerald-50/60 text-emerald-800"
+          : "border-amber-200 bg-amber-50/60 text-amber-800",
+      )}
+    >
+      <Icon className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+      <div className="flex flex-col gap-0.5">
+        <p className="font-medium">{lines[0]}</p>
+        {lines.slice(1).map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+        {retry ? (
+          <div className="mt-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => readiness.refetch()}
+              disabled={readiness.isFetching}
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+              {readiness.isFetching ? "Checking…" : "Check again"}
+            </Button>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

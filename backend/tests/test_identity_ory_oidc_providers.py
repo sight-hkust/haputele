@@ -7,8 +7,9 @@ an `oidc` node, `attributes.name == "provider"`, `attributes.value == <id>`
 public API and reads them.
 
 An identity's links are its `oidc` credential's identifiers,
-`<provider>:<subject>` [verified-live, SSO-1a], read from the admin API.
-No database.
+`<provider>:<subject>` [verified-live, SSO-1a], read from the admin API:
+one identity's (`oidc_links`), or many at once from the admin list
+filtered by `ids` (`oidc_links_by_identity`, #273). No database.
 """
 import uuid
 
@@ -185,3 +186,110 @@ def test_ends_the_one_hydra_login_session_a_sid_names():
 def test_hydra_not_answering_is_unavailable():
     with pytest.raises(IdentityUnavailable):
         provider(Recorder(httpx.ConnectError("refused"))).end_login_session("a-sid")
+
+
+# ── many identities' links at once (#273) ───────────────────────────
+
+
+def _listed(identity_id, **credentials):
+    """An identity as the admin list gives it with `include_credential`:
+    every credential's identifiers, the named one's config only."""
+    body = _identity(**credentials)
+    body["id"] = str(identity_id)
+    return body
+
+
+class Pages:
+    """Answers each list request with the identities it names by `ids`,
+    from `bodies`, unless `respond` answers instead."""
+
+    def __init__(self, bodies, respond=None):
+        self.bodies = {b["id"]: b for b in bodies}
+        self.respond = respond
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request):
+        self.requests.append(request)
+        if self.respond is not None:
+            answer = self.respond(request)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        wanted = request.url.params.get_list("ids")
+        return httpx.Response(200, json=[self.bodies[i] for i in wanted if i in self.bodies])
+
+
+def test_lists_the_links_of_many_identities_in_one_call():
+    a, b, gone = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    rec = Pages([
+        _listed(a, oidc={"type": "oidc", "identifiers": ["dev-clinic:a"]}),
+        _listed(b),
+    ])
+    assert provider(rec).oidc_links_by_identity([a, b, gone]) == {
+        a: ["dev-clinic:a"], b: [], gone: [],
+    }
+    (request,) = rec.requests
+    assert (request.method, str(request.url).split("?")[0]) == ("GET", f"{KRATOS}/admin/identities")
+    assert request.url.params.get_list("ids") == [str(a), str(b), str(gone)]
+    # `code`: every credential's identifiers come with it, and only the
+    # code credential's config, not the password hash or upstream tokens
+    # [verified-live on v26.2.0].
+    assert request.url.params.get_list("include_credential") == ["code"]
+    assert request.url.params["page_size"] == "3"
+
+
+def test_asks_a_hundred_at_a_time():
+    ids = [uuid.uuid4() for _ in range(250)]
+    rec = Pages([_listed(i) for i in ids])
+    assert provider(rec).oidc_links_by_identity(ids) == {i: [] for i in ids}
+    assert [len(r.url.params.get_list("ids")) for r in rec.requests] == [100, 100, 50]
+    assert [r.url.params["page_size"] for r in rec.requests] == ["100", "100", "50"]
+
+
+def test_asks_about_each_identity_once_and_nothing_for_nobody():
+    a = uuid.uuid4()
+    rec = Pages([_listed(a)])
+    assert provider(rec).oidc_links_by_identity([a, a]) == {a: []}
+    assert rec.requests[0].url.params.get_list("ids") == [str(a)]
+    rec = Pages([])
+    assert provider(rec).oidc_links_by_identity([]) == {}
+    assert rec.requests == []
+
+
+def test_follows_the_next_page():
+    a, b = uuid.uuid4(), uuid.uuid4()
+
+    def respond(request):
+        if "page_token" not in request.url.params:
+            return httpx.Response(
+                200, json=[_listed(a, oidc={"identifiers": ["dev-clinic:a"]})],
+                headers={"Link": f'</admin/identities?ids={a}&ids={b}&include_credential=code'
+                                 f'&page_size=1&page_token={a}>; rel="next"'},
+            )
+        return httpx.Response(200, json=[_listed(b, oidc={"identifiers": ["dev-clinic:b"]})])
+
+    rec = Pages([], respond)
+    assert provider(rec).oidc_links_by_identity([a, b]) == {
+        a: ["dev-clinic:a"], b: ["dev-clinic:b"],
+    }
+    assert len(rec.requests) == 2
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(500, json={"error": {}}),
+    httpx.Response(200, text="<html>"),
+    httpx.Response(200, json={"id": "not-a-list"}),
+    httpx.Response(200, json=["not-an-identity"]),
+    # The credentials weren't listed: links can't be told from none.
+    httpx.Response(200, json=[{"id": str(IDENTITY), "credentials": None}]),
+    httpx.Response(200, json=[{"id": str(IDENTITY), "credentials": {
+        "oidc": {"identifiers": ["dev-clinic:a"]},
+    }}]),
+    httpx.Response(200, json=[{"credentials": {"password": {}}}]),
+    httpx.Response(200, json=[_listed(IDENTITY, oidc={"identifiers": "dev-clinic:a"})]),
+    httpx.ConnectError("refused"),
+], ids=["500", "not-json", "not-a-list", "not-an-identity", "no-credentials",
+        "no-password-credential", "no-id", "identifiers-a-string", "down"])
+def test_a_kratos_that_doesnt_list_properly_has_no_links_to_give(answer):
+    with pytest.raises(IdentityUnavailable):
+        provider(Pages([], lambda request: answer)).oidc_links_by_identity([IDENTITY])

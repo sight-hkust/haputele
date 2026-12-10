@@ -59,7 +59,13 @@ from ..models import (
     Institution,
     QueueEntry,
 )
-from ..schemas import InstitutionRef, InstitutionSignInResetOut, SetupCodeIn, SetupCodeOut
+from ..schemas import (
+    InstitutionRef,
+    InstitutionSignInOut,
+    InstitutionSignInResetOut,
+    SetupCodeIn,
+    SetupCodeOut,
+)
 from ..services import auth_events, institutions, setup_codes
 from ..services.accounts import (
     FROM_EMAIL,
@@ -540,6 +546,21 @@ def reset_institution_sign_in(
     account = _manageable_account(db, username, user)
     removed = institutions.reset_sign_in(db, idp, account, actor=user.username)
     return InstitutionSignInResetOut(removedProviders=removed)
+
+
+@router.get("/{username}/institution-sign-in", response_model=InstitutionSignInOut)
+def get_institution_sign_in(
+    username: str,
+    db: Session = Depends(db_dep),
+    user: CurrentUser = Depends(admin_or_sysadmin),
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> InstitutionSignInOut:
+    """Whether an operating account has linked its institution account
+    (#273), for whoever manages it: one Kratos call, `unknown` if Kratos
+    doesn't answer. Asked for apart from the roster, which would need a
+    call per account."""
+    account = _manageable_account(db, username, user)
+    return InstitutionSignInOut(state=institutions.sign_in_state(db, idp, account))
 
 
 def _account_is_referenced(db: Session, username: str) -> bool:
