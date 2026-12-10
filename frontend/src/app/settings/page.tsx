@@ -28,7 +28,9 @@ import {
 
 // Kratos's settings page (kratos.yml `flows.settings.ui_url`): "Account
 // security". With profile and link methods disabled, the only thing it changes
-// is the password (SSO links come later, §9). Two ways in:
+// is the password. Kratos also sends "Link <institution>" buttons once an SSO
+// provider is configured (§9); they're hidden until linking is built here
+// (#263), since this page reads every success as a password change. Two ways in:
 //   - /settings?flow=… : Kratos sent the browser here, usually straight after a
 //     setup or recovery code. Fetch the flow by id.
 //   - /settings        : the topbar link. Create a flow with an AJAX call rather
@@ -223,7 +225,12 @@ function Settings() {
           <ContinueLink viaCode={state.viaCode} />
         </>
       ) : (
-        <FlowForm key={`${flow.id}-${state.version}`} ui={flow.ui} onSubmit={submit} />
+        <FlowForm
+          key={`${flow.id}-${state.version}`}
+          ui={flow.ui}
+          onSubmit={submit}
+          renderOidc={() => null}
+        />
       )}
     </IdentityScreen>
   );

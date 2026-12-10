@@ -324,8 +324,8 @@ export const signInConfirm = login(
 );
 
 /**
- * Not produced by our config yet: a login flow with the institution buttons SSO
- * will add (§9), to show FlowForm's `oidc` seam, and 4000006.
+ * A login flow with institution buttons (§9), as dev's `dev-clinic` provider
+ * produces (#264), to show FlowForm's `oidc` seam, and 4000006.
  */
 export const loginWithInstitutions = {
   id: "storybook-login",

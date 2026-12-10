@@ -57,8 +57,11 @@ export function FlowForm({
   onSubmit: (values: FlowFormValues) => Promise<void>;
   /**
    * Seam for institutional SSO (§9): the flow's `oidc` group, one submit button
-   * per provider (`name=provider`, `value=<id>`). Not enabled yet; when it is,
-   * pass branded institution buttons here. They submit through this form.
+   * per provider (`name=provider`, `value=<id>` on login, `link=<id>` in
+   * settings). Kratos sends them once a provider is configured (dev:
+   * docker-compose.sso.yml). Pass branded institution buttons here, or null to
+   * hide them. They submit through this form, after the primary action and an
+   * "or", so Enter still submits the primary action.
    */
   renderOidc?: (nodes: InputNode[]) => ReactNode;
   /** The page shows the flow-level messages itself (e.g. above a heading). */
@@ -81,6 +84,9 @@ export function FlowForm({
     );
   const focusTarget =
     fields.find((node) => node.messages.some((m) => m.type === "error")) ?? fields[0];
+  // After the actions: implicit submission (Enter in a field) uses the form's
+  // first submit button, which must stay the primary action, not a provider.
+  const sso = oidc.length > 0 ? renderOidc(oidc) : null;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -117,7 +123,6 @@ export function FlowForm({
           value={String(node.attributes.value ?? "")}
         />
       ))}
-      {oidc.length > 0 && <div className="flex flex-col gap-2">{renderOidc(oidc)}</div>}
       {fields.map((node) => (
         <FlowField
           key={node.attributes.name}
@@ -128,7 +133,23 @@ export function FlowForm({
         />
       ))}
       {actions.length > 0 && <ActionButtons nodes={actions} pending={pending} />}
+      {sso != null && sso !== false && (
+        <>
+          <OrDivider />
+          <div className="flex flex-col gap-2">{sso}</div>
+        </>
+      )}
     </form>
+  );
+}
+
+function OrDivider() {
+  return (
+    <div className="flex items-center gap-3 text-xs text-[var(--muted-foreground)]">
+      <span className="h-px flex-1 bg-[var(--border)]" aria-hidden />
+      or
+      <span className="h-px flex-1 bg-[var(--border)]" aria-hidden />
+    </div>
   );
 }
 

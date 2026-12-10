@@ -840,13 +840,13 @@ SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
 - An institution whose identity provider speaks only SAML can't use SSO. Its staff sign in with email and password like everyone else.
 - Entra ID, Google Workspace, Okta and AD FS all offer OIDC [inferred]. Academic federations such as eduGAIN are SAML-based, so institutions that only federate that way are out.
 - Ruled out with SAML: Ory Polis as a SAML bridge, the Ory Enterprise License, and Ory Network organizations.
-- **Onboarding an institution:** register an app in its IdP, add a provider entry and its secret (deployed into `kratos.yml`), deploy, and add an app `institutions` row.
+- **Onboarding an institution:** register an app in its IdP, add a provider entry and its secret (deployed into `kratos.yml`), deploy, and add an app `institutions` row. Runbook: [`docs/runbooks/ory-sso-onboarding.md`](runbooks/ory-sso-onboarding.md).
 - **One provider per institution (D20).** Its issuer is the institution's own tenant: for Entra, `microsoft` with `microsoft_tenant: <tenant id>`, not `organizations` or `common`. A multi-tenant provider would accept anyone with an account at any tenant, and `amr` can't tell them apart (§9.3). Google has no per-tenant issuer, so a personal Google account could be linked to a Workspace institution's provider; `sso_required` means less there unless the Workspace domain (the `hd` claim) is checked, which isn't verified for Kratos OSS.
 - **Cost:** no licence and no extra containers. Effort 5–8 person-days (SSO-1).
 
 ### 9.3 Linking and provisioning
 
-- **With registration disabled, an unlinked SSO login fails.** Kratos sends the browser back to the login page with a new flow carrying message 4000001, "Registration is not allowed because it was disabled", and creates nothing [verified-live, SSO-1a]. The login page must explain: "Your institution account isn't linked yet. Sign in with your email and password, then link it under Account security, or ask your administrator."
+- **With registration disabled, an unlinked SSO login fails.** Kratos sends the browser back to the login page, its flow now carrying message 4000001, "Registration is not allowed because it was disabled", and creates nothing [verified-live, SSO-1a]. The login page must explain: "Your institution account isn't linked yet. Sign in with your email and password, then link it under Account security, or ask your administrator."
 - **Ways to link:**
   - **(recommended, D17)** the user links from the settings flow, which needs a privileged session;
   - an admin pre-sets `credentials.oidc.config.providers[{provider, subject}]`, which works only when the subject is predictable (for Entra, use `oid`). The admin API accepts it and the subject then signs in [verified-live, SSO-1a];
@@ -1035,7 +1035,7 @@ $S down -v
 Every one of the following is a check, and all pass:
 - **The login form** lists every configured provider as an `oidc` node (`provider=clinic-a`, label "Sign in with Clinic A"). The page chooses which to show; submitting `method=oidc` and `provider=<id>` works without one.
 - **Starting an SSO sign-in** answers 422 with the IdP's authorize URL. Kratos adds PKCE (S256), the configured scopes, and `login_hint` from `upstream_parameters`. The IdP's redirect URI is `<public base_url>/self-service/methods/oidc/callback/<provider id>`.
-- **An unlinked SSO login** returns to the login page with a new flow and message 4000001 ("Registration is not allowed because it was disabled"). No identity is created, the existing account doesn't get the subject, and there's no session (§9.3).
+- **An unlinked SSO login** returns to the login page, its flow now carrying message 4000001 ("Registration is not allowed because it was disabled"). No identity is created, the existing account doesn't get the subject, and there's no session (§9.3).
 - **Linking from settings:** the settings flow offers `link=clinic-a`. Submitting it goes to the IdP and back to `/settings` with state `success` and message 1050001. The identity gains the identifier `clinic-a:<subject>`, and its traits stay as they were, though the IdP's email claim differed. Once linked, the flow offers `unlink=clinic-a`, which works while the password remains.
 - **Through Hydra:** an SSO sign-in reaches the app as the linked account, with `amr: ["oidc"]` in the consent request and the ID token; a password sign-in has `amr: ["password"]`. Neither has an `acr`, and neither the consent request (its `context` is empty) nor the ID token names the provider (§9.3).
 - **An admin preset subject** (`credentials.oidc.config.providers[{provider, subject}]`) is accepted by the admin API, and that subject then signs in as the identity.

@@ -171,6 +171,9 @@ services:
       - "127.0.0.1:4444:4444"
       - "127.0.0.1:${HYDRA_ADMIN_PORT:-4445}:4445"
 
+  # Institutional SSO (plan §9) is opt-in in dev: docker-compose.sso.yml
+  # adds a mock institution's IdP and turns Kratos's OIDC method on.
+
   # Catches Kratos courier mail (recovery and verification codes) in dev.
   # Inbox at http://localhost:8025.
   mailpit:
