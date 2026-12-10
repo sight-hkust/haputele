@@ -125,7 +125,7 @@ As the sys-admin, on the **Institutions** screen: the name, the email domains it
 
 `/login` offers the institution to anyone who types an email at one of those domains, and lists it under "Sign in with your institution", once Kratos lists the provider (step 6).
 
-Then move its staff's accounts to the institution.
+Then move its staff's accounts to the institution, before they link (step 8): moving an account unlinks its institution sign-in.
 
 ## 8. Staff link their accounts (pending #263)
 
@@ -143,7 +143,11 @@ An account then signs in only through SSO, only while every link it holds is to 
 
 ### Resetting someone's institution sign-in
 
-When a person's institution account changed (a new account at the IdP), or a link isn't theirs: on their account panel (Accounts, or the doctor's page), **Reset institution sign-in**. It removes every institution account linked to their sign-in and forgets the accepted one (`sso_links_reset` in `auth_events`); their password doesn't change. The next link they make is accepted on their first institution sign-in.
+When a person's institution account changed (a new account at the IdP), or a link isn't theirs: on their account panel (Accounts, or the doctor's page), **Reset institution sign-in**. It signs them out everywhere, removes every institution account linked to their sign-in and forgets the accepted one (`sso_links_reset` in `auth_events`); their password doesn't change. The next link they make is accepted on their first institution sign-in.
+
+**If the link wasn't theirs**, someone else knew their password (that's how a link is added). Reset their password too (**Reset password** on the same panel), and the setup code goes to them.
+
+Moving someone to another institution, or to none, unlinks their institution sign-in the same way (the form says so before saving): they link the new institution's account and sign in with it once. Moving them into an institution that requires its own sign-in also signs them out; see the next paragraph for how they link then.
 
 While the institution requires sign-in with it, a reset person can't link again on their own: linking needs a recent sign-in, and their password no longer signs them in. Turn the requirement off for long enough for them to sign in with their password, link (step 8) and sign in once with the institution, then turn it on again (which signs everyone out). Linking from the account panel is #263.
 
