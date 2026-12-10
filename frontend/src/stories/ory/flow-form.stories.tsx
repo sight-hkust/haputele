@@ -71,7 +71,7 @@ export const InstitutionButtonsSeam: Story = {
     docs: {
       description: {
         story:
-          "Not produced by the current Kratos config. A login flow with an `oidc` provider button shows where institutional SSO (§9) plugs in: FlowForm hands `oidc` nodes to `renderOidc`, which defaults to plain secondary buttons.",
+          "A login flow with an `oidc` provider button, as dev's `dev-clinic` provider produces, shows where institutional SSO (§9) plugs in: FlowForm hands `oidc` nodes to `renderOidc`, which defaults to plain secondary buttons.",
       },
     },
   },

@@ -18,7 +18,20 @@ locals {
   frontend_base_url = var.frontend_base_url != "" ? var.frontend_base_url : "https://${var.domain}"
   livekit_url       = var.livekit_url != "" ? var.livekit_url : "wss://${var.domain}/livekit"
 
-  # Secrets only. Flat ENVVAR -> value map; yamlencoded, ansible-vault-encrypted
+  # Each institution's OIDC client secret (plan §9.2, #264), by its Kratos
+  # provider id: secrets.yaml's kratos_oidc.<id>.client_secret, for the
+  # providers in group_vars' kratos_oidc_providers. The sops provider
+  # flattens nested keys with dots, which is why an id has none
+  # (kratos.yml.j2 checks). Empty until an institution is onboarded
+  # (docs/runbooks/ory-sso-onboarding.md).
+  kratos_oidc_client_secrets = {
+    for key, value in data.sops_file.secrets.data :
+    trimsuffix(trimprefix(key, "kratos_oidc."), ".client_secret") => value
+    if startswith(key, "kratos_oidc.") && endswith(key, ".client_secret")
+  }
+
+  # Secrets only. Flat ENVVAR -> value map (KRATOS_OIDC_CLIENT_SECRETS alone
+  # is a map by provider id); yamlencoded, ansible-vault-encrypted
   # (see vault.tf), and shipped to the VM via cloud-init. The Ansible playbook
   # decrypts it and merges it into /opt/haputele/.env. DATABASE_URL lives here
   # because it embeds the postgres password.
@@ -44,6 +57,10 @@ locals {
     KRATOS_WEBHOOK_SECRET  = random_password.kratos_webhook_secret.result
     KRATOS_DB_PASSWORD     = random_password.kratos_db.result
     HYDRA_DB_PASSWORD      = random_password.hydra_db.result
+
+    # Institutional SSO (#264): { <provider id> = <client secret> }, read by
+    # kratos.yml.j2 only for the providers in kratos_oidc_providers.
+    KRATOS_OIDC_CLIENT_SECRETS = local.kratos_oidc_client_secrets
 
     # The app's database role (#238): DATABASE_URL embeds it too.
     APP_DB_PASSWORD = random_password.app_db.result

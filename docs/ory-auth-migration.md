@@ -837,7 +837,7 @@ SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
 - An institution whose identity provider speaks only SAML can't use SSO. Its staff sign in with email and password like everyone else.
 - Entra ID, Google Workspace, Okta and AD FS all offer OIDC [inferred]. Academic federations such as eduGAIN are SAML-based, so institutions that only federate that way are out.
 - Ruled out with SAML: Ory Polis as a SAML bridge, the Ory Enterprise License, and Ory Network organizations.
-- **Onboarding an institution:** register an app in its IdP, add a provider entry and its secret (deployed into `kratos.yml`), deploy, and add an app `institutions` row.
+- **Onboarding an institution:** register an app in its IdP, add a provider entry and its secret (deployed into `kratos.yml`), deploy, and add an app `institutions` row. Runbook: [`docs/runbooks/ory-sso-onboarding.md`](runbooks/ory-sso-onboarding.md).
 - **One provider per institution (D20).** Its issuer is the institution's own tenant: for Entra, `microsoft` with `microsoft_tenant: <tenant id>`, not `organizations` or `common`. A multi-tenant provider would accept anyone with an account at any tenant, and `amr` can't tell them apart (§9.3). Google has no per-tenant issuer, so a personal Google account could be linked to a Workspace institution's provider; `sso_required` means less there unless the Workspace domain (the `hd` claim) is checked, which isn't verified for Kratos OSS.
 - **Cost:** no licence and no extra containers. Effort 5–8 person-days (SSO-1).
 
