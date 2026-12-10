@@ -170,11 +170,17 @@ const saveButton = node(
   info(1070003, "Save"),
 );
 
-function settings(state: string, nodes: UiNode[], messages?: UiText[]): SettingsFlow {
+function settings(
+  state: string,
+  nodes: UiNode[],
+  messages?: UiText[],
+  { active }: { active?: string } = {},
+): SettingsFlow {
   return {
     id: "storybook-settings",
     type: "browser",
     state,
+    ...(active ? { active } : {}),
     issued_at: ISSUED,
     expires_at: EXPIRES,
     request_url: `${KRATOS}/self-service/settings/browser`,
@@ -186,7 +192,8 @@ function settings(state: string, nodes: UiNode[], messages?: UiText[]): Settings
       traits: { email: EMAIL },
     },
     ui: {
-      action: `${KRATOS}/self-service/settings?flow=storybook-settings`,
+      // After a success Kratos points the form at a fresh flow [verified-live].
+      action: `${KRATOS}/self-service/settings?flow=${state === "success" ? "storybook-settings-2" : "storybook-settings"}`,
       method: "POST",
       nodes,
       ...(messages ? { messages } : {}),
@@ -236,6 +243,60 @@ export const settingsSaved = settings(
   "success",
   [passwordInput(), csrf, saveButton],
   [success(1050001, "Your changes have been saved!")],
+);
+
+// Linking an institution account (#263). Kratos's settings flow has a button
+// for every provider it has, `link=<id>`, and `unlink=<id>` once linked
+// [verified-live]; Account security offers only the account's institution's
+// (Demo General Hospital's `demo-general`, stories/fixtures.ts). Both succeed
+// with Kratos's 1050001, the same message a password gets; a link's return is
+// marked `active: "oidc"`, an unlink's answer isn't [verified-live].
+const oidcButton = (action: "link" | "unlink", id: string, label: string) =>
+  node(
+    "oidc",
+    { name: action, type: "submit", value: id },
+    info(
+      action === "link" ? 1050002 : 1050003,
+      `${action === "link" ? "Link" : "Unlink"} ${label}`,
+      { provider: label },
+    ),
+  );
+const otherProvider = oidcButton("link", "demo-kandy", "Demo Kandy");
+const institutionNotLinked = [
+  passwordInput(),
+  csrf,
+  saveButton,
+  oidcButton("link", "demo-general", "Demo General"),
+  otherProvider,
+];
+const institutionLinked = [
+  passwordInput(),
+  csrf,
+  saveButton,
+  oidcButton("unlink", "demo-general", "Demo General"),
+  otherProvider,
+];
+const SAVED = success(1050001, "Your changes have been saved!");
+export const settingsInstitutionNotLinked = settings("show_form", institutionNotLinked);
+export const settingsInstitutionLinked = settings("show_form", institutionLinked);
+/** Back from the institution's sign-in page, linked. */
+export const settingsJustLinked = settings("success", institutionLinked, [SAVED], {
+  active: "oidc",
+});
+/** The answer to an unlink. */
+export const settingsJustUnlinked = settings("success", institutionNotLinked, [SAVED]);
+// An institution with two providers, both linked; then one unlinked, the
+// other still linked.
+const secondProvider = (action: "link" | "unlink") =>
+  oidcButton(action, "demo-general-2", "Demo General (staff)");
+export const settingsTwoLinked = settings("show_form", [
+  ...institutionLinked,
+  secondProvider("unlink"),
+]);
+export const settingsOneOfTwoUnlinked = settings(
+  "success",
+  [...institutionNotLinked, secondProvider("unlink")],
+  [SAVED],
 );
 
 // Login flows (#221), as Kratos sends them for Hydra's challenge.
@@ -323,9 +384,84 @@ export const signInConfirm = login(
   },
 );
 
+// Signing in with an institution (#262). Kratos lists a button per provider it
+// has, before the email; the login page shows the institution instead. The
+// providers match the scenario's institutions (stories/fixtures.ts).
+export const INSTITUTION_EMAIL = "kamala.silva@example.test";
+const providerButton = (id: string, label: string) =>
+  node(
+    "oidc",
+    { name: "provider", type: "submit", value: id },
+    info(1010002, `Sign in with ${label}`, { provider: label }),
+  );
+const institutionButtons = [
+  providerButton("demo-general", "Demo General"),
+  providerButton("demo-kandy", "Demo Kandy"),
+  providerButton("demo-galle", "Demo Galle"),
+  providerButton("demo-jaffna", "Demo Jaffna"),
+];
+export const signInWithInstitutions = login("storybook-sign-in-sso", [
+  csrf,
+  ...institutionButtons,
+  identifierInput(),
+  currentPassword,
+  signInButton,
+]);
+/** The same flow after a wrong password: Kratos's 4000006, the email kept. */
+export const signInWithInstitutionsWrongPassword = login(
+  "storybook-sign-in-sso",
+  [csrf, ...institutionButtons, identifierInput(EMAIL), currentPassword, signInButton],
+  {
+    messages: [
+      error(
+        4000006,
+        "The provided credentials are invalid, check for spelling mistakes in your password or username, email address, or phone number.",
+      ),
+    ],
+  },
+);
 /**
- * Not produced by our config yet: a login flow with the institution buttons SSO
- * will add (§9), to show FlowForm's `oidc` seam, and 4000006.
+ * Back from an institution's sign-in that nobody has linked to an account: a
+ * new flow, with Kratos's 4000001 [verified-live, SSO-1a]. Nothing was created.
+ */
+export const signInNotLinked = login(
+  "storybook-sign-in-not-linked",
+  [csrf, ...institutionButtons, identifierInput(), currentPassword, signInButton],
+  {
+    messages: [
+      error(4000001, "Registration is not allowed because it was disabled.", {
+        reason: "Registration is not allowed because it was disabled.",
+      }),
+    ],
+  },
+);
+
+/**
+ * "Link your account" after `sso_link_needed` (#263): Kratos's plain browser
+ * login, no Hydra challenge, back to Account security to link Demo General
+ * Hospital. Kratos still lists its provider buttons; the page doesn't offer them.
+ */
+export function signInToLink(): LoginFlow {
+  const id = "storybook-sign-in-to-link";
+  const flow = login(id, [
+    csrf,
+    ...institutionButtons,
+    identifierInput(),
+    currentPassword,
+    signInButton,
+  ]);
+  const returnTo = `${window.location.origin}/settings?link=demo-general-hospital&next=%2Fhealthworker%2Fqueue`;
+  return {
+    ...flow,
+    oauth2_login_challenge: undefined,
+    return_to: returnTo,
+    request_url: `${KRATOS}/self-service/login/browser?return_to=${encodeURIComponent(returnTo)}`,
+  };
+}
+
+/**
+ * A login flow with institution buttons (§9), as dev's `dev-clinic` provider
+ * produces (#264), to show FlowForm's `oidc` seam, and 4000006.
  */
 export const loginWithInstitutions = {
   id: "storybook-login",

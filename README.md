@@ -43,6 +43,15 @@ python3 ory/smoke.py                  # checks the stack end to end (standard li
 
 They run with dev-only config and secrets from `ory/`, keep their data in the `kratos` and `hydra` databases of the same Postgres, and bind every port to loopback. 4433 and 4444 are fixed, because `ory/*.yml` names them; move the others with `KRATOS_ADMIN_PORT`, `HYDRA_ADMIN_PORT` and `MAILPIT_PORT`. The `kratos` and `hydra` databases are created on first start, also on an existing `db` volume. The migration plan is in [`docs/ory-auth-migration.md`](docs/ory-auth-migration.md).
 
+Institutional SSO (plan §9) is off unless you add `docker-compose.sso.yml`, which turns Kratos's OIDC method on and runs a mock institution IdP, the `dev-clinic` provider, on http://localhost:8090:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.sso.yml --profile ory up -d
+# or, in .env: COMPOSE_FILE=docker-compose.yml:docker-compose.sso.yml
+```
+
+Its sign-in page takes any username as the subject. Signing in with it works only for an account that has linked it (Account security offers "Link <institution>" to an account at an institution whose providers include `dev-clinic`); an unlinked login creates nothing (message 4000001). To turn it off again, `up -d --remove-orphans` without the file. Production's providers are in group_vars: [`docs/runbooks/ory-sso-onboarding.md`](docs/runbooks/ory-sso-onboarding.md).
+
 ### Test video calls locally with Docker LiveKit
 
 From the repo root, run `./scripts/local-livekit` to build and start the development stack with LiveKit. Open the app at `http://localhost:3000` (or your configured `FRONTEND_PORT`). The launcher uses Docker Compose 2.24.4+ and Python 3. It reads the current IPv4 address of `en0` on macOS. On Linux or a Mac using another interface, supply its address explicitly, for example `HAPUTELE_MEDIA_IP=192.168.1.25 ./scripts/local-livekit`. Run the launcher again after changing networks so Compose updates the published media ports and advertised address.

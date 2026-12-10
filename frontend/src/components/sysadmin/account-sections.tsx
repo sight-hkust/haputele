@@ -2,18 +2,28 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { KeyRound, ShieldCheck } from "lucide-react";
+import { KeyRound, Link2Off, ShieldCheck } from "lucide-react";
 
 import { EmailSetupCodeOption, SetupCodeCard } from "@/components/accounts/setup-code";
 import { Button } from "@/components/primitives/button";
+import { Card } from "@/components/primitives/card";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { Input, Label } from "@/components/primitives/input";
+import { Select } from "@/components/primitives/select";
 import { EmailHint } from "@/components/primitives/email-hint";
 import { ApiError } from "@/lib/api";
 import { emailError } from "@/lib/login-email";
 import { explainError } from "@/lib/error-codes";
-import { useResetAccountPassword, useResetDoctorPassword, useUpdateAccount } from "@/lib/use-api";
-import type { SetupCode } from "@/types/api";
+import {
+  useInstitutions,
+  useResetAccountInstitutionSignIn,
+  useResetAccountPassword,
+  useResetDoctorInstitutionSignIn,
+  useResetDoctorPassword,
+  useUpdateAccount,
+  useUpdateDoctor,
+} from "@/lib/use-api";
+import type { Institution, InstitutionRef, InstitutionSignInReset, SetupCode } from "@/types/api";
 
 // The slice of an account these editable sections need. Both the roster
 // entry and the /sysadmin/me payload are structurally compatible.
@@ -22,11 +32,12 @@ type ProfileTarget = {
   email?: string | null;
   fullName: string | null;
   contact: string | null;
+  institution?: InstitutionRef | null;
 };
 
-// Editable login email, display name and contact. `onSaved` fires after a
-// successful save (used by the self-account view to refresh /sysadmin/me);
-// `self` only tweaks the copy.
+// Editable login email, display name, contact and institution. `onSaved`
+// fires after a successful save (used by the self-account view to refresh
+// /sysadmin/me); `self` tweaks the copy and leaves the institution out.
 export function ProfileSection({
   account,
   onSaved,
@@ -37,15 +48,24 @@ export function ProfileSection({
   self?: boolean;
 }) {
   const update = useUpdateAccount();
+  const institutions = useInstitutions({ enabled: !self });
   const [email, setEmail] = useState(account.email ?? "");
   const [fullName, setFullName] = useState(account.fullName ?? "");
   const [contact, setContact] = useState(account.contact ?? "");
+  const [institutionId, setInstitutionId] = useState(account.institution?.id ?? "");
   const [emailErr, setEmailErr] = useState<string | null>(null);
   // Compared trimmed and lowercased, as the server stores it, so retyping
   // the same address in capitals isn't an edit.
   const emailChanged = email.trim().toLowerCase() !== (account.email ?? "");
+  const institutionChanged = institutionId !== (account.institution?.id ?? "");
   const dirty =
-    emailChanged || fullName !== (account.fullName ?? "") || contact !== (account.contact ?? "");
+    emailChanged ||
+    institutionChanged ||
+    fullName !== (account.fullName ?? "") ||
+    contact !== (account.contact ?? "");
+  // Shown once there are institutions, or the account has one to clear.
+  const showInstitution =
+    !self && ((institutions.data?.length ?? 0) > 0 || account.institution != null);
 
   const save = () => {
     setEmailErr(null);
@@ -60,6 +80,7 @@ export function ProfileSection({
           // Only sent when changed: an account with no email yet (a doctor
           // from before migration 0020) can still save its name.
           ...(emailChanged ? { email: email.trim() } : {}),
+          ...(institutionChanged ? { institutionId: institutionId || null } : {}),
           fullName: fullName.trim(),
           contact: contact.trim(),
         },
@@ -105,6 +126,23 @@ export function ProfileSection({
           placeholder="e.g. +94 77 123 4567"
         />
       </Field>
+      {showInstitution ? (
+        <Field label="Institution">
+          <InstitutionSelect
+            value={institutionId}
+            onChange={setInstitutionId}
+            current={account.institution}
+            institutions={institutions.data}
+          />
+          <InstitutionChangeHint
+            from={account.institution?.id ?? ""}
+            to={institutionId}
+            institutions={institutions.data}
+          >
+            Changing the email doesn&apos;t change this.
+          </InstitutionChangeHint>
+        </Field>
+      ) : null}
       {update.error ? <ErrorBanner>{explainError(update.error.error)}</ErrorBanner> : null}
       <div>
         <Button onClick={save} disabled={!dirty || update.isPending}>
@@ -112,6 +150,123 @@ export function ProfileSection({
         </Button>
       </div>
     </Section>
+  );
+}
+
+// "None" and every institution. The account's current one stays an option
+// until the list loads, so the select never shows the wrong value.
+function InstitutionSelect({
+  value,
+  onChange,
+  current,
+  institutions,
+}: {
+  value: string;
+  onChange: (id: string) => void;
+  current?: InstitutionRef | null;
+  institutions?: Institution[];
+}) {
+  return (
+    <Select aria-label="Institution" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">None</option>
+      {current && !institutions?.some((i) => i.id === current.id) ? (
+        <option value={current.id}>{current.name}</option>
+      ) : null}
+      {institutions?.map((institution) => (
+        <option key={institution.id} value={institution.id}>
+          {institution.name}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+// What saving another institution does (#262), said before it's saved; the
+// usual hint otherwise.
+function InstitutionChangeHint({
+  from,
+  to,
+  institutions,
+  children,
+}: {
+  from: string;
+  to: string;
+  institutions?: Institution[];
+  children: React.ReactNode;
+}) {
+  if (from === to) return <Hint>{children}</Hint>;
+  const before = institutions?.find((i) => i.id === from);
+  const after = institutions?.find((i) => i.id === to);
+  return (
+    <Hint>
+      Saving unlinks their institution sign-in, if they linked one.
+      {after?.ssoRequired && !before?.ssoRequired
+        ? ` They'll be signed out and must sign in with ${after.name}.`
+        : null}
+    </Hint>
+  );
+}
+
+// A doctor's institution (#261), saved on its own: the doctor form is
+// shared with adding a doctor and with onboarding, which take the email's
+// domain instead. Shown once there are institutions, or the doctor has one
+// to clear; the caller leaves it out for a rejected doctor, whose record
+// belongs to none.
+export function DoctorInstitutionSection({
+  doctorId,
+  institution,
+  card = false,
+  onSaved,
+}: {
+  doctorId: number;
+  institution?: InstitutionRef | null;
+  // Framed as the doctor page's other sections are.
+  card?: boolean;
+  onSaved?: () => void;
+}) {
+  const update = useUpdateDoctor(doctorId);
+  const institutions = useInstitutions();
+  const [institutionId, setInstitutionId] = useState(institution?.id ?? "");
+  const dirty = institutionId !== (institution?.id ?? "");
+  if ((institutions.data?.length ?? 0) === 0 && !institution) return null;
+
+  const section = (
+    <Section title="Institution">
+      <div className="flex flex-col gap-1.5">
+        <InstitutionSelect
+          value={institutionId}
+          onChange={setInstitutionId}
+          current={institution}
+          institutions={institutions.data}
+        />
+        <InstitutionChangeHint
+          from={institution?.id ?? ""}
+          to={institutionId}
+          institutions={institutions.data}
+        >
+          Set from the email&apos;s domain when the doctor was added. Changing the email
+          doesn&apos;t change it.
+        </InstitutionChangeHint>
+      </div>
+      {update.error ? <ErrorBanner>{explainError(update.error.error)}</ErrorBanner> : null}
+      <div>
+        <Button
+          onClick={() =>
+            update.mutate({ institutionId: institutionId || null }, { onSuccess: onSaved })
+          }
+          disabled={!dirty || update.isPending}
+        >
+          {update.isPending ? "Saving…" : "Save institution"}
+        </Button>
+      </div>
+    </Section>
+  );
+  return card ? (
+    <Card variant="elevated" className="p-8">
+      {section}
+    </Card>
+  ) : (
+    section
   );
 }
 
@@ -175,6 +330,134 @@ export function DoctorPasswordSection({
         email={email}
         onReset={(emailSetupCode) => reset.mutateAsync({ id: doctorId, emailSetupCode })}
       />
+    </Section>
+  );
+}
+
+// An operating account's institution sign-in, on the account panel.
+export function AccountInstitutionSignInSection({
+  username,
+  institution,
+}: {
+  username: string;
+  institution: InstitutionRef;
+}) {
+  const reset = useResetAccountInstitutionSignIn();
+  return (
+    <InstitutionSignInSection
+      institution={institution}
+      onReset={() => reset.mutateAsync({ username })}
+    />
+  );
+}
+
+// A doctor's: the same, on the doctor's endpoint.
+export function DoctorInstitutionSignInSection({
+  doctorId,
+  institution,
+}: {
+  doctorId: number;
+  institution: InstitutionRef;
+}) {
+  const reset = useResetDoctorInstitutionSignIn();
+  return (
+    <InstitutionSignInSection
+      institution={institution}
+      onReset={() => reset.mutateAsync({ id: doctorId })}
+    />
+  );
+}
+
+/**
+ * "Reset institution sign-in" (#262): removes the institution accounts linked to
+ * the person's sign-in, so the next one they link becomes theirs, and signs them
+ * out everywhere, since a session may have come through a link that wasn't
+ * theirs. For when the link changed, or isn't theirs, and their institution
+ * refuses them ("Your institution sign-in has changed").
+ */
+export function InstitutionSignInSection({
+  institution,
+  onReset,
+}: {
+  institution: InstitutionRef;
+  onReset: () => Promise<InstitutionSignInReset>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<InstitutionSignInReset | null>(null);
+
+  const run = async () => {
+    setPending(true);
+    setError(null);
+    try {
+      setDone(await onReset());
+      setConfirming(false);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? explainError(err.error)
+          : "Couldn't reach the server. Try again in a moment.",
+      );
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <Section title="Institution sign-in">
+      {done ? (
+        <div className="flex flex-col gap-3">
+          <p role="status" className="text-sm text-[var(--foreground)]">
+            {done.removedProviders.length > 0
+              ? `Reset. Their ${institution.name} sign-in is unlinked and they're signed out. The next one they link becomes theirs.`
+              : "Reset. Nothing was linked, and they're signed out."}
+          </p>
+          <div>
+            <Button variant="ghost" size="sm" onClick={() => setDone(null)}>
+              Done
+            </Button>
+          </div>
+        </div>
+      ) : !confirming ? (
+        <div className="flex flex-col gap-3">
+          <Hint>
+            If their {institution.name} sign-in changed, or isn&rsquo;t theirs, reset it.
+            They&rsquo;re signed out everywhere, and the next {institution.name} account they link
+            becomes theirs.
+          </Hint>
+          <div>
+            <Button variant="secondary" onClick={() => setConfirming(true)}>
+              <Link2Off className="size-4" aria-hidden />
+              Reset institution sign-in
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50/50 p-4">
+          <p className="text-sm font-medium text-rose-900">
+            Unlink their {institution.name} sign-in and sign them out everywhere? Their password
+            doesn&rsquo;t change. If the link wasn&rsquo;t theirs, reset their password too.
+          </p>
+          {error ? <ErrorBanner>{error}</ErrorBanner> : null}
+          <div className="flex gap-2">
+            <Button variant="destructive" size="sm" onClick={run} disabled={pending}>
+              {pending ? "Resetting…" : "Reset institution sign-in"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setConfirming(false);
+                setError(null);
+              }}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
     </Section>
   );
 }

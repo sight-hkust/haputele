@@ -1,3 +1,4 @@
+import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, Optional, Union
@@ -83,6 +84,19 @@ class SetupCodeOut(BaseModel):
     link: str | None = None
     emailedTo: str | None = None
     expiresAt: datetime
+
+
+class InstitutionRef(BaseModel):
+    """The institution an account belongs to (#261), as the account forms
+    and roster show it."""
+    id: uuid.UUID
+    name: str
+
+
+class InstitutionSignInResetOut(BaseModel):
+    """What "Reset institution sign-in" removed (#262): the providers whose
+    links the identity held. Empty if it held none."""
+    removedProviders: list[str]
 
 
 # ── Doctors ───────────────────────────────────────────────────────────
@@ -211,6 +225,10 @@ class DoctorUpdate(BaseModel):
     defaultSignatureImage: Optional[str] = None
     clearDefaultSignature: bool = False
     active: Optional[bool] = None
+    # The doctor's institution (#261); null for none. A rejected doctor
+    # can't be given one (409 `doctor_rejected`). A change unlinks their
+    # institution sign-in, as for an operating account (#262).
+    institutionId: Optional[uuid.UUID] = None
 
 
 class DoctorSelfUpdate(BaseModel):
@@ -322,6 +340,8 @@ class DoctorDetailOut(DoctorOut):
     The list endpoint deliberately uses `DoctorOut` to keep payloads lean.
     """
     rubberStampImage: Optional[str] = None
+    # The institution the doctor's account belongs to (#261), if any.
+    institution: Optional[InstitutionRef] = None
 
 
 # ── Master consent (in-line on POST /patients) ────────────────────────
