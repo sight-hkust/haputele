@@ -117,9 +117,10 @@ def _timestamp(value: Any) -> datetime | None:
 # What the admin list's `include_credential` asks for. Naming any type lists
 # every credential's identifiers and timestamps, but only the named type's
 # `config`: naming `password` would return every `hashed_password`
-# [verified-live, Kratos v26.2.0, #276]. `code` has no secret in its config
-# and the password's `created_at`/`updated_at` still come back, which is all
-# `_record` reads.
+# [verified-live, Kratos v26.2.0, #276], and `oidc` the upstream tokens
+# [verified-live, #273]. `code` has no secret in its config, and the
+# password's `created_at`/`updated_at` and the oidc identifiers still come
+# back, which is all `_record` and `oidc_links_by_identity` read.
 _CREDENTIAL_METADATA = "code"
 
 
@@ -537,18 +538,14 @@ class OryIdentityProvider:
     def oidc_links_by_identity(
         self, identity_ids: Sequence[uuid.UUID],
     ) -> dict[uuid.UUID, list[str]]:
-        # The admin list, filtered by `ids`, leaves credentials out unless
-        # `include_credential` names a type. Naming one lists every type's
-        # identifiers, and the config of the named type only
-        # [verified-live on v26.2.0]. So it names `code`, whose config is
-        # the addresses a login code goes to: `password` would bring every
-        # password hash, and `oidc` the upstream tokens.
+        # The admin list, filtered by `ids`; credentials aren't listed
+        # unless asked for (see `_CREDENTIAL_METADATA`).
         wanted = list(dict.fromkeys(identity_ids))
         links: dict[uuid.UUID, list[str]] = {}
         for start in range(0, len(wanted), self.LINKS_BATCH_SIZE):
             batch = wanted[start:start + self.LINKS_BATCH_SIZE]
             params = [("ids", str(i)) for i in batch] + [
-                ("include_credential", "code"), ("page_size", str(len(batch))),
+                ("include_credential", _CREDENTIAL_METADATA), ("page_size", str(len(batch))),
             ]
             for body in self._identity_pages(params):
                 try:
