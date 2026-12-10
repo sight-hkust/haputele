@@ -65,6 +65,8 @@ import type {
   SessionConsentRequest,
   SessionConsentResponse,
   SetupStatusResponse,
+  InstitutionReadiness,
+  InstitutionSignIn,
   InstitutionSignInReset,
   KratosSessionInstitution,
   SsoDiscovery,
@@ -1360,6 +1362,7 @@ export function useResetAccountPassword() {
 // "Reset institution sign-in" (#262): removes the institution accounts
 // linked to the person's sign-in, so the next one they link is accepted.
 export function useResetAccountInstitutionSignIn() {
+  const qc = useQueryClient();
   return useMutation<InstitutionSignInReset, ApiError, { username: string }>({
     mutationFn: async ({ username }) => {
       const { data } =
@@ -1369,10 +1372,12 @@ export function useResetAccountInstitutionSignIn() {
         });
       return data;
     },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["institutions", "sign-in"] }),
   });
 }
 
 export function useResetDoctorInstitutionSignIn() {
+  const qc = useQueryClient();
   return useMutation<InstitutionSignInReset, ApiError, { id: number }>({
     mutationFn: async ({ id }) => {
       const { data } =
@@ -1382,6 +1387,34 @@ export function useResetDoctorInstitutionSignIn() {
         });
       return data;
     },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["institutions", "sign-in"] }),
+  });
+}
+
+// Whether a person has linked their institution account (#273). Each asks
+// Kratos once on the server, so only the person's own panel asks. Keyed
+// under "institutions": moving the person, or changing the institution's
+// providers, changes it.
+export function useAccountInstitutionSignIn(username: string, opts?: { enabled?: boolean }) {
+  const generated = ApiQueries.getInstitutionSignInAccountsUsernameInstitutionSignInGetQueryOptions(
+    { path: { username } },
+    { client: generatedApiClient },
+  );
+  return useGeneratedQuery<InstitutionSignIn>(generated, {
+    queryKey: ["institutions", "sign-in", "account", username],
+    enabled: opts?.enabled ?? true,
+  });
+}
+
+export function useDoctorInstitutionSignIn(id: number, opts?: { enabled?: boolean }) {
+  const generated =
+    ApiQueries.getDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetQueryOptions(
+      { path: { doctor_id: id } },
+      { client: generatedApiClient },
+    );
+  return useGeneratedQuery<InstitutionSignIn>(generated, {
+    queryKey: ["institutions", "sign-in", "doctor", id],
+    enabled: opts?.enabled ?? true,
   });
 }
 
@@ -1441,6 +1474,21 @@ export function useInstitutions(opts?: { enabled?: boolean }) {
   );
   return useGeneratedQuery<Institution[]>(generated, {
     queryKey: ["institutions"],
+    enabled: opts?.enabled ?? true,
+  });
+}
+
+// How many of an institution's people have linked their institution account
+// (#273), before its sign-in is required. The server asks Kratos about each
+// of them, so only the form about to require it asks (sys-admin only).
+export function useInstitutionReadiness(id: string, opts?: { enabled?: boolean }) {
+  const generated =
+    ApiQueries.institutionReadinessInstitutionsInstitutionIdReadinessGetQueryOptions(
+      { path: { institution_id: id } },
+      { client: generatedApiClient },
+    );
+  return useGeneratedQuery<InstitutionReadiness>(generated, {
+    queryKey: ["institutions", "readiness", id],
     enabled: opts?.enabled ?? true,
   });
 }

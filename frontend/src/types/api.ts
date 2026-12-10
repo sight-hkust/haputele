@@ -113,6 +113,12 @@ export type KratosProviderStatus = Generated.KratosProviderOut["status"];
 export type SsoDiscovery = Generated.SsoDiscoveryOut;
 export type SsoInstitution = Generated.SsoInstitutionOut;
 export type InstitutionSignInReset = Generated.InstitutionSignInResetOut;
+// Whether a person has linked their institution account (#273), by the rule
+// the sign-in check uses; null state for no institution.
+export type InstitutionSignIn = Generated.InstitutionSignInOut;
+export type InstitutionSignInState = NonNullable<InstitutionSignIn["state"]>;
+// How many of an institution's people have, before it requires its sign-in.
+export type InstitutionReadiness = Generated.InstitutionReadinessOut;
 // Account security's institution (#263): the one of the account whose Kratos
 // session this browser holds, to link or unlink.
 export type KratosSessionInstitution = Generated.KratosSessionInstitution;

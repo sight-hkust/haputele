@@ -5,7 +5,12 @@
 
 import type { ApiError } from "@/lib/api";
 import { explainError } from "@/lib/error-codes";
-import type { Institution, KratosProviderStatus } from "@/types/api";
+import type {
+  Institution,
+  InstitutionReadiness,
+  InstitutionSignInState,
+  KratosProviderStatus,
+} from "@/types/api";
 
 /** What the server stores for a typed domain, near enough: trimmed,
  *  lowercased, without a leading "@". */
@@ -31,6 +36,31 @@ export const PROVIDER_STATUS_LABEL: Record<KratosProviderStatus, string> = {
   not_configured: "Not on the server yet",
   unknown: "Couldn't check",
 };
+
+// A person's institution sign-in (#273), as their panel shows it.
+export const SIGN_IN_STATE_LABEL: Record<InstitutionSignInState, string> = {
+  linked: "Linked",
+  not_linked: "Not linked yet",
+  needs_reset: "Needs a reset",
+  unknown: "Couldn't check",
+};
+
+/** How many of an institution's people have linked their institution
+ *  account (#273), in short sentences, for the sys-admin about to require
+ *  it: "12 of 15 linked. 3 will need to link before they can sign in." */
+export function readinessText(r: InstitutionReadiness, name: string): string[] {
+  if (r.people === 0) return [`Nobody belongs to ${name} yet.`];
+  const lines = [`${r.linked} of ${r.people} linked.`];
+  if (r.linked === r.people) lines.push(`Everyone can sign in with ${name}.`);
+  if (r.notLinked > 0) lines.push(`${r.notLinked} will need to link before they can sign in.`);
+  if (r.needsReset > 0)
+    lines.push(
+      `${r.needsReset} ${r.needsReset === 1 ? "needs" : "need"} their institution sign-in reset before they can sign in.`,
+    );
+  if (r.unknown > 0) lines.push(`Couldn't check ${r.unknown} right now.`);
+  if (r.checked < r.people) lines.push(`Only the first ${r.checked} were checked.`);
+  return lines;
+}
 
 /** An institution error in words, naming the domain, provider or other
  *  institution the server's answer names. */
