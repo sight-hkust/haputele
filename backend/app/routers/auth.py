@@ -53,8 +53,8 @@ from ..security import (
     set_oidc_tx_cookie,
     set_session_cookies,
 )
-from ..services import auth_events, first_run, oidc
-from ..services.identity import IdentityError, IdentityProvider, get_identity_provider
+from ..services import auth_events, first_run, institutions, oidc
+from ..services.identity import SESSION_COOKIE, IdentityError, IdentityProvider, get_identity_provider
 from ..services.oidc import (
     ChallengeAlreadyHandled,
     HydraAdmin,
@@ -75,6 +75,15 @@ SIGN_IN_EXPIRED = "sign_in_expired"  # no matching sign-in in progress
 SIGN_IN_FAILED = "sign_in_failed"  # Hydra refused, or the ID token didn't check out
 IDENTITY_UNAVAILABLE = "identity_unavailable"  # Hydra or Kratos didn't answer
 ACCOUNT_NOT_FOUND = "account_not_found"  # a Kratos identity with no account
+# The account's institution requires signing in through its own provider
+# (plan §9.3), and this sign-in didn't. `institution=<slug>` names it.
+SSO_REQUIRED = institutions.SSO_REQUIRED
+# The same, for an account whose identity holds no institution link at all:
+# it signs in to Kratos again and links from Account security first (#263).
+SSO_LINK_NEEDED = institutions.SSO_LINK_NEEDED
+# It did, but its identity holds an institution link the app hasn't
+# accepted as the account's own (§9.3): an admin resets it.
+SSO_LINK_UNRECOGNISED = institutions.SSO_LINK_UNRECOGNISED
 
 # A session shorter than this isn't worth minting: the Kratos sign-in it
 # would come from is about to end (see the callback). A login Hydra
@@ -122,8 +131,11 @@ def _no_store(response: _R) -> _R:
     return response
 
 
-def _login_error(code: str, next_path: str = "/", *, sign_out: bool = False) -> RedirectResponse:
-    """Back to the login page with `code`.
+def _login_error(
+    code: str, next_path: str = "/", *, sign_out: bool = False, institution: Optional[str] = None,
+) -> RedirectResponse:
+    """Back to the login page with `code`, and the slug of the
+    `institution` to sign in with, if it's that kind of refusal.
 
     `sign_out` also clears the app's cookies. Pass it only when this
     browser really was signing in (a valid `oidc_tx` for the state): the
@@ -133,6 +145,8 @@ def _login_error(code: str, next_path: str = "/", *, sign_out: bool = False) -> 
     a link would sign anyone out.
     """
     query = {"error": code}
+    if institution is not None:
+        query["institution"] = institution
     if next_path != "/":
         query["next"] = next_path
     response = RedirectResponse(oidc.app_url("/login?" + urlencode(query)), status_code=303)
@@ -212,6 +226,25 @@ def _record_if_possible(db: Session, event: str, **kwargs: Any) -> None:
         _logger.exception("couldn't record %s in the audit trail", event)
 
 
+def _end_this_sign_in(idp: IdentityProvider, request: Request, sid: Any) -> None:
+    """End only the sessions behind this sign-in: Hydra's login session
+    the ID token's `sid` names, and the Kratos session this browser holds,
+    as `POST /auth/kratos/sign-out` ends it. Not the identity's others:
+    anyone with the password can cause an institution's refusal, and
+    mustn't sign its owner out everywhere by it. Best effort."""
+    if isinstance(sid, str) and sid:
+        try:
+            idp.end_login_session(sid)
+        except IdentityError as exc:
+            _logger.warning("couldn't end Hydra login session %s: %s", sid, exc)
+    cookie = request.cookies.get(SESSION_COOKIE)
+    if cookie:
+        try:
+            idp.end_browser_session(cookie)
+        except IdentityError as exc:
+            _logger.warning("couldn't end this browser's Kratos session: %s", exc)
+
+
 def _end_identity_sessions(idp: IdentityProvider, subject: str) -> None:
     """End the Kratos (and Hydra) sessions behind a refused sign-in, so the
     next attempt asks for a password instead of signing the same person
@@ -234,23 +267,29 @@ def callback(
     idp: IdentityProvider = Depends(get_identity_provider),
 ) -> RedirectResponse:
     """Hydra's answer (§2.2 steps 6–7): check `state`, exchange the code,
-    verify the ID token, find the account and run the gate. Then mint the
-    session for the ID token's subject, whoever was signed in before."""
+    verify the ID token, find the account, and run the gate and its
+    institution's sign-in rules (§9.3: accept its first link, and hold it
+    to "SSO required"). Then mint the session for the ID token's subject,
+    whoever was signed in before."""
     tx = _sign_in_in_progress(request, state)
     next_path = tx["next"] if tx else "/"
 
     def fail(
         code_: str, subject: Optional[str] = None, account: Optional[Account] = None,
+        *, institution: Optional[str] = None, only_this_sign_in: bool = False, sid: Any = None,
     ) -> RedirectResponse:
         if subject is not None:
             # Recorded only for a verified ID token, whose identity is
             # known: the callback is a plain GET any site can trigger, and
             # the rest only reach the log.
             _record_refusal(db, code_, subject, account)
-            _end_identity_sessions(idp, subject)
+            if only_this_sign_in:
+                _end_this_sign_in(idp, request, sid)
+            else:
+                _end_identity_sessions(idp, subject)
         # Signed out only if this browser started the sign-in; a verified
         # ID token (`subject`) implies that, since the exchange needs `tx`.
-        response = _login_error(code_, next_path, sign_out=tx is not None)
+        response = _login_error(code_, next_path, sign_out=tx is not None, institution=institution)
         if state:
             clear_oidc_tx_cookie(response, state)
         return response
@@ -283,6 +322,33 @@ def callback(
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {}
         return fail(str(detail.get("error", "forbidden")), subject, account)
+    # Plan §9.3: the first institution link an account signs in with is
+    # accepted as its own, and an institution that requires SSO lets its
+    # accounts in only through accepted links to its own providers. The
+    # sys-admin is never held to it. Its refusals end only this sign-in,
+    # `sso_link_needed` too: a shared computer must not keep it.
+    try:
+        refusal = institutions.check_sign_in(
+            db, idp, account, uuid.UUID(str(subject)), claims.get("amr"),
+        )
+    except IdentityError as exc:
+        _logger.warning("sign-in by %s: couldn't read its links: %s", account.username, exc)
+        return fail(
+            IDENTITY_UNAVAILABLE, subject, account, only_this_sign_in=True, sid=claims.get("sid"),
+        )
+    if refusal is not None:
+        _logger.info(
+            "sign-in by %s refused: %s (%s, amr %s)",
+            account.username, refusal.code, refusal.institution, claims.get("amr"),
+        )
+        return fail(
+            refusal.code, subject, account, only_this_sign_in=True, sid=claims.get("sid"),
+            # Named so the login page can offer it; an unrecognised link
+            # is for an admin to reset.
+            institution=(
+                refusal.institution if refusal.code in (SSO_REQUIRED, SSO_LINK_NEEDED) else None
+            ),
+        )
 
     # D9: the session never outlives the Kratos sign-in it came from.
     now = datetime.now(timezone.utc)

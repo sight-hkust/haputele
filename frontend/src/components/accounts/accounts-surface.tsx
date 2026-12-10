@@ -31,7 +31,8 @@ import { EmailSetupCodeOption, SetupCodeCard } from "@/components/accounts/setup
 import { EmailHint } from "@/components/primitives/email-hint";
 import { emailError } from "@/lib/login-email";
 import { explainError } from "@/lib/error-codes";
-import { useAccountRoster, useCreateOperatingAccount } from "@/lib/use-api";
+import { institutionForEmail } from "@/lib/institutions";
+import { useAccountRoster, useCreateOperatingAccount, useInstitutions } from "@/lib/use-api";
 import type {
   AccountRole,
   AccountRosterEntry,
@@ -74,7 +75,7 @@ export type AccountsSurfaceProps = {
   manualDoctorHref?: string;
 };
 
-type SortKey = "account" | "role" | "status";
+type SortKey = "account" | "role" | "institution" | "status";
 
 /** What a row is listed and sorted by: the login email. Doctors created
  *  before migration 0020, and rejected doctors' tombstones, have none. */
@@ -133,6 +134,8 @@ export function AccountsSurface({
   // would be dead weight there.
   const rolesPresent = useMemo(() => [...new Set(accounts.map((a) => a.role))], [accounts]);
   const showRole = rolesPresent.length > 1;
+  // Likewise the institution column: only once some account has one.
+  const showInstitution = useMemo(() => accounts.some((a) => a.institution), [accounts]);
 
   const stats = useMemo(() => {
     let active = 0;
@@ -148,7 +151,8 @@ export function AccountsSurface({
         q &&
         !a.username.toLowerCase().includes(q) &&
         !(a.email ?? "").includes(q) &&
-        !(a.fullName ?? "").toLowerCase().includes(q)
+        !(a.fullName ?? "").toLowerCase().includes(q) &&
+        !(a.institution?.name ?? "").toLowerCase().includes(q)
       )
         return false;
       if (roleFilter !== "all" && a.role !== roleFilter) return false;
@@ -165,6 +169,13 @@ export function AccountsSurface({
       if (sortKey === "account") return byLogin * dir;
       if (sortKey === "role")
         return (ROLE_LABEL[a.role].localeCompare(ROLE_LABEL[b.role]) || byLogin) * dir;
+      if (sortKey === "institution") {
+        // Accounts with none go last, whichever way.
+        const ia = a.institution?.name;
+        const ib = b.institution?.name;
+        if (!ia || !ib) return ia ? -1 : ib ? 1 : byLogin * dir;
+        return (ia.localeCompare(ib) || byLogin) * dir;
+      }
       const sa = deriveStatus(a).active ? 0 : 1;
       const sb = deriveStatus(b).active ? 0 : 1;
       return (sa - sb || byLogin) * dir;
@@ -299,6 +310,15 @@ export function AccountsSurface({
                         onSort={toggleSort}
                       />
                     ) : null}
+                    {showInstitution ? (
+                      <SortableTh
+                        label="Institution"
+                        sortKey="institution"
+                        active={sortKey}
+                        dir={sortDir}
+                        onSort={toggleSort}
+                      />
+                    ) : null}
                     <SortableTh
                       label="Status"
                       sortKey="status"
@@ -315,6 +335,7 @@ export function AccountsSurface({
                       key={account.username}
                       account={account}
                       showRole={showRole}
+                      showInstitution={showInstitution}
                       selected={account.username === openUsername}
                       onOpen={() => setOpenUsername(account.username)}
                     />
@@ -442,11 +463,13 @@ function StatePill({ tone, label }: { tone: Tone; label: string }) {
 function AccountRow({
   account,
   showRole,
+  showInstitution,
   selected,
   onOpen,
 }: {
   account: AccountRosterEntry;
   showRole: boolean;
+  showInstitution: boolean;
   selected: boolean;
   onOpen: () => void;
 }) {
@@ -494,6 +517,11 @@ function AccountRow({
           <RoleBadge role={account.role} />
         </td>
       ) : null}
+      {showInstitution ? (
+        <td className="px-5 py-3.5 text-sm text-[var(--muted-foreground)]">
+          {account.institution?.name ?? "—"}
+        </td>
+      ) : null}
       <td className="px-5 py-3.5">
         <StatePill tone={status.tone} label={status.label} />
       </td>
@@ -522,11 +550,16 @@ function CreateAccountModal({
   manualDoctorHref?: string;
 }) {
   const create = useCreateOperatingAccount();
+  const institutions = useInstitutions();
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [contact, setContact] = useState("");
   const [emailSetupCode, setEmailSetupCode] = useState(false);
   const [role, setRole] = useState<CreatableRole>(roles[0]);
+  // The institution picked: undefined follows the email's domain, as the
+  // server does when none is named; "" is none.
+  const [institutionPick, setInstitutionPick] = useState<string | undefined>(undefined);
+  const matched = institutionForEmail(institutions.data, email);
   const [localError, setLocalError] = useState<string | null>(null);
   // The account just created, whose setup code is on screen. The code is
   // shown once, so the modal stays open on it until the admin closes it.
@@ -538,6 +571,7 @@ function CreateAccountModal({
     setContact("");
     setEmailSetupCode(false);
     setRole(roles[0]);
+    setInstitutionPick(undefined);
     setLocalError(null);
     setCreated(null);
     create.reset();
@@ -566,6 +600,8 @@ function CreateAccountModal({
         fullName: fullName.trim() || undefined,
         contact: contact.trim() || undefined,
         emailSetupCode,
+        // Omitted unless picked: the server then uses the email's domain.
+        ...(institutionPick !== undefined ? { institutionId: institutionPick || null } : {}),
       },
       { onSuccess: setCreated },
     );
@@ -636,6 +672,28 @@ function CreateAccountModal({
               />
               <EmailHint email={email} />
             </Field>
+            {/* Only once there are institutions: before then it's "None". */}
+            {institutions.data && institutions.data.length > 0 ? (
+              <Field label="Institution" htmlFor={`${ids}-institution`}>
+                <Select
+                  id={`${ids}-institution`}
+                  value={institutionPick ?? matched?.id ?? ""}
+                  onChange={(e) => setInstitutionPick(e.target.value)}
+                >
+                  <option value="">None</option>
+                  {institutions.data.map((institution) => (
+                    <option key={institution.id} value={institution.id}>
+                      {institution.name}
+                    </option>
+                  ))}
+                </Select>
+                {institutionPick === undefined && matched ? (
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    Chosen from the email address. You can change it.
+                  </p>
+                ) : null}
+              </Field>
+            ) : null}
             <Field label="Full name (optional)" htmlFor={`${ids}-name`}>
               <Input
                 id={`${ids}-name`}
@@ -693,6 +751,12 @@ function CreatedAccount({
       <p className="text-sm">
         <span className="font-medium">{account.email}</span> can sign in once they&rsquo;ve chosen a
         password. Their username is <span className="font-mono">{account.username}</span>.
+        {account.institution ? (
+          <>
+            {" "}
+            They belong to <span className="font-medium">{account.institution.name}</span>.
+          </>
+        ) : null}
       </p>
       {account.setup ? (
         <SetupCodeCard setup={account.setup} />

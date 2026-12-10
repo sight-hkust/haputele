@@ -15,7 +15,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -80,6 +80,56 @@ class Account(Base):
     # someone choosing a password (services/kratos_events.py). An older
     # identity's value is harmless: a reset's new identity is younger.
     own_password_write_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The institution the account belongs to, if any (0025, #261). Set from
+    # the email's domain when the account is created (services/accounts.py),
+    # and changed by whoever manages the account. RESTRICT: an institution
+    # with accounts can't be deleted.
+    institution_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="RESTRICT")
+    )
+    # The institution links the app has accepted as this account's own
+    # (0026, #262): Kratos `oidc` identifiers, `<provider id>:<subject>`.
+    # The first one it signs in with is accepted; an institution with
+    # `sso_required` lets the account in only through accepted links (plan
+    # §9.3). Cleared by an admin's "Reset institution sign-in".
+    sso_links: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default=text("'{}'")
+    )
+
+
+class Institution(Base):
+    """An organisation whose staff may sign in with its own OIDC provider
+    (plan §9, 0025). Written only through services/institutions.py, which
+    keeps each email domain and each provider to one institution."""
+    __tablename__ = "institutions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # Unique ignoring case (institutions_name_key on lower(name)).
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    # Unique and url-safe: lowercase letters and digits between hyphens.
+    slug: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    # Lowercased. A new account whose email is at one of them defaults to
+    # this institution. Exact matches only: not subdomains.
+    email_domains: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default=text("'{}'")
+    )
+    # The Kratos OIDC provider IDs that are this institution's own
+    # (selfservice.methods.oidc.config.providers[].id). One provider
+    # belongs to one institution at most (D20).
+    kratos_provider_ids: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default=text("'{}'")
+    )
+    # Its accounts must sign in through one of its providers, never with a
+    # password (§9.3; #262 enforces it). Needs at least one provider.
+    sso_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
 
 
 class Doctor(Base):
