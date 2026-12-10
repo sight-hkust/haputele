@@ -114,6 +114,15 @@ def _timestamp(value: Any) -> datetime | None:
         return None
 
 
+# What the admin list's `include_credential` asks for. Naming any type lists
+# every credential's identifiers and timestamps, but only the named type's
+# `config`: naming `password` would return every `hashed_password`
+# [verified-live, Kratos v26.2.0, #276]. `code` has no secret in its config
+# and the password's `created_at`/`updated_at` still come back, which is all
+# `_record` reads.
+_CREDENTIAL_METADATA = "code"
+
+
 def _record(body: dict[str, Any]) -> IdentityRecord:
     password = ((body.get("credentials") or {}).get("password")) or {}
     return IdentityRecord(
@@ -329,10 +338,10 @@ class OryIdentityProvider:
     def list_all(self) -> Iterator[IdentityRecord]:
         # Keyset pagination: each page's Link header names the next one,
         # and the last page has none [verified-live, #222]. Credentials
-        # aren't listed unless asked for; their config (the hash) never is.
+        # aren't listed unless asked for (see `_CREDENTIAL_METADATA`).
         path: str | None = "/admin/identities"
         params: dict[str, Any] | None = {
-            "page_size": self.LIST_PAGE_SIZE, "include_credential": "password",
+            "page_size": self.LIST_PAGE_SIZE, "include_credential": _CREDENTIAL_METADATA,
         }
         seen: set[str] = set()
         while path is not None:
@@ -361,7 +370,7 @@ class OryIdentityProvider:
         # [verified-live, #223]. At most one: identifiers are unique.
         response = self._call(
             self._kratos, "GET", "/admin/identities", ok=(200,),
-            params={"credentials_identifier": email, "include_credential": "password"},
+            params={"credentials_identifier": email, "include_credential": _CREDENTIAL_METADATA},
         )
         try:
             page = response.json()
