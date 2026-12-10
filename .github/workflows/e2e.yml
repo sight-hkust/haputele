@@ -5,6 +5,10 @@ name: End-to-end
 # loop, and for the browser tests the frontend, with nothing faked. docker
 # compose, not service containers, because service containers can't
 # override the command Kratos and Hydra need.
+#
+# Both jobs add docker-compose.sso.yml (plan §9, #264): Kratos's OIDC method
+# and the mock institution IdP, which the SSO tests sign in with. The other
+# tests' accounts belong to no institution, so it changes nothing for them.
 on:
   push:
     branches: [main]
@@ -38,6 +42,7 @@ jobs:
               - 'backend/**'
               - 'ory/**'
               - 'docker-compose.yml'
+              - 'docker-compose.sso.yml'
               - 'e2e/**'
               - '.github/workflows/e2e.yml'
             browser:
@@ -45,13 +50,14 @@ jobs:
               - 'frontend/**'
               - 'ory/**'
               - 'docker-compose.yml'
+              - 'docker-compose.sso.yml'
               - 'e2e/**'
               - '.github/workflows/e2e.yml'
 
-  # Sign-in, setup codes, recovery, disabling and sign-out over HTTP, with
-  # the tests acting as the browser and the frontend's login page. No
-  # frontend runs: e2e/stack.py sends /api/* to the api as the Next rewrite
-  # does.
+  # Sign-in, setup codes, recovery, disabling, sign-out and signing in with
+  # an institution over HTTP, with the tests acting as the browser, the
+  # frontend's login page and the institution's sign-in page. No frontend
+  # runs: e2e/stack.py sends /api/* to the api as the Next rewrite does.
   contract:
     needs: changes
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.stack == 'true'
@@ -61,6 +67,10 @@ jobs:
       # The api delivers Kratos's mail, and its own, to Mailpit.
       SMTP_URL: smtp://mailpit:1025
       FRONTEND_BASE_URL: http://localhost:3000
+      # Every compose command here, and the tests' own (docker compose exec).
+      E2E_COMPOSE: docker compose -f docker-compose.yml -f docker-compose.sso.yml --profile ory
+      # The SSO tests fail, rather than skip, if Kratos doesn't offer the IdP.
+      E2E_SSO: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -72,22 +82,23 @@ jobs:
         run: pip install -r e2e/requirements.txt
       - name: Start the stack
         run: >-
-          docker compose --profile ory up -d --build --wait
-          db rustfs kratos hydra mailpit api identity-reconcile
+          $E2E_COMPOSE up -d --build --wait
+          db rustfs kratos hydra mailpit api identity-reconcile mock-idp
       # A one-shot: `up --wait` counts its exit as a failure.
       - name: Register the app's OAuth2 client
-        run: docker compose --profile ory run --rm hydra-client
+        run: $E2E_COMPOSE run --rm hydra-client
       - name: Run the contract tests
         working-directory: e2e
         run: pytest contract -v
       - name: Stack logs
         if: failure()
-        run: docker compose --profile ory logs --no-color --timestamps
+        run: $E2E_COMPOSE logs --no-color --timestamps
 
   # The same stack plus the frontend, driven by Playwright through the real
   # pages: sign-in per role and sign-out, sessions ended from elsewhere,
-  # recovery, setup codes, doctor onboarding, first-run setup in the wizard
-  # and a cross-origin POST. A failed test keeps its trace.
+  # recovery, setup codes, doctor onboarding, first-run setup in the wizard,
+  # a cross-origin POST, and signing in with and linking an institution. A
+  # failed test keeps its trace.
   browser:
     needs: changes
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.browser == 'true'
@@ -99,6 +110,8 @@ jobs:
       # Inlined into the client bundle at build time: in dev the pages call
       # Kratos's public API directly, not through Caddy.
       NEXT_PUBLIC_KRATOS_PUBLIC_URL: http://localhost:4433
+      E2E_COMPOSE: docker compose -f docker-compose.yml -f docker-compose.sso.yml --profile ory
+      E2E_SSO: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -112,11 +125,11 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Start the stack
         run: >-
-          docker compose --profile ory up -d --build --wait
-          db rustfs kratos hydra mailpit api identity-reconcile frontend
+          $E2E_COMPOSE up -d --build --wait
+          db rustfs kratos hydra mailpit api identity-reconcile mock-idp frontend
       # A one-shot: `up --wait` counts its exit as a failure.
       - name: Register the app's OAuth2 client
-        run: docker compose --profile ory run --rm hydra-client
+        run: $E2E_COMPOSE run --rm hydra-client
       - name: Run the browser tests
         working-directory: e2e
         run: pytest browser -v --tracing retain-on-failure --output test-results
@@ -129,4 +142,4 @@ jobs:
           if-no-files-found: ignore
       - name: Stack logs
         if: failure()
-        run: docker compose --profile ory logs --no-color --timestamps
+        run: $E2E_COMPOSE logs --no-color --timestamps
