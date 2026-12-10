@@ -99,6 +99,22 @@ class InstitutionSignInResetOut(BaseModel):
     removedProviders: list[str]
 
 
+class InstitutionSignInOut(BaseModel):
+    """Whether a person has linked their institution account (#273), for
+    whoever manages their account, by the rule the sign-in check uses
+    (plan §9.3), from the links their sign-in holds now in Kratos:
+    - `linked`: exactly one, to one of the institution's providers, the
+      one accepted, or nothing accepted yet (their first institution
+      sign-in accepts it). They can sign in with their institution.
+    - `not_linked`: none. They link it themselves in Account security.
+    - `needs_reset`: anything else: another provider's, two or more, or
+      one that isn't the accepted one. Where the institution requires
+      its sign-in, they can't sign in until "Reset institution sign-in".
+    - `unknown`: Kratos didn't answer.
+    null when they belong to no institution."""
+    state: Literal["linked", "not_linked", "needs_reset", "unknown"] | None
+
+
 # ── Doctors ───────────────────────────────────────────────────────────
 
 class DoctorBase(BaseModel):

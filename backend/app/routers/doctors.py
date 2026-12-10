@@ -24,6 +24,7 @@ from ..schemas import (
     DoctorSelfUpdate,
     DoctorSummaryOut,
     DoctorUpdate,
+    InstitutionSignInOut,
     InstitutionSignInResetOut,
     ReissueSetupCodeIn,
     SetupCodeIn,
@@ -274,12 +275,32 @@ def reset_doctor_institution_sign_in(
 ) -> InstitutionSignInResetOut:
     """A doctor's "Reset institution sign-in", as for an operating account
     (`POST /accounts/{username}/reset-institution-sign-in`)."""
+    account = _doctor_account(db, doctor_id)
+    removed = institutions.reset_sign_in(db, idp, account, actor=user.username)
+    return InstitutionSignInResetOut(removedProviders=removed)
+
+
+@router.get("/{doctor_id}/institution-sign-in", response_model=InstitutionSignInOut,
+            dependencies=[Depends(require_role("admin", "sys-admin"))])
+def get_doctor_institution_sign_in(
+    doctor_id: int,
+    db: Session = Depends(db_dep),
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> InstitutionSignInOut:
+    """Whether a doctor has linked their institution account (#273), as
+    for an operating account (`GET /accounts/{username}/institution-sign-in`),
+    for whoever may reset it."""
+    account = _doctor_account(db, doctor_id)
+    return InstitutionSignInOut(state=institutions.sign_in_state(db, idp, account))
+
+
+def _doctor_account(db: Session, doctor_id: int) -> Account:
+    """A doctor's account; 404 `doctor_not_found` if there's no such doctor."""
     doctor = db.get(Doctor, doctor_id)
     account = db.get(Account, doctor.username) if doctor is not None else None
     if account is None:
         raise not_found("doctor_not_found")
-    removed = institutions.reset_sign_in(db, idp, account, actor=user.username)
-    return InstitutionSignInResetOut(removedProviders=removed)
+    return account
 
 
 def _issue_rotation(

@@ -43,6 +43,11 @@ ends the sessions concerned, so they sign in again.
 Linking (#263): the person links their institution account from Account
 security, in Kratos's settings flow, which offers every provider Kratos has;
 the page offers only their institution's (`GET /auth/kratos/institution`).
+
+Who has linked (#273): `link_state` is the one rule for how the links an
+identity holds stand against its accepted ones. The callback refuses by it,
+and the account panels (`sign_in_state`) and the institution's readiness
+before "SSO required" is turned on (`readiness`) show it.
 """
 from __future__ import annotations
 
@@ -51,9 +56,11 @@ import re
 import time
 import unicodedata
 import uuid
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from threading import Lock
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 from email_validator import EmailNotValidError, validate_email
 from pydantic import AfterValidator
@@ -540,6 +547,41 @@ def _link_provider(link: str) -> str | None:
     return provider if colon and provider and subject else None
 
 
+# How a person's institution sign-in stands (#273), from the links their
+# identity holds now and the ones the app accepted (`link_state`).
+LINKED: Final = "linked"
+NOT_LINKED: Final = "not_linked"
+NEEDS_RESET: Final = "needs_reset"
+# Kratos didn't answer, so the links held now aren't known.
+UNKNOWN: Final = "unknown"
+LinkState = Literal["linked", "not_linked", "needs_reset"]
+SignInState = Literal["linked", "not_linked", "needs_reset", "unknown"]
+
+
+def link_state(held: list[str], accepted: list[str], own: Iterable[str]) -> LinkState:
+    """How the links an identity holds now (`held`) stand for an account
+    that has accepted `accepted`, at an institution whose providers are
+    `own` (plan §9.3). The callback refuses by it (`check_sign_in`), and
+    the account panels and readiness show it, so they can't disagree:
+    - none: `not_linked`. Under "SSO required" they're sent to link
+      (`sso_link_needed`); they can do it themselves.
+    - exactly one, to one of the institution's providers, that is the
+      accepted one, or nothing is accepted yet (first use accepts it):
+      `linked`. Signing in with the institution goes through.
+    - anything else (another provider's, two or more, one that isn't the
+      accepted one): `needs_reset`. Under "SSO required" it's
+      `sso_link_unrecognised` until an admin resets it."""
+    if not held:
+        return NOT_LINKED
+    if (
+        len(held) == 1
+        and _link_provider(held[0]) in set(own)
+        and (not accepted or held[0] in accepted)
+    ):
+        return LINKED
+    return NEEDS_RESET
+
+
 def check_sign_in(
     db: Session, idp: IdentityProvider, account: Account, identity_id: uuid.UUID, amr: Any,
 ) -> SsoRefusal | None:
@@ -560,22 +602,23 @@ def check_sign_in(
       with theirs is accepted instead, until an admin resets it.
     - **Requiring it.** For an account whose institution has
       `sso_required` (never the sys-admin), a sign-in without `oidc` is
-      always refused (which way, below). One with `oidc` by an identity
-      with no link is `sso_required`; one by an identity holding any link
-      that isn't accepted, or isn't to one of the institution's providers,
-      is `sso_link_unrecognised`. With every link accepted and the
-      institution's, whichever provider signed it in was.
+      always refused (which way, below). One with `oidc` goes by
+      `link_state` once a first link is accepted: `linked` (the one link
+      held is the accepted one, and the institution's, so it signed in
+      through the institution) goes through; `not_linked` is
+      `sso_required`; `needs_reset` (a link that isn't accepted, or isn't
+      to one of the institution's providers, or a second) is
+      `sso_link_unrecognised`.
     - **Which refusal, without `oidc`** (#263). The links the identity
-      holds now decide, whatever was accepted before (the person may have
-      unlinked in Account security since):
-      - none at all: `sso_link_needed`, to link in Kratos's settings flow
+      holds now decide (`link_state`), whatever was accepted before (the
+      person may have unlinked in Account security since):
+      - `not_linked`: `sso_link_needed`, to link in Kratos's settings flow
         first; but `sso_required` if Kratos offers none of the
         institution's providers, so there's nothing to link with and only
         an admin can help;
-      - exactly one, to one of the institution's providers, and accepted,
-        or able to be on first use (nothing accepted yet): `sso_required`,
+      - `linked` (accepted, or able to be on first use): `sso_required`,
         as signing in with it goes through;
-      - anything else (another IdP account linked after an unlink, another
+      - `needs_reset` (another IdP account linked after an unlink, another
         provider's, two): `sso_link_unrecognised`, for an admin.
 
     The caller commits an accepted link with the sign-in. Raises
@@ -604,7 +647,9 @@ def check_sign_in(
             raise
         _logger.warning("couldn't read %s's institution links to accept one", account.username)
         return None
-    if not account.sso_links and len(links) == 1 and _link_provider(links[0]) in own:
+    # First use: with nothing accepted, a link that counts as `linked` is
+    # one the account can accept.
+    if not account.sso_links and link_state(links, [], own) == LINKED:
         account.sso_links = [links[0]]
         auth_events.record(
             db, auth_events.SSO_LINK_ACCEPTED, account=account,
@@ -612,11 +657,11 @@ def check_sign_in(
         )
     if not required:
         return None
-    if not links:
-        return SsoRefusal(SSO_REQUIRED, institution.slug)
-    accepted = set(account.sso_links)
-    if all(link in accepted and _link_provider(link) in own for link in links):
+    state = link_state(links, account.sso_links, own)
+    if state == LINKED:
         return None
+    if state == NOT_LINKED:
+        return SsoRefusal(SSO_REQUIRED, institution.slug)
     return SsoRefusal(SSO_LINK_UNRECOGNISED, institution.slug)
 
 
@@ -626,19 +671,15 @@ def _refusal_without_oidc(
     """`check_sign_in`'s refusal of a sign-in without `oidc` where the
     institution requires its own: by the links the identity holds now."""
     held = idp.oidc_links(identity_id)  # IdentityError: the caller fails closed
-    if not held:
+    state = link_state(held, account.sso_links, own)
+    if state == NOT_LINKED:
         # Kratos not saying (None): send them to link; Account security
         # says so if there's nothing to link with after all.
         configured = configured_providers(idp)
         if configured is not None and not own & configured:
             return SsoRefusal(SSO_REQUIRED, slug)
         return SsoRefusal(SSO_LINK_NEEDED, slug)
-    accepted = set(account.sso_links)
-    if (
-        len(held) == 1
-        and _link_provider(held[0]) in own
-        and (not accepted or held[0] in accepted)
-    ):
+    if state == LINKED:
         return SsoRefusal(SSO_REQUIRED, slug)
     return SsoRefusal(SSO_LINK_UNRECOGNISED, slug)
 
@@ -688,6 +729,83 @@ def _reset_links(
             detail={"removed": providers, "accepted_forgotten": forgotten},
         )
     return providers
+
+
+# ── who has linked (#273) ────────────────────────────────────────────
+
+# The most accounts `readiness` looks up in one request: a Kratos call per
+# hundred (`oidc_links_by_identity`), so ten at most.
+READINESS_MAX_PEOPLE = 1000
+
+
+def sign_in_state(db: Session, idp: IdentityProvider, account: Account) -> SignInState | None:
+    """The account's institution sign-in for whoever manages it: its
+    `link_state`, `unknown` if Kratos doesn't answer, or None if it
+    belongs to no institution. One Kratos call."""
+    institution = db.get(Institution, account.institution_id) if account.institution_id else None
+    if institution is None:
+        return None
+    held: list[str] = []
+    if account.kratos_identity_id is not None:
+        try:
+            held = idp.oidc_links(account.kratos_identity_id)
+        except IdentityError:
+            _logger.warning("couldn't read %s's institution links", account.username)
+            return UNKNOWN
+    return link_state(held, account.sso_links, institution.kratos_provider_ids)
+
+
+@dataclass(frozen=True)
+class Readiness:
+    """How many of an institution's accounts have linked their institution
+    account (`link_state`), before "SSO required" is turned on. `checked`
+    is how many were looked up: all of them, or the first
+    `READINESS_MAX_PEOPLE` by username. `unknown` counts those Kratos
+    didn't answer for."""
+    people: int
+    checked: int
+    linked: int
+    not_linked: int
+    needs_reset: int
+    unknown: int
+
+    @property
+    def partial(self) -> bool:
+        return self.unknown > 0 or self.checked < self.people
+
+
+def readiness(db: Session, idp: IdentityProvider, institution_id: uuid.UUID) -> Readiness:
+    """Count the institution's accounts by `link_state`. Its accounts are
+    looked up in Kratos a hundred at a time, up to `READINESS_MAX_PEOPLE`;
+    if Kratos doesn't answer, every one looked up is `unknown`. 404
+    `institution_not_found`."""
+    institution = db.get(Institution, institution_id)
+    if institution is None:
+        raise not_found("institution_not_found")
+    rows = db.execute(
+        select(Account.kratos_identity_id, Account.sso_links)
+        .where(Account.institution_id == institution_id)
+        .order_by(Account.username)
+    ).all()
+    checked = rows[:READINESS_MAX_PEOPLE]
+    identity_ids = [r.kratos_identity_id for r in checked if r.kratos_identity_id is not None]
+    try:
+        held = idp.oidc_links_by_identity(identity_ids) if identity_ids else {}
+    except IdentityError:
+        _logger.warning("couldn't read %s's institution links", institution.slug)
+        return Readiness(
+            people=len(rows), checked=len(checked),
+            linked=0, not_linked=0, needs_reset=0, unknown=len(checked),
+        )
+    own = institution.kratos_provider_ids
+    counts = Counter(
+        link_state(held.get(r.kratos_identity_id, []), r.sso_links, own) for r in checked
+    )
+    return Readiness(
+        people=len(rows), checked=len(checked),
+        linked=counts[LINKED], not_linked=counts[NOT_LINKED],
+        needs_reset=counts[NEEDS_RESET], unknown=0,
+    )
 
 
 # ── helpers ──────────────────────────────────────────────────────────

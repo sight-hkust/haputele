@@ -1,8 +1,9 @@
 """The institutions registry (plan §9.4, #261).
 
-The sys-admin creates, edits and deletes institutions; admins and the
-sys-admin list them, to give accounts one. The rules live in
-services/institutions.py.
+The sys-admin creates, edits and deletes institutions, and sees how many
+of an institution's accounts have linked their institution account before
+requiring it (#273); admins and the sys-admin list them, to give accounts
+one. The rules live in services/institutions.py.
 
 Each provider ID in a response says whether Kratos has it configured
 (`status`): read from the `oidc` nodes of a login flow, cached briefly, and
@@ -176,6 +177,51 @@ def update_institution(
         changes["sso_required"] = payload.ssoRequired
     institution = institutions.update(db, institution_id, changes, actor=user.username)
     return _one(db, idp, institution)
+
+
+class InstitutionReadinessOut(BaseModel):
+    """How many of an institution's accounts have linked their institution
+    account (#273), by the rule the sign-in check uses (plan §9.3; each
+    count as `InstitutionSignInOut`'s states), so the sys-admin knows who
+    can still sign in once "Require sign-in with the institution" is on.
+    linked + notLinked + needsReset + unknown == checked <= people."""
+    # The accounts that belong to it, as `accountCount`.
+    people: int
+    # How many were looked up: all of them, or the first 1000 by username.
+    checked: int
+    # Can sign in with the institution.
+    linked: int
+    # Will need to link before they can sign in (they can do it themselves).
+    notLinked: int
+    # Can't sign in with the institution until an admin resets it.
+    needsReset: int
+    # Looked up, but Kratos didn't answer.
+    unknown: int
+    # Some weren't checked, or Kratos didn't answer for some.
+    partial: bool
+
+
+@router.get("/{institution_id}/readiness", response_model=InstitutionReadinessOut)
+def institution_readiness(
+    institution_id: uuid.UUID,
+    db: Session = Depends(db_dep),
+    _: CurrentUser = Depends(sysadmin_only),
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> InstitutionReadinessOut:
+    """Who at the institution has linked their institution account, for
+    turning "SSO required" on. Asks Kratos about every account (a call per
+    hundred, at most 1000 accounts), so the screen asks only when the
+    sys-admin is about to turn it on. 404 `institution_not_found`."""
+    found = institutions.readiness(db, idp, institution_id)
+    return InstitutionReadinessOut(
+        people=found.people,
+        checked=found.checked,
+        linked=found.linked,
+        notLinked=found.not_linked,
+        needsReset=found.needs_reset,
+        unknown=found.unknown,
+        partial=found.partial,
+    )
 
 
 @router.delete("/{institution_id}", status_code=status.HTTP_204_NO_CONTENT)

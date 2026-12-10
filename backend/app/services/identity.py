@@ -25,7 +25,7 @@ import secrets
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any, Protocol
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -126,6 +126,16 @@ def _record(body: dict[str, Any]) -> IdentityRecord:
     )
 
 
+def _oidc_identifiers(credentials: dict[str, Any]) -> list[str]:
+    """An identity's institution links from its `credentials`: the `oidc`
+    credential's identifiers, none without one."""
+    oidc = credentials.get("oidc") or {}
+    identifiers = (oidc.get("identifiers") or []) if isinstance(oidc, dict) else None
+    if not isinstance(identifiers, list) or not all(isinstance(i, str) for i in identifiers):
+        raise IdentityUnavailable(f"unexpected oidc credential: {oidc!r}"[:300])
+    return list(identifiers)
+
+
 class IdentityProvider(Protocol):
     def get(self, identity_id: uuid.UUID) -> IdentityRecord | None:
         """The identity as Kratos has it now, or None if there's none."""
@@ -191,6 +201,15 @@ class IdentityProvider(Protocol):
         credential's identifiers, each `<provider id>:<subject>`. Empty if
         it has none, or there's no such identity. Raises
         `IdentityUnavailable` if Kratos doesn't answer."""
+        ...
+
+    def oidc_links_by_identity(
+        self, identity_ids: Sequence[uuid.UUID],
+    ) -> dict[uuid.UUID, list[str]]:
+        """`oidc_links` for many identities at once (#273), in a few calls
+        rather than one each: every one asked about is in the answer, empty
+        for one that has none or doesn't exist. Raises
+        `IdentityUnavailable` if Kratos doesn't answer any of them."""
         ...
 
     def remove_oidc_link(self, identity_id: uuid.UUID, link: str) -> None:
@@ -500,11 +519,64 @@ class OryIdentityProvider:
         credentials = self._json(response).get("credentials")
         if not isinstance(credentials, dict):
             raise IdentityUnavailable(f"identity without credentials: {identity_id}")
-        oidc = credentials.get("oidc") or {}
-        identifiers = (oidc.get("identifiers") or []) if isinstance(oidc, dict) else None
-        if not isinstance(identifiers, list) or not all(isinstance(i, str) for i in identifiers):
-            raise IdentityUnavailable(f"unexpected oidc credential: {oidc!r}"[:300])
-        return list(identifiers)
+        return _oidc_identifiers(credentials)
+
+    # Identities per `oidc_links_by_identity` request. Kratos takes up to
+    # 500 `ids` [verified-live on v26.2.0]; 100 keeps the URL near 4 kB.
+    LINKS_BATCH_SIZE = 100
+
+    def oidc_links_by_identity(
+        self, identity_ids: Sequence[uuid.UUID],
+    ) -> dict[uuid.UUID, list[str]]:
+        # The admin list, filtered by `ids`, leaves credentials out unless
+        # `include_credential` names a type. Naming one lists every type's
+        # identifiers, and the config of the named type only
+        # [verified-live on v26.2.0]. So it names `code`, whose config is
+        # the addresses a login code goes to: `password` would bring every
+        # password hash, and `oidc` the upstream tokens.
+        wanted = list(dict.fromkeys(identity_ids))
+        links: dict[uuid.UUID, list[str]] = {}
+        for start in range(0, len(wanted), self.LINKS_BATCH_SIZE):
+            batch = wanted[start:start + self.LINKS_BATCH_SIZE]
+            params = [("ids", str(i)) for i in batch] + [
+                ("include_credential", "code"), ("page_size", str(len(batch))),
+            ]
+            for body in self._identity_pages(params):
+                try:
+                    identity_id = uuid.UUID(str(body["id"]))
+                except (KeyError, ValueError, TypeError) as exc:
+                    raise IdentityUnavailable(f"identity without an id: {exc}") from exc
+                credentials = body.get("credentials")
+                # Every identity has a password credential: without one,
+                # the credentials weren't listed, and the links can't be
+                # told from none.
+                if not isinstance(credentials, dict) or "password" not in credentials:
+                    raise IdentityUnavailable(f"identity listed without credentials: {identity_id}")
+                links[identity_id] = _oidc_identifiers(credentials)
+        # One that isn't listed doesn't exist: no links, as for `oidc_links`.
+        return {i: links.get(i, []) for i in wanted}
+
+    def _identity_pages(self, params: list[tuple[str, str]]) -> Iterator[dict[str, Any]]:
+        """Every identity the admin list gives for `params`, page by page,
+        as `list_all` reads them."""
+        path: str | None = "/admin/identities"
+        query: list[tuple[str, str]] | None = params
+        seen: set[str] = set()
+        while path is not None:
+            response = self._call(self._kratos, "GET", path, ok=(200,), params=query)
+            try:
+                page = response.json()
+            except ValueError as exc:
+                raise IdentityUnavailable(f"not JSON: {response.text[:200]!r}") from exc
+            if not isinstance(page, list) or not all(isinstance(b, dict) for b in page):
+                raise IdentityUnavailable(f"unexpected identity page: {page!r}"[:300])
+            yield from page
+            following = response.links.get("next", {}).get("url")
+            if not page or not following or following in seen:
+                return
+            seen.add(following)
+            # The link carries every query parameter itself.
+            path, query = following, None
 
     def remove_oidc_link(self, identity_id: uuid.UUID, link: str) -> None:
         # One link per call, named by its identifier; without one Kratos
@@ -682,6 +754,15 @@ class FakeIdentityProvider:
         self._enter("oidc_links", identity_id)
         identity = self.identities.get(identity_id)
         return list(identity.oidc_links) if identity is not None else []
+
+    def oidc_links_by_identity(
+        self, identity_ids: Sequence[uuid.UUID],
+    ) -> dict[uuid.UUID, list[str]]:
+        self._enter("oidc_links_by_identity", list(identity_ids))
+        return {
+            i: list(self.identities[i].oidc_links) if i in self.identities else []
+            for i in identity_ids
+        }
 
     def remove_oidc_link(self, identity_id: uuid.UUID, link: str) -> None:
         self._enter("remove_oidc_link", (identity_id, link))
