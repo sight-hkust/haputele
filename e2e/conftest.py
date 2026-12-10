@@ -143,8 +143,10 @@ def sysadmin(first_run: FirstRun) -> Person:
 
 
 @pytest.fixture
-def mail() -> Mailpit:
-    return Mailpit()
+def mail():
+    inbox = Mailpit()
+    yield inbox
+    inbox.close()
 
 
 @pytest.fixture
@@ -163,12 +165,13 @@ def browsers():
 
 @pytest.fixture(scope="session")
 def admin(first_run: FirstRun) -> Person:
-    b = Browser()
+    b, inbox = Browser(), Mailpit()
     try:
         assert b.sign_in(first_run.sysadmin.email, first_run.sysadmin.password).error is None
-        return create_account(b, "admin", Mailpit())
+        return create_account(b, "admin", inbox)
     finally:
         b.close()
+        inbox.close()
 
 
 @pytest.fixture
