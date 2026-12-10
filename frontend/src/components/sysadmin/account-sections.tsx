@@ -6,6 +6,7 @@ import { KeyRound, ShieldCheck } from "lucide-react";
 
 import { EmailSetupCodeOption, SetupCodeCard } from "@/components/accounts/setup-code";
 import { Button } from "@/components/primitives/button";
+import { Card } from "@/components/primitives/card";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { Input, Label } from "@/components/primitives/input";
 import { Select } from "@/components/primitives/select";
@@ -18,8 +19,9 @@ import {
   useResetAccountPassword,
   useResetDoctorPassword,
   useUpdateAccount,
+  useUpdateDoctor,
 } from "@/lib/use-api";
-import type { InstitutionRef, SetupCode } from "@/types/api";
+import type { Institution, InstitutionRef, SetupCode } from "@/types/api";
 
 // The slice of an account these editable sections need. Both the roster
 // entry and the /sysadmin/me payload are structurally compatible.
@@ -124,23 +126,12 @@ export function ProfileSection({
       </Field>
       {showInstitution ? (
         <Field label="Institution">
-          <Select
-            aria-label="Institution"
+          <InstitutionSelect
             value={institutionId}
-            onChange={(e) => setInstitutionId(e.target.value)}
-          >
-            <option value="">None</option>
-            {/* Until the list loads, the current one is still an option. */}
-            {account.institution &&
-            !institutions.data?.some((i) => i.id === account.institution?.id) ? (
-              <option value={account.institution.id}>{account.institution.name}</option>
-            ) : null}
-            {institutions.data?.map((institution) => (
-              <option key={institution.id} value={institution.id}>
-                {institution.name}
-              </option>
-            ))}
-          </Select>
+            onChange={setInstitutionId}
+            current={account.institution}
+            institutions={institutions.data}
+          />
           <Hint>Changing the email doesn&apos;t change this.</Hint>
         </Field>
       ) : null}
@@ -151,6 +142,93 @@ export function ProfileSection({
         </Button>
       </div>
     </Section>
+  );
+}
+
+// "None" and every institution. The account's current one stays an option
+// until the list loads, so the select never shows the wrong value.
+function InstitutionSelect({
+  value,
+  onChange,
+  current,
+  institutions,
+}: {
+  value: string;
+  onChange: (id: string) => void;
+  current?: InstitutionRef | null;
+  institutions?: Institution[];
+}) {
+  return (
+    <Select aria-label="Institution" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">None</option>
+      {current && !institutions?.some((i) => i.id === current.id) ? (
+        <option value={current.id}>{current.name}</option>
+      ) : null}
+      {institutions?.map((institution) => (
+        <option key={institution.id} value={institution.id}>
+          {institution.name}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+// A doctor's institution (#261), saved on its own: the doctor form is
+// shared with adding a doctor and with onboarding, which take the email's
+// domain instead. Shown once there are institutions, or the doctor has one
+// to clear; the caller leaves it out for a rejected doctor, whose record
+// belongs to none.
+export function DoctorInstitutionSection({
+  doctorId,
+  institution,
+  card = false,
+  onSaved,
+}: {
+  doctorId: number;
+  institution?: InstitutionRef | null;
+  // Framed as the doctor page's other sections are.
+  card?: boolean;
+  onSaved?: () => void;
+}) {
+  const update = useUpdateDoctor(doctorId);
+  const institutions = useInstitutions();
+  const [institutionId, setInstitutionId] = useState(institution?.id ?? "");
+  const dirty = institutionId !== (institution?.id ?? "");
+  if ((institutions.data?.length ?? 0) === 0 && !institution) return null;
+
+  const section = (
+    <Section title="Institution">
+      <div className="flex flex-col gap-1.5">
+        <InstitutionSelect
+          value={institutionId}
+          onChange={setInstitutionId}
+          current={institution}
+          institutions={institutions.data}
+        />
+        <Hint>
+          Set from the email&apos;s domain when the doctor was added. Changing the email
+          doesn&apos;t change it.
+        </Hint>
+      </div>
+      {update.error ? <ErrorBanner>{explainError(update.error.error)}</ErrorBanner> : null}
+      <div>
+        <Button
+          onClick={() =>
+            update.mutate({ institutionId: institutionId || null }, { onSuccess: onSaved })
+          }
+          disabled={!dirty || update.isPending}
+        >
+          {update.isPending ? "Saving…" : "Save institution"}
+        </Button>
+      </div>
+    </Section>
+  );
+  return card ? (
+    <Card variant="elevated" className="p-8">
+      {section}
+    </Card>
+  ) : (
+    section
   );
 }
 

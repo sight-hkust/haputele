@@ -136,13 +136,15 @@ const MESSAGES: Record<string, string> = {
   institution_domain_invalid: "One of the email domains isn't valid. Use a domain like clinic.lk.",
   institution_domain_taken: "One of these email domains already belongs to another institution.",
   institution_provider_invalid:
-    "One of the sign-in provider IDs isn't valid. Use lowercase letters, numbers, - and _ only, as in the server's settings.",
+    "One of the sign-in provider IDs isn't valid. Use lowercase letters and numbers, with hyphens between them, as in the server's settings.",
   institution_provider_taken:
     "One of these sign-in providers already belongs to another institution.",
   institution_sso_needs_provider:
     "Add a sign-in provider before requiring sign-in with the institution.",
   institution_in_use:
     "Accounts still belong to this institution, so it can't be deleted. Move them to another institution, or to none, first.",
+  institution_not_for_sysadmin:
+    "The sys-admin account can't belong to an institution. It always signs in with its password.",
   network_error: "Couldn't reach the server. Check your connection and try again.",
   request_failed: "Something went wrong. Try again.",
   // Caddy's rate limits on sign-in, recovery and password changes (plan §3.7).

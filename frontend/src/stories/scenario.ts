@@ -423,16 +423,21 @@ export function createHandlers(options: ScenarioOptions = {}) {
           (doctorMatch[1] === "me" ? fixtures.doctor : null);
         if (!doctor) return errorResponse("doctor_not_found", 404);
         const action = doctorMatch[2];
+        // The doctor's institution is their account's (#261).
+        const doctorAccount = state.accounts.find((a) => a.username === doctor.username);
         if (!action && method === "GET")
           return json({
             ...doctor,
             rubberStampImage: `data:image/svg+xml;base64,${btoa(fixtures.demoSignature)}`,
+            institution: doctorAccount?.institution ?? null,
           });
         if (!action && method === "PATCH") {
-          const input = await body();
+          const { institutionId, ...input } = await body();
           Object.assign(doctor, input);
           if (input.defaultSignatureImage) doctor.hasDefaultSignature = true;
           if (input.clearDefaultSignature) doctor.hasDefaultSignature = false;
+          if (institutionId !== undefined && doctorAccount)
+            doctorAccount.institution = institutionRef(institutionId);
           return json(doctor);
         }
         if (action === "approve" && method === "POST") {
@@ -449,6 +454,8 @@ export function createHandlers(options: ScenarioOptions = {}) {
             onboardingStatus: "rejected",
             rejectedReason: (await body()).reason,
           });
+          // A rejected doctor's record belongs to no institution.
+          if (doctorAccount) doctorAccount.institution = null;
           return json(doctor);
         }
         if (["invites", "reset-password"].includes(action ?? "") && method === "POST")

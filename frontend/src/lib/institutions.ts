@@ -52,7 +52,7 @@ export function institutionErrorText(error: ApiError): string {
       break;
     case "institution_provider_invalid":
       if (provider)
-        return `“${provider}” isn’t a provider ID. Use lowercase letters, numbers, - and _ only, as in the server’s settings.`;
+        return `“${provider}” isn’t a provider ID. Use lowercase letters and numbers, with hyphens between them, as in the server’s settings.`;
       break;
     case "institution_in_use": {
       const accounts = typeof detail.accounts === "number" ? detail.accounts : null;

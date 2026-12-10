@@ -37,7 +37,12 @@ export type DiagnosisCode = Generated.DiagnosisEntry["code"];
 export type Patient = Omit<Generated.PatientOut, "language"> & {
   language: Lang | null;
 };
-export type Doctor = Generated.DoctorOut & { rubberStampImage?: string | null };
+// The detail response (GET /doctors/{id}) adds the stamp and the doctor's
+// institution (#261); the list leaves them out.
+export type Doctor = Generated.DoctorOut & {
+  rubberStampImage?: string | null;
+  institution?: Generated.InstitutionRef | null;
+};
 export type DoctorSummary = Generated.DoctorSummaryOut & {
   awaitingApproval: number;
   awaitingSetup: number;

@@ -20,4 +20,5 @@ export type DoctorUpdate = {
    */
   clearDefaultSignature?: boolean | undefined;
   active?: (boolean | null) | undefined;
+  institutionId?: (string | null) | undefined;
 }

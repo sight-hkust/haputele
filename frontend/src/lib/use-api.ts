@@ -261,6 +261,15 @@ export function useDoctor(id: number | null) {
   });
 }
 
+// A doctor's account belongs to an institution (#261), which counts it:
+// creating, moving, rejecting or erasing a doctor changes the count.
+function invalidateDoctorsAndInstitutions(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ["doctors"] }),
+    qc.invalidateQueries({ queryKey: ["institutions"] }),
+  ]);
+}
+
 export type DoctorCreateRequest = {
   // No username: the server derives it from `email` (D23). No password
   // either (#220): the doctor gets a setup code, shown in the response or
@@ -296,13 +305,15 @@ export function useCreateDoctor() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
 export type DoctorUpdateRequest = Partial<Omit<DoctorCreateRequest, "emailSetupCode">> & {
   active?: boolean;
   clearDefaultSignature?: boolean;
+  // The doctor's institution (#261); null for none.
+  institutionId?: string | null;
 };
 
 export function useUpdateDoctor(id: number) {
@@ -316,7 +327,7 @@ export function useUpdateDoctor(id: number) {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -450,7 +461,7 @@ export function useApproveDoctor() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -465,7 +476,7 @@ export function useRejectDoctor() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -497,7 +508,7 @@ export function usePurgeDoctor() {
         path: { doctor_id: id },
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -512,7 +523,7 @@ export function useDeactivateDoctor() {
         path: { doctor_id: id },
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
