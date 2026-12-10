@@ -12,11 +12,16 @@ The rules, stated once here:
 - a Kratos provider belongs to one institution at most (D20): with "SSO
   required", a sign-in through another institution's provider mustn't count;
 - "SSO required" needs at least one provider to sign in with;
-- an institution that accounts belong to can't be deleted.
+- an institution that accounts belong to can't be deleted;
+- the sys-admin belongs to none: its password is the way back in when an
+  institution's sign-in fails, and "SSO required" (#262) mustn't take it.
 
 Neither "one institution at most" is a unique index (the values are in
 arrays), so every write takes `INSTITUTIONS_LOCK_KEY` for its transaction
 and checks under it. Institutions change rarely and only by the sys-admin.
+An account write locks the institution it names instead (FOR KEY SHARE,
+`for_account`, `institution_for_email`), so the institution can't be
+deleted under it; edits to the institution don't wait for it.
 
 Kratos's providers are static config, so whether each of an institution's
 provider IDs is configured is read from Kratos (`configured_providers`),
@@ -43,7 +48,9 @@ from sqlalchemy.orm import Session
 
 from ..errors import conflict, not_found, unprocessable
 from ..models import Account, Institution
+from ..schemas import InstitutionRef
 from . import auth_events
+from .first_run import SYSADMIN_ROLE
 from .identity import IdentityProvider
 
 
@@ -60,9 +67,11 @@ MAX_PROVIDER_ID_LEN = 64
 
 _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _NOT_SLUG = re.compile(r"[^a-z0-9]+")
-# The shape of a Kratos provider ID as the app accepts one: it is the last
-# segment of the callback URL, `/self-service/methods/oidc/callback/<id>`.
-_PROVIDER_ID = re.compile(r"[a-z0-9][a-z0-9_-]*")
+# A Kratos provider ID as the deployment's kratos.yml template accepts one
+# (#264): lowercase letters and digits, with hyphens between them. It is in
+# the callback URL, `/self-service/methods/oidc/callback/<id>`, and in
+# secrets.yaml's dotted keys.
+_PROVIDER_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 ProviderStatus = Literal["configured", "not_configured", "unknown"]
 
@@ -109,8 +118,10 @@ def clean_domains(values: list[str]) -> list[str]:
 
 
 def clean_provider_id(value: str) -> str:
-    """As typed in kratos.yml: not lowercased for you, since a provider ID
-    that differs only in case is another provider."""
+    """A provider ID by the rule the deployment's kratos.yml template
+    applies (`^[a-z0-9]+(-[a-z0-9]+)*$`), so an ID the app accepts is one
+    the deployment can configure. Not lowercased for you: an ID in capitals
+    is refused, not quietly changed into another."""
     provider = value.strip()
     if len(provider) > MAX_PROVIDER_ID_LEN or not _PROVIDER_ID.fullmatch(provider):
         raise unprocessable("institution_provider_invalid", provider=provider)
@@ -142,33 +153,59 @@ def slug_base(name: str) -> str:
 # ── reads ────────────────────────────────────────────────────────────
 
 
-def get(db: Session, institution_id: uuid.UUID) -> Institution:
-    """The institution, or 404 `institution_not_found`."""
-    institution = db.get(Institution, institution_id)
-    if institution is None:
-        raise not_found("institution_not_found")
-    return institution
+# FOR KEY SHARE: the institution can't be deleted (or its key changed)
+# until the account write commits, but it can still be edited.
+_KEY_SHARE = {"read": True, "key_share": True}
 
 
 def for_account(db: Session, institution_id: uuid.UUID | None) -> Institution | None:
-    """The institution an account is being given, or None for none. An ID
-    that names none is 422 `institution_not_found`: it's the request's
-    field that's wrong, not its URL."""
+    """The institution an account is being given, or None for none, locked
+    until the caller commits (see the module docstring). An ID that names
+    none is 422 `institution_not_found`: it's the request's field that's
+    wrong, not its URL."""
     if institution_id is None:
         return None
-    institution = db.get(Institution, institution_id)
+    institution = db.get(Institution, institution_id, with_for_update=_KEY_SHARE)
     if institution is None:
         raise unprocessable("institution_not_found")
     return institution
 
 
 def institution_for_email(db: Session, email: str) -> Institution | None:
-    """The institution whose domains include `email`'s, if any. Exact
-    matches only: `clinic.lk` doesn't cover `mail.clinic.lk`."""
+    """The institution whose domains include `email`'s, if any, locked like
+    `for_account`'s. Exact matches only: `clinic.lk` doesn't cover
+    `mail.clinic.lk`."""
     domain = email.rpartition("@")[2].lower()
     if not domain:
         return None
-    return db.scalar(select(Institution).where(Institution.email_domains.contains([domain])))
+    return db.scalar(
+        select(Institution)
+        .where(Institution.email_domains.contains([domain]))
+        .with_for_update(**_KEY_SHARE)
+    )
+
+
+def check_may_belong(account: Account) -> None:
+    """422 `institution_not_for_sysadmin` for the sys-admin's account (see
+    the module docstring)."""
+    if account.role == SYSADMIN_ROLE:
+        raise unprocessable("institution_not_for_sysadmin")
+
+
+def ref(db: Session, institution_id: uuid.UUID | None) -> InstitutionRef | None:
+    """An account's institution as the account and doctor responses show it."""
+    if institution_id is None:
+        return None
+    institution = db.get(Institution, institution_id)
+    return InstitutionRef(id=institution.id, name=institution.name) if institution else None
+
+
+def refs(db: Session) -> dict[uuid.UUID, InstitutionRef]:
+    """Every institution's `ref`, for a list of accounts."""
+    return {
+        institution_id: InstitutionRef(id=institution_id, name=name)
+        for institution_id, name in db.execute(select(Institution.id, Institution.name)).all()
+    }
 
 
 def list_all(db: Session) -> list[Institution]:
@@ -176,8 +213,9 @@ def list_all(db: Session) -> list[Institution]:
 
 
 def account_counts(db: Session) -> dict[uuid.UUID, int]:
-    """How many accounts belong to each institution with any. Rejected
-    doctors' tombstones count: their rows still hold the reference."""
+    """How many accounts belong to each institution with any. A rejected
+    doctor's tombstone belongs to none (rejecting clears it), so each one
+    counted is an account someone can move."""
     return {
         institution_id: count
         for institution_id, count in db.execute(
@@ -230,16 +268,15 @@ UPDATABLE = ("name", "slug", "email_domains", "kratos_provider_ids", "sso_requir
 
 
 def update(
-    db: Session, institution: Institution, changes: dict[str, Any], *, actor: str,
+    db: Session, institution_id: uuid.UUID, changes: dict[str, Any], *, actor: str,
 ) -> Institution:
     """Apply `changes` (column name → new value; a `slug` of None derives
-    it from the name again), checking the rules above, and commit."""
+    it from the name again), checking the rules above, and commit. 404
+    `institution_not_found` if there's no such institution, or no longer."""
     unknown = set(changes) - set(UPDATABLE)
     if unknown:
         raise ValueError(f"not updatable: {sorted(unknown)}")
-    _lock(db)
-    # Read again under the lock: another write may have committed since.
-    db.refresh(institution)
+    institution = _get_locked(db, institution_id)
     before = _snapshot(institution)
     name = changes.get("name", institution.name)
     domains = changes.get("email_domains", institution.email_domains)
@@ -279,13 +316,12 @@ def update(
     return institution
 
 
-def delete(db: Session, institution: Institution, *, actor: str) -> None:
+def delete(db: Session, institution_id: uuid.UUID, *, actor: str) -> None:
     """Delete an institution no account belongs to, and commit; 409
-    `institution_in_use` with the number of accounts otherwise."""
-    _lock(db)
-    in_use = db.scalar(
-        select(func.count()).select_from(Account).where(Account.institution_id == institution.id)
-    )
+    `institution_in_use` with the number of accounts otherwise, and 404
+    `institution_not_found` if there's no such institution, or no longer."""
+    institution = _get_locked(db, institution_id)
+    in_use = _count_accounts(db, institution_id)
     if in_use:
         raise conflict("institution_in_use", accounts=in_use)
     auth_events.record(
@@ -295,11 +331,12 @@ def delete(db: Session, institution: Institution, *, actor: str) -> None:
     try:
         db.commit()
     except IntegrityError as exc:
-        # An account given this institution since the count (account
-        # writes don't take the lock): the foreign key refused.
+        # An account given this institution since the count: its write
+        # locked the institution (`for_account`), so the delete waited for
+        # it to commit, and the foreign key refused.
         db.rollback()
         if _constraint(exc) == "accounts_institution_id_fkey":
-            raise conflict("institution_in_use") from exc
+            raise conflict("institution_in_use", accounts=_count_accounts(db, institution_id)) from exc
         raise
 
 
@@ -307,7 +344,9 @@ def set_account_institution(
     db: Session, account: Account, institution: Institution | None, *, actor: str,
 ) -> None:
     """Move an account to `institution` (or none), recording the change.
-    The caller commits."""
+    The caller commits. The sys-admin can't be given one."""
+    if institution is not None:
+        check_may_belong(account)
     new_id = institution.id if institution is not None else None
     if account.institution_id == new_id:
         return
@@ -385,6 +424,22 @@ def clear_provider_cache() -> None:
 
 def _lock(db: Session) -> None:
     db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": INSTITUTIONS_LOCK_KEY})
+
+
+def _count_accounts(db: Session, institution_id: uuid.UUID) -> int:
+    return db.scalar(
+        select(func.count()).select_from(Account).where(Account.institution_id == institution_id)
+    ) or 0
+
+
+def _get_locked(db: Session, institution_id: uuid.UUID) -> Institution:
+    """The institution, read under the lock: what another write committed
+    while this one waited, a deletion included, is seen."""
+    _lock(db)
+    institution = db.get(Institution, institution_id, populate_existing=True)
+    if institution is None:
+        raise not_found("institution_not_found")
+    return institution
 
 
 def _check_sso(sso_required: bool, providers: list[str]) -> None:

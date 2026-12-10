@@ -4,8 +4,9 @@ When an account is created without one named, it gets the institution
 whose email domains include its email's, if any: operating accounts
 (POST /accounts) and doctors alike, since every path goes through
 `services.accounts.add_account`. Whoever manages the account may set or
-clear it, on create and on PATCH, and the roster shows it. Changing it is
-recorded in the auth trail.
+clear it, on create and on PATCH (a doctor's on PATCH /doctors/{id}), and
+the roster shows it. Changing it is recorded in the auth trail. Rejecting
+a doctor clears theirs; the sys-admin never has one.
 
 The registry itself is in test_institutions.py.
 """
@@ -13,11 +14,13 @@ import base64
 import uuid
 
 import pytest
-from sqlalchemy import func
+from fastapi import HTTPException
+from sqlalchemy import func, select
 
 from app.database import SessionLocal
-from app.models import Account, AuthEvent
-from app.services import doctor_invites
+from app.models import Account, AuthEvent, Doctor, Institution
+from app.services import accounts as accounts_service
+from app.services import doctor_invites, institutions
 from tests.cookies import sign_in
 from tests.setup_support import sysadmin_signed_in
 
@@ -245,3 +248,229 @@ def test_a_change_is_recorded_in_the_auth_trail(sysadmin):
         ("ops", {"from": sysadmin.lgh, "to": sysadmin.kandy}),
         ("ops", {"from": sysadmin.kandy, "to": None}),
     ]
+
+
+# ── doctors ──────────────────────────────────────────────────────────
+# Doctors get the email's institution when created (above), so whoever
+# manages doctors must be able to change it, or an institution with a
+# doctor could never be deleted.
+
+
+def _legacy_doctor(client, email) -> dict:
+    r = client.post("/doctors", json={
+        "givenName": "Asha", "familyName": "Silva", "contact": "+94 11 555 0100",
+        "email": email, "slmcRegistrationNumber": "SLMC-123",
+        "qualifications": "MBBS", "practitionerAddress": "1 Test St",
+        "instituteName": "Lanka General", "rubberStampImage": _PNG_1x1,
+    }, headers=_csrf(client))
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _onboarded_doctor(client, email) -> int:
+    """A doctor who has onboarded and awaits approval; their doctor ID."""
+    db = SessionLocal()
+    try:
+        _, raw = doctor_invites.issue_new_doctor(db, email=email, family_name=None)
+    finally:
+        db.close()
+    r = client.post(f"/doctor-onboarding/{raw}", json={
+        "givenName": "Ravi", "familyName": "Perera", "contact": "+94 11 555 0102",
+        "slmcRegistrationNumber": "SLMC-456", "qualifications": "MBBS",
+        "practitionerAddress": "2 Test St", "instituteName": "Kandy Clinic",
+        "rubberStampImage": _PNG_1x1,
+    })
+    assert r.status_code == 200, r.text
+    db = SessionLocal()
+    try:
+        return db.scalar(select(Doctor.doctor_id).where(Doctor.email == email))
+    finally:
+        db.close()
+
+
+def _patch_doctor(client, doctor_id, **body):
+    return client.patch(f"/doctors/{doctor_id}", json=body, headers=_csrf(client))
+
+
+def _delete_institution(client, institution):
+    return client.delete(f"/institutions/{institution['id']}", headers=_csrf(client))
+
+
+def test_whoever_manages_doctors_can_set_and_clear_a_doctors_institution(sysadmin):
+    doctor = _legacy_doctor(sysadmin, "asha@lgh.lk")
+    assert sysadmin.get(f"/doctors/{doctor['id']}").json()["institution"] == sysadmin.lgh
+
+    r = _patch_doctor(sysadmin, doctor["id"], institutionId=sysadmin.kandy["id"])
+    assert r.status_code == 200, r.text
+    assert sysadmin.get(f"/doctors/{doctor['id']}").json()["institution"] == sysadmin.kandy
+    assert _roster_row(sysadmin, doctor["username"])["institution"] == sysadmin.kandy
+
+    # Omitted: left as it is.
+    _patch_doctor(sysadmin, doctor["id"], contact="+94 11 555 0199")
+    assert str(_institution_id_of(doctor["username"])) == sysadmin.kandy["id"]
+
+    # An admin manages doctors too.
+    _create_account(sysadmin, "some_admin@gmail.com", role="admin")
+    sign_in(sysadmin, "some_admin")
+    r = _patch_doctor(sysadmin, doctor["id"], institutionId=None)
+    assert r.status_code == 200, r.text
+    assert sysadmin.get(f"/doctors/{doctor['id']}").json()["institution"] is None
+
+
+def test_an_unknown_institution_leaves_the_doctor_alone(sysadmin, identity):
+    doctor = _legacy_doctor(sysadmin, "asha@lgh.lk")
+    r = _patch_doctor(
+        sysadmin, doctor["id"], email="asha@kandyclinic.lk", institutionId=str(uuid.uuid4()),
+    )
+    assert (r.status_code, _code(r)) == (422, "institution_not_found")
+    assert sysadmin.get(f"/doctors/{doctor['id']}").json()["email"] == "asha@lgh.lk"
+    assert not any(method == "set_email" for method, _ in identity.calls)
+
+
+def test_a_doctors_institution_can_be_deleted_once_the_doctor_is_moved(sysadmin):
+    """The 409's advice is one the sys-admin can follow."""
+    doctor = _legacy_doctor(sysadmin, "asha@lgh.lk")
+    r = _delete_institution(sysadmin, sysadmin.lgh)
+    assert (r.status_code, _code(r)) == (409, "institution_in_use")
+    assert r.json()["detail"]["accounts"] == 1
+
+    _patch_doctor(sysadmin, doctor["id"], institutionId=None)
+    assert _delete_institution(sysadmin, sysadmin.lgh).status_code == 204
+
+
+def test_rejecting_a_doctor_clears_their_institution(sysadmin):
+    """A tombstone belongs to no institution, so it never blocks deleting
+    one, and can't be given one."""
+    doctor_id = _onboarded_doctor(sysadmin, "ravi@kandyclinic.lk")
+    assert str(_institution_id_of("ravi")) == sysadmin.kandy["id"]
+    since = _last_event_id()
+
+    r = sysadmin.post(
+        f"/doctors/{doctor_id}/reject", json={"reason": "x"}, headers=_csrf(sysadmin),
+    )
+    assert r.status_code == 200, r.text
+    assert _institution_id_of("ravi") is None
+    assert [e.detail for e in _institution_events("ravi", since)] == [
+        {"from": sysadmin.kandy, "to": None},
+    ]
+    kandy = next(
+        i for i in sysadmin.get("/institutions").json() if i["id"] == sysadmin.kandy["id"]
+    )
+    assert kandy["accountCount"] == 0
+
+    r = _patch_doctor(sysadmin, doctor_id, institutionId=sysadmin.kandy["id"])
+    assert (r.status_code, _code(r)) == (409, "doctor_rejected")
+    assert _institution_id_of("ravi") is None
+    assert _delete_institution(sysadmin, sysadmin.kandy).status_code == 204
+
+
+# ── an institution deleted under the write ───────────────────────────
+# An account write locks the institution it names, so this can't happen;
+# should it anyway, the foreign key's refusal is the same 422 as an
+# unknown institution, not a 500. The lookups return an institution that
+# isn't in the database, as if deleted after them.
+
+
+def _gone(*_args, **_kwargs) -> Institution:
+    return Institution(id=uuid.uuid4(), name="Gone")
+
+
+def test_creating_an_account_in_a_deleted_institution_is_422(sysadmin, identity, monkeypatch):
+    monkeypatch.setattr(institutions, "for_account", _gone)
+    r = _create_account(sysadmin, "nimal@gmail.com", institutionId=str(uuid.uuid4()))
+    assert (r.status_code, _code(r)) == (422, "institution_not_found")
+    # Kratos's identity went again with the failed create.
+    assert identity.by_email("nimal@gmail.com") is None
+
+
+def test_the_email_default_in_a_deleted_institution_is_422(sysadmin, identity, monkeypatch):
+    monkeypatch.setattr(accounts_service, "institution_for_email", _gone)
+    r = _create_account(sysadmin, "nimal@lgh.lk")
+    assert (r.status_code, _code(r)) == (422, "institution_not_found")
+    assert identity.by_email("nimal@lgh.lk") is None
+
+
+def test_moving_an_account_to_a_deleted_institution_is_422(sysadmin, monkeypatch):
+    _create_account(sysadmin, "nimal@lgh.lk")
+    monkeypatch.setattr(institutions, "for_account", _gone)
+    r = _patch(sysadmin, "nimal", institutionId=str(uuid.uuid4()), fullName="Nimal")
+    assert (r.status_code, _code(r)) == (422, "institution_not_found")
+    assert str(_institution_id_of("nimal")) == sysadmin.lgh["id"]
+
+
+# ── the sys-admin belongs to none ────────────────────────────────────
+# Its password is the way back in when an institution's sign-in fails, so
+# "SSO required" (#262) must never reach it.
+
+
+def _make_institution(name, domains) -> uuid.UUID:
+    db = SessionLocal()
+    try:
+        return institutions.create(
+            db, name=name, email_domains=domains, kratos_provider_ids=[],
+            sso_required=False, actor="test",
+        ).id
+    finally:
+        db.close()
+
+
+def test_the_sysadmin_cant_join_an_institution(sysadmin):
+    r = _patch(sysadmin, "ops", institutionId=sysadmin.lgh["id"])
+    assert (r.status_code, _code(r)) == (422, "institution_not_for_sysadmin")
+    assert _institution_id_of("ops") is None
+    # None is what it has already.
+    r = _patch(sysadmin, "ops", institutionId=None)
+    assert r.status_code == 200, r.text
+
+
+def test_the_sysadmin_gets_no_institution_from_its_email(client, seeded_setup_token, identity):
+    """Not when the system is claimed, nor when the emergency command moves
+    it to another institution's domain."""
+    from app.scripts import sysadmin_setup_code
+
+    _make_institution("Clinic", ["clinic.example"])
+    _make_institution("Other Clinic", ["other.example"])
+    sysadmin_signed_in(client, seeded_setup_token)  # ops@clinic.example
+    assert _institution_id_of("ops") is None
+
+    assert sysadmin_setup_code.run("ops@other.example", idp=identity) == 0
+    assert _institution_id_of("ops") is None
+
+
+def test_no_path_gives_the_sysadmin_an_institution(sysadmin):
+    db = SessionLocal()
+    try:
+        lgh = db.get(Institution, uuid.UUID(sysadmin.lgh["id"]))
+        with pytest.raises(HTTPException) as caught:
+            accounts_service.add_account(
+                db, email="ops2@lgh.lk", role="sys-admin", institution_id=lgh.id,
+            )
+        assert caught.value.detail["error"] == "institution_not_for_sysadmin"
+        with pytest.raises(HTTPException) as caught:
+            institutions.set_account_institution(db, db.get(Account, "ops"), lgh, actor="test")
+        assert caught.value.detail["error"] == "institution_not_for_sysadmin"
+    finally:
+        db.rollback()
+        db.close()
+
+
+def _last_event_id() -> int:
+    db = SessionLocal()
+    try:
+        return db.query(func.max(AuthEvent.id)).scalar() or 0
+    finally:
+        db.close()
+
+
+def _institution_events(username, since) -> list[AuthEvent]:
+    db = SessionLocal()
+    try:
+        return (
+            db.query(AuthEvent)
+            .filter_by(event="account_institution_changed", username=username)
+            .filter(AuthEvent.id > since)
+            .order_by(AuthEvent.id)
+            .all()
+        )
+    finally:
+        db.close()

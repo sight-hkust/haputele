@@ -219,6 +219,9 @@ class DoctorUpdate(BaseModel):
     defaultSignatureImage: Optional[str] = None
     clearDefaultSignature: bool = False
     active: Optional[bool] = None
+    # The doctor's institution (#261); null for none. A rejected doctor
+    # can't be given one (409 `doctor_rejected`).
+    institutionId: Optional[uuid.UUID] = None
 
 
 class DoctorSelfUpdate(BaseModel):
@@ -330,6 +333,8 @@ class DoctorDetailOut(DoctorOut):
     The list endpoint deliberately uses `DoctorOut` to keep payloads lean.
     """
     rubberStampImage: Optional[str] = None
+    # The institution the doctor's account belongs to (#261), if any.
+    institution: Optional[InstitutionRef] = None
 
 
 # ── Master consent (in-line on POST /patients) ────────────────────────

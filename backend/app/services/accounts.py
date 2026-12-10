@@ -31,7 +31,9 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..errors import unprocessable
 from ..models import Account, Doctor
+from .first_run import SYSADMIN_ROLE
 from .identity import IdentityConflict, IdentityError, IdentityProvider, IdentityRecord
 from .institutions import institution_for_email
 
@@ -54,6 +56,10 @@ _MAX_ATTEMPTS = 5
 # The unique indexes a duplicate login email trips: 0020's on accounts and
 # 0014's on live doctors.
 _EMAIL_INDEXES = frozenset({"accounts_email_key", "doctor_one_live_email_idx"})
+# The foreign key an account's institution trips if the institution is
+# deleted under the write. Defensive: `services.institutions` locks the
+# institution an account write names.
+_INSTITUTION_FKEY = "accounts_institution_id_fkey"
 
 
 class _Default(enum.Enum):
@@ -146,14 +152,20 @@ def add_account(
     New accounts pass the identity from `new_identity`. Unless the caller
     names an institution, or None, the account belongs to the one whose
     email domains include its email's (#261): doctors, whom only their
-    invite or an admin's form creates, get theirs this way.
+    invite or an admin's form creates, get theirs this way. The sys-admin
+    belongs to none, whatever its email (`services.institutions`).
 
     Each attempt runs in a savepoint, so losing a race for the username
     retries with the next suffix instead of failing the request, and the
     caller's transaction survives. Raises `EmailTaken` if another account
-    holds `email`. The caller commits.
+    holds `email`, and 422 `institution_not_found` if the institution is
+    gone. The caller commits.
     """
-    if institution_id is FROM_EMAIL:
+    if role == SYSADMIN_ROLE:
+        if institution_id is not FROM_EMAIL and institution_id is not None:
+            raise unprocessable("institution_not_for_sysadmin")
+        institution_id = None
+    elif institution_id is FROM_EMAIL:
         match = institution_for_email(db, email)
         institution_id = match.id if match is not None else None
     for _ in range(_MAX_ATTEMPTS):
@@ -174,6 +186,8 @@ def add_account(
                 raise EmailTaken from exc
             if _constraint(exc) == "accounts_pkey":
                 continue
+            if _constraint(exc) == _INSTITUTION_FKEY:
+                raise unprocessable("institution_not_found") from exc
             raise
         return account
     raise RuntimeError(f"no free username for {email!r} after {_MAX_ATTEMPTS} attempts")
@@ -196,22 +210,25 @@ def change_email(db: Session, account: Account, email: str) -> None:
 
 
 def commit(db: Session) -> None:
-    """Commit, turning a race lost on an email index into `EmailTaken`."""
-    _email_race_lost(db.commit, db)
+    """Commit, turning a race lost on an email index into `EmailTaken`, and
+    an institution deleted under the write into 422 `institution_not_found`."""
+    _race_lost(db.commit, db)
 
 
 def flush(db: Session) -> None:
-    """Flush, turning a race lost on an email index into `EmailTaken`."""
-    _email_race_lost(db.flush, db)
+    """Flush, turning a lost race into an error as `commit` does."""
+    _race_lost(db.flush, db)
 
 
-def _email_race_lost(write: Callable[[], None], db: Session) -> None:
+def _race_lost(write: Callable[[], None], db: Session) -> None:
     try:
         write()
     except IntegrityError as exc:
         db.rollback()
         if _constraint(exc) in _EMAIL_INDEXES:
             raise EmailTaken from exc
+        if _constraint(exc) == _INSTITUTION_FKEY:
+            raise unprocessable("institution_not_found") from exc
         raise
 
 

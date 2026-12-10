@@ -14,9 +14,10 @@ Accounts and their institution are in test_account_institutions.py.
 import uuid
 
 import pytest
+from fastapi import HTTPException
 
 from app.database import SessionLocal
-from app.models import Account, AuthEvent
+from app.models import Account, AuthEvent, Institution
 from app.services import institutions as institutions_service
 from tests.cookies import sign_in
 from tests.setup_support import sysadmin_signed_in
@@ -179,8 +180,10 @@ def test_an_email_domain_belongs_to_one_institution(sysadmin):
     assert r.json()["emailDomains"] == ["other.lk", "clinic.lk"]
 
 
+# The deployment's kratos.yml template's rule (#264): `^[a-z0-9]+(-[a-z0-9]+)*$`.
 @pytest.mark.parametrize("provider", [
-    "Clinic-A", "clinic a", "clinic/a", "clinic.a", "-clinic", "", "x" * 65,
+    "Clinic-A", "clinic a", "clinic/a", "clinic.a", "clinic_a", "-clinic", "clinic-",
+    "clinic--a", "", "x" * 65,
 ])
 def test_provider_ids_must_have_kratos_shape(sysadmin, provider):
     r = _create(sysadmin, kratosProviderIds=[provider])
@@ -188,8 +191,8 @@ def test_provider_ids_must_have_kratos_shape(sysadmin, provider):
 
 
 def test_provider_ids_of_kratos_shape_are_accepted(sysadmin):
-    body = _created(sysadmin, kratosProviderIds=["clinic-a", "clinic_a2", "9lives"])
-    assert [p["id"] for p in body["kratosProviders"]] == ["clinic-a", "clinic_a2", "9lives"]
+    body = _created(sysadmin, kratosProviderIds=["clinic-a", "clinic-a2", "9lives"])
+    assert [p["id"] for p in body["kratosProviders"]] == ["clinic-a", "clinic-a2", "9lives"]
 
 
 def test_a_provider_belongs_to_one_institution(sysadmin):
@@ -269,6 +272,33 @@ def test_an_unknown_institution_is_404(sysadmin):
     assert (r.status_code, _code(r)) == (404, "institution_not_found")
     r = _delete(sysadmin, missing)
     assert (r.status_code, _code(r)) == (404, "institution_not_found")
+
+
+@pytest.mark.parametrize("write", ["update", "delete"])
+def test_one_deleted_by_another_request_meanwhile_is_404(sysadmin, write):
+    """The edit reads the institution again under the lock: one another
+    request deleted since this one loaded it is gone, not a 500."""
+    body = _created(sysadmin)
+    institution_id = uuid.UUID(body["id"])
+    db = SessionLocal()
+    try:
+        # Loaded, as a request that hasn't taken the lock yet holds it.
+        assert db.get(Institution, institution_id) is not None
+        other = SessionLocal()
+        try:
+            institutions_service.delete(other, institution_id, actor="ops")
+        finally:
+            other.close()
+        with pytest.raises(HTTPException) as caught:
+            if write == "update":
+                institutions_service.update(db, institution_id, {"name": "X"}, actor="ops")
+            else:
+                institutions_service.delete(db, institution_id, actor="ops")
+        assert caught.value.status_code == 404
+        assert caught.value.detail["error"] == "institution_not_found"
+    finally:
+        db.rollback()
+        db.close()
 
 
 def test_changes_are_recorded_in_the_auth_trail(sysadmin):

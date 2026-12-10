@@ -160,7 +160,6 @@ def update_institution(
 ) -> InstitutionOut:
     """Change an institution, under the same rules as creating one.
     Changing its email domains doesn't move existing accounts."""
-    institution = institutions.get(db, institution_id)
     fields = payload.model_dump(exclude_unset=True)
     if "name" in fields and payload.name is None:
         raise unprocessable("institution_name_required")
@@ -175,7 +174,7 @@ def update_institution(
         changes["kratos_provider_ids"] = payload.kratosProviderIds or []
     if payload.ssoRequired is not None:
         changes["sso_required"] = payload.ssoRequired
-    institution = institutions.update(db, institution, changes, actor=user.username)
+    institution = institutions.update(db, institution_id, changes, actor=user.username)
     return _one(db, idp, institution)
 
 
@@ -188,5 +187,5 @@ def delete_institution(
     """Delete an institution no account belongs to; 409
     `institution_in_use` otherwise. Move its accounts to another
     institution, or to none, first."""
-    institutions.delete(db, institutions.get(db, institution_id), actor=user.username)
+    institutions.delete(db, institution_id, actor=user.username)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -144,20 +144,6 @@ class AccountRow(BaseModel):
     institution: InstitutionRef | None = None
 
 
-def _institution_refs(db: Session) -> dict[uuid.UUID, InstitutionRef]:
-    return {
-        institution_id: InstitutionRef(id=institution_id, name=name)
-        for institution_id, name in db.execute(select(Institution.id, Institution.name)).all()
-    }
-
-
-def _institution_ref(db: Session, institution_id: uuid.UUID | None) -> InstitutionRef | None:
-    if institution_id is None:
-        return None
-    institution = db.get(Institution, institution_id)
-    return InstitutionRef(id=institution.id, name=institution.name) if institution else None
-
-
 def _visible_roles(user: CurrentUser) -> tuple[str, ...]:
     """Roles this caller may SEE in the roster.
 
@@ -200,7 +186,7 @@ def list_accounts(
         .order_by(Account.role, Account.username)
     ).all()
     allowed = manageable_roles(user)
-    institution_by_id = _institution_refs(db)
+    institution_by_id = institutions.refs(db)
     rows: list[AccountRow] = []
     for a in accounts:
         doc = doctor_by_username.get(a.username) if a.role == "doctor" else None
@@ -297,7 +283,7 @@ def create_account(
         setup=_issue_setup_code(
             db, idp, account, payload, reset=False, created=True, actor=user.username,
         ),
-        institution=_institution_ref(db, account.institution_id),
+        institution=institutions.ref(db, account.institution_id),
     )
 
 
@@ -392,7 +378,7 @@ def _row(db: Session, account: Account, user: CurrentUser) -> AccountRow:
         disabledAt=account.disabled_at,
         setupCodeExpiresAt=_setup_pending(account),
         manageable=account.role in manageable_roles(user),
-        institution=_institution_ref(db, account.institution_id),
+        institution=institutions.ref(db, account.institution_id),
     )
 
 
@@ -405,7 +391,8 @@ class AccountUpdateIn(BaseModel):
     # admin must tell them. It can't be cleared. Changing it doesn't
     # change the institution.
     email: NewEmail | None = None
-    # The account's institution (#261); null for none.
+    # The account's institution (#261); null for none. The sys-admin's own
+    # account can't have one (422 `institution_not_for_sysadmin`).
     institutionId: uuid.UUID | None = None
 
 
@@ -425,10 +412,13 @@ def update_account(
     fields = payload.model_dump(exclude_unset=True)
     if "email" in fields and payload.email is None:
         raise unprocessable("email_required")
-    # Looked up before Kratos is written, so an unknown one changes nothing.
+    # Looked up before Kratos is written, so an unknown one, or one for the
+    # sys-admin's own account, changes nothing.
     institution = (
         institutions.for_account(db, payload.institutionId) if "institutionId" in fields else None
     )
+    if institution is not None:
+        institutions.check_may_belong(account)
     # Kratos's copy of the email changes first, and changes back if the
     # commit fails (plan §3.4).
     email_change = (
