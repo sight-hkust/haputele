@@ -123,6 +123,28 @@ const MESSAGES: Record<string, string> = {
     "Only admin and healthworker accounts can be managed here. Doctors are managed from the admin console.",
   account_in_use:
     "This account has records attached to it and can't be deleted. Disable it instead to block sign-in while keeping its history.",
+  // Institutions (#261, backend/app/services/institutions.py). The ones that
+  // name a domain, a provider or another institution are filled in by
+  // institutionErrorText in components/sysadmin/institutions.tsx.
+  institution_not_found: "That institution no longer exists. Reload the page and try again.",
+  institution_name_required: "Enter the institution's name.",
+  institution_name_too_long: "That name is too long. Use at most 200 characters.",
+  institution_name_taken: "Another institution already has that name.",
+  institution_slug_invalid:
+    "The short name can only use lowercase letters and numbers, with hyphens between them.",
+  institution_slug_taken: "Another institution already uses that short name.",
+  institution_domain_invalid: "One of the email domains isn't valid. Use a domain like clinic.lk.",
+  institution_domain_taken: "One of these email domains already belongs to another institution.",
+  institution_provider_invalid:
+    "One of the sign-in provider IDs isn't valid. Use lowercase letters and numbers, with hyphens between them, as in the server's settings.",
+  institution_provider_taken:
+    "One of these sign-in providers already belongs to another institution.",
+  institution_sso_needs_provider:
+    "Add a sign-in provider before requiring sign-in with the institution.",
+  institution_in_use:
+    "Accounts still belong to this institution, so it can't be deleted. Move them to another institution, or to none, first.",
+  institution_not_for_sysadmin:
+    "The sys-admin account can't belong to an institution. It always signs in with its password.",
   network_error: "Couldn't reach the server. Check your connection and try again.",
   request_failed: "Something went wrong. Try again.",
   // Caddy's rate limits on sign-in, recovery and password changes (plan §3.7).

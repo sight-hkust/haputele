@@ -17,7 +17,10 @@ import {
 
 import { DoctorSetupReissue } from "@/components/accounts/setup-code";
 import { DoctorForm } from "@/components/admin/doctor-form";
-import { DoctorPasswordSection } from "@/components/sysadmin/account-sections";
+import {
+  DoctorInstitutionSection,
+  DoctorPasswordSection,
+} from "@/components/sysadmin/account-sections";
 import { BackLink } from "@/components/primitives/back-link";
 import { Button } from "@/components/primitives/button";
 import { Card } from "@/components/primitives/card";
@@ -298,6 +301,10 @@ export default function DoctorDetailPage() {
           onCancel={() => router.push("/admin")}
         />
       </Card>
+
+      {d.onboardingStatus !== "rejected" ? (
+        <DoctorInstitutionSection doctorId={d.id} institution={d.institution} card />
+      ) : null}
 
       {d.onboardingStatus !== "rejected" ? (
         <Card variant="elevated" className="p-8">

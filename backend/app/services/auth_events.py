@@ -14,7 +14,9 @@ with the change it records:
 - setup codes issued, and used as the webhook or the reconcile job reports;
 - Kratos's password and recovery events, and what the reconcile job fixes;
 - first-run setup: the claim, re-issues, completion and the emergency
-  command (#223 records these).
+  command (#223 records these);
+- institutions created, changed and deleted, and an account moved between
+  them (#261): an institution can require SSO of its accounts.
 
 Rows carry the request's id and client address when there is a request.
 Kept for AUTH_EVENTS_RETENTION_DAYS (a year, #240): the identity-reconcile
@@ -70,6 +72,12 @@ SIGNED_OUT = "signed_out"
 # sign-in ended setup.
 SETUP_CLAIMED = "setup_claimed"
 SETUP_COMPLETED = "setup_completed"
+# Institutions (#261): they decide how their accounts may sign in (§9.3),
+# so who changed them, and which accounts belong to which, is recorded.
+INSTITUTION_CREATED = "institution_created"
+INSTITUTION_UPDATED = "institution_updated"
+INSTITUTION_DELETED = "institution_deleted"
+ACCOUNT_INSTITUTION_CHANGED = "account_institution_changed"
 
 
 def record(

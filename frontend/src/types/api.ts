@@ -37,7 +37,12 @@ export type DiagnosisCode = Generated.DiagnosisEntry["code"];
 export type Patient = Omit<Generated.PatientOut, "language"> & {
   language: Lang | null;
 };
-export type Doctor = Generated.DoctorOut & { rubberStampImage?: string | null };
+// The detail response (GET /doctors/{id}) adds the stamp and the doctor's
+// institution (#261); the list leaves them out.
+export type Doctor = Generated.DoctorOut & {
+  rubberStampImage?: string | null;
+  institution?: Generated.InstitutionRef | null;
+};
 export type DoctorSummary = Generated.DoctorSummaryOut & {
   awaitingApproval: number;
   awaitingSetup: number;
@@ -88,13 +93,21 @@ export type Availability = Generated.AvailabilityOut;
 export type QueueEntry = Generated.QueueEntryOut;
 export type CaptureSession = Generated.CaptureSessionOut;
 export type CaptureSessionStatus = Generated.CaptureSessionStatusOut;
+// The institution an account belongs to (#261).
+export type InstitutionRef = Generated.InstitutionRef;
 export type AccountRosterEntry = Generated.AccountRow & {
   role: AccountRole;
   fullName: string | null;
   contact: string | null;
   doctorActive: boolean | null;
   doctorId: number | null;
+  institution: InstitutionRef | null;
 };
+// The institutions registry (#261): whose staff may sign in with their
+// institution's account. Each provider says whether Kratos has it.
+export type Institution = Generated.InstitutionOut;
+export type KratosProvider = Generated.KratosProviderOut;
+export type KratosProviderStatus = Generated.KratosProviderOut["status"];
 export type SysadminMe = Generated.SysadminMeOut & {
   fullName: string | null;
   contact: string | null;
@@ -142,6 +155,8 @@ export type SetupCode = Generated.SetupCodeOut;
 export type CreateOperatingAccountRequest = Generated.AccountCreateIn;
 export type CreateOperatingAccountResponse = Generated.AccountOut;
 export type AccountUpdateRequest = Generated.AccountUpdateIn;
+export type InstitutionCreateRequest = Generated.InstitutionCreateIn;
+export type InstitutionUpdateRequest = Generated.InstitutionUpdateIn;
 export type SystemConfigUpdateRequest = Generated.SystemConfigUpdateIn;
 export type VerifySetupTokenRequest = Generated.VerifyTokenIn;
 export type ClaimSetupRequest = Generated.ClaimIn;

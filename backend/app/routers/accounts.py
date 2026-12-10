@@ -38,6 +38,7 @@ re-implemented seven times (and so the eighth endpoint someone adds
 inherits it).
 """
 import logging
+import uuid
 from contextlib import nullcontext
 from datetime import datetime, timezone
 
@@ -55,11 +56,13 @@ from ..models import (
     CaptureSession,
     Doctor,
     DoctorAvailability,
+    Institution,
     QueueEntry,
 )
-from ..schemas import SetupCodeIn, SetupCodeOut
-from ..services import auth_events, setup_codes
+from ..schemas import InstitutionRef, SetupCodeIn, SetupCodeOut
+from ..services import auth_events, institutions, setup_codes
 from ..services.accounts import (
+    FROM_EMAIL,
     EmailTaken,
     add_account,
     after_commit,
@@ -137,6 +140,8 @@ class AccountRow(BaseModel):
     # Populated only for doctor rows — lets the frontend open the doctor's
     # full editor (GET /doctors/{id}) from the roster.
     doctorId: int | None = None
+    # The institution the account belongs to (#261), if any.
+    institution: InstitutionRef | None = None
 
 
 def _visible_roles(user: CurrentUser) -> tuple[str, ...]:
@@ -181,6 +186,7 @@ def list_accounts(
         .order_by(Account.role, Account.username)
     ).all()
     allowed = manageable_roles(user)
+    institution_by_id = institutions.refs(db)
     rows: list[AccountRow] = []
     for a in accounts:
         doc = doctor_by_username.get(a.username) if a.role == "doctor" else None
@@ -196,6 +202,7 @@ def list_accounts(
                 manageable=a.role in allowed,
                 doctorActive=doc[0] if doc else None,
                 doctorId=doc[1] if doc else None,
+                institution=institution_by_id.get(a.institution_id) if a.institution_id else None,
             )
         )
     return rows
@@ -217,6 +224,9 @@ class AccountCreateIn(SetupCodeIn):
     # Optional ops-managed profile captured at create time.
     fullName: str | None = None
     contact: str | None = None
+    # The account's institution (#261). Omitted: the one whose email
+    # domains include the email's, if any. null: none.
+    institutionId: uuid.UUID | None = None
 
 
 class AccountOut(BaseModel):
@@ -226,6 +236,7 @@ class AccountOut(BaseModel):
     # None if the account was created but Kratos couldn't issue the code:
     # reset the password to issue one.
     setup: SetupCodeOut | None = None
+    institution: InstitutionRef | None = None
 
 
 @router.post("", response_model=AccountOut, status_code=status.HTTP_201_CREATED)
@@ -244,6 +255,12 @@ def create_account(
     # races, and add_account / commit turn it into the same 422.
     if email_in_use(db, payload.email):
         raise unprocessable("email_taken")
+    # Checked before Kratos is written, so an unknown one leaves nothing.
+    institution_id = (
+        _institution_id(institutions.for_account(db, payload.institutionId))
+        if "institutionId" in payload.model_fields_set
+        else FROM_EMAIL
+    )
     try:
         # Kratos first; the identity is deleted again if the commit fails.
         with new_identity(idp, payload.email) as identity_id:
@@ -254,6 +271,7 @@ def create_account(
                 kratos_identity_id=identity_id,
                 full_name=_clean(payload.fullName),
                 contact=_clean(payload.contact),
+                institution_id=institution_id,
             )
             commit(db)
     except EmailTaken:
@@ -265,7 +283,12 @@ def create_account(
         setup=_issue_setup_code(
             db, idp, account, payload, reset=False, created=True, actor=user.username,
         ),
+        institution=institutions.ref(db, account.institution_id),
     )
+
+
+def _institution_id(institution: Institution | None) -> uuid.UUID | None:
+    return institution.id if institution is not None else None
 
 
 def _issue_setup_code(
@@ -345,7 +368,7 @@ def _self_editable_account(db: Session, username: str, user: CurrentUser) -> Acc
     raise forbidden("cannot_manage_role")
 
 
-def _row(account: Account, user: CurrentUser) -> AccountRow:
+def _row(db: Session, account: Account, user: CurrentUser) -> AccountRow:
     return AccountRow(
         username=account.username,
         email=account.email,
@@ -355,6 +378,7 @@ def _row(account: Account, user: CurrentUser) -> AccountRow:
         disabledAt=account.disabled_at,
         setupCodeExpiresAt=_setup_pending(account),
         manageable=account.role in manageable_roles(user),
+        institution=institutions.ref(db, account.institution_id),
     )
 
 
@@ -364,8 +388,12 @@ class AccountUpdateIn(BaseModel):
     fullName: str | None = None
     contact: str | None = None
     # The login email: changing it changes how the user signs in, so the
-    # admin must tell them. It can't be cleared.
+    # admin must tell them. It can't be cleared. Changing it doesn't
+    # change the institution.
     email: NewEmail | None = None
+    # The account's institution (#261); null for none. The sys-admin's own
+    # account can't have one (422 `institution_not_for_sysadmin`).
+    institutionId: uuid.UUID | None = None
 
 
 @router.patch("/{username}", response_model=AccountRow)
@@ -384,6 +412,13 @@ def update_account(
     fields = payload.model_dump(exclude_unset=True)
     if "email" in fields and payload.email is None:
         raise unprocessable("email_required")
+    # Looked up before Kratos is written, so an unknown one, or one for the
+    # sys-admin's own account, changes nothing.
+    institution = (
+        institutions.for_account(db, payload.institutionId) if "institutionId" in fields else None
+    )
+    if institution is not None:
+        institutions.check_may_belong(account)
     # Kratos's copy of the email changes first, and changes back if the
     # commit fails (plan §3.4).
     email_change = (
@@ -397,11 +432,15 @@ def update_account(
                 account.full_name = _clean(payload.fullName)
             if "contact" in fields:
                 account.contact = _clean(payload.contact)
+            if "institutionId" in fields:
+                institutions.set_account_institution(
+                    db, account, institution, actor=user.username,
+                )
             commit(db)
     except EmailTaken:
         raise unprocessable("email_taken")
     db.refresh(account)
-    return _row(account, user)
+    return _row(db, account, user)
 
 
 @router.post("/{username}/reset-password", response_model=SetupCodeOut)
@@ -449,7 +488,7 @@ def disable_account(
         db.commit()
         db.refresh(account)
     _set_identity_active(idp, account, False)
-    return _row(account, user)
+    return _row(db, account, user)
 
 
 @router.post("/{username}/enable", response_model=AccountRow)
@@ -467,7 +506,7 @@ def enable_account(
         db.commit()
         db.refresh(account)
     _set_identity_active(idp, account, True)
-    return _row(account, user)
+    return _row(db, account, user)
 
 
 def _set_identity_active(idp: IdentityProvider, account: Account, active: bool) -> None:

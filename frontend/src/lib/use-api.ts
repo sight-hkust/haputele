@@ -30,6 +30,9 @@ import type {
   AccountUpdateRequest,
   CreateOperatingAccountRequest,
   CreateOperatingAccountResponse,
+  Institution,
+  InstitutionCreateRequest,
+  InstitutionUpdateRequest,
   SetupCode,
   SetupCodeRequest,
   DiagnosisEntry,
@@ -258,6 +261,15 @@ export function useDoctor(id: number | null) {
   });
 }
 
+// A doctor's account belongs to an institution (#261), which counts it:
+// creating, moving, rejecting or erasing a doctor changes the count.
+function invalidateDoctorsAndInstitutions(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ["doctors"] }),
+    qc.invalidateQueries({ queryKey: ["institutions"] }),
+  ]);
+}
+
 export type DoctorCreateRequest = {
   // No username: the server derives it from `email` (D23). No password
   // either (#220): the doctor gets a setup code, shown in the response or
@@ -293,13 +305,15 @@ export function useCreateDoctor() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
 export type DoctorUpdateRequest = Partial<Omit<DoctorCreateRequest, "emailSetupCode">> & {
   active?: boolean;
   clearDefaultSignature?: boolean;
+  // The doctor's institution (#261); null for none.
+  institutionId?: string | null;
 };
 
 export function useUpdateDoctor(id: number) {
@@ -313,7 +327,7 @@ export function useUpdateDoctor(id: number) {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -447,7 +461,7 @@ export function useApproveDoctor() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -462,7 +476,7 @@ export function useRejectDoctor() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -494,7 +508,7 @@ export function usePurgeDoctor() {
         path: { doctor_id: id },
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -509,7 +523,7 @@ export function useDeactivateDoctor() {
         path: { doctor_id: id },
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -1287,11 +1301,20 @@ export function useCreateOperatingAccount() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    onSuccess: () => invalidateRosterAndInstitutions(qc),
   });
 }
 
-// Edit an operating account's ops-managed profile (display name, contact).
+// Accounts belong to institutions, which count them.
+function invalidateRosterAndInstitutions(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    qc.invalidateQueries({ queryKey: ["institutions"] }),
+  ]);
+}
+
+// Edit an operating account's login email, ops-managed profile (display
+// name, contact) and institution.
 export function useUpdateAccount() {
   const qc = useQueryClient();
   return useMutation<
@@ -1307,7 +1330,7 @@ export function useUpdateAccount() {
       });
       return data as AccountRosterEntry;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    onSuccess: () => invalidateRosterAndInstitutions(qc),
   });
 }
 
@@ -1371,7 +1394,66 @@ export function useDeleteAccount() {
         path: { username },
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    onSuccess: () => invalidateRosterAndInstitutions(qc),
+  });
+}
+
+// ── Institutions (#261) ──────────────────────────────────────────────
+
+// Every institution, by name: the sys-admin's screen, and the institution
+// select on the account forms (admins may list them too).
+export function useInstitutions(opts?: { enabled?: boolean }) {
+  const generated = ApiQueries.listInstitutionsInstitutionsGetQueryOptions(
+    {},
+    { client: generatedApiClient },
+  );
+  return useGeneratedQuery<Institution[]>(generated, {
+    queryKey: ["institutions"],
+    enabled: opts?.enabled ?? true,
+  });
+}
+
+export function useCreateInstitution() {
+  const qc = useQueryClient();
+  return useMutation<Institution, ApiError, InstitutionCreateRequest>({
+    mutationFn: async (body) => {
+      const { data } = await ApiClients.createInstitutionInstitutionsPost({
+        client: generatedApiClient,
+        body,
+      });
+      return data;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["institutions"] }),
+  });
+}
+
+export function useUpdateInstitution() {
+  const qc = useQueryClient();
+  return useMutation<Institution, ApiError, { id: string; body: InstitutionUpdateRequest }>({
+    mutationFn: async ({ id, body }) => {
+      const { data } = await ApiClients.updateInstitutionInstitutionsInstitutionIdPatch({
+        client: generatedApiClient,
+        path: { institution_id: id },
+        body,
+      });
+      return data;
+    },
+    // The roster shows each account's institution by name.
+    onSuccess: () => invalidateRosterAndInstitutions(qc),
+  });
+}
+
+// Fails with `institution_in_use` (409) while any account belongs to it.
+export function useDeleteInstitution() {
+  const qc = useQueryClient();
+  return useMutation<void, ApiError, string>({
+    mutationFn: async (id) => {
+      await ApiClients.deleteInstitutionInstitutionsInstitutionIdDelete({
+        client: generatedApiClient,
+        path: { institution_id: id },
+      });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["institutions"] }),
   });
 }
 

@@ -10,6 +10,8 @@ import type {
   Availability,
   AttachmentMeta,
   AccountRosterEntry,
+  Institution,
+  InstitutionRef,
 } from "@/types/api";
 import * as fixtures from "./fixtures";
 import { demoMedicationsXlsx, demoPdf, demoPrescriptionZip } from "./downloads";
@@ -161,6 +163,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
     availability: options.empty ? ([] as Availability[]) : [fixtures.availability],
     attachments: options.empty ? ([] as AttachmentMeta[]) : [fixtures.attachment],
     accounts: options.empty ? ([] as AccountRosterEntry[]) : fixtures.accounts,
+    institutions: options.empty ? ([] as Institution[]) : fixtures.institutions,
     config: fixtures.systemConfig,
     invites: options.empty
       ? ([] as DoctorInvite[])
@@ -175,6 +178,11 @@ export function createHandlers(options: ScenarioOptions = {}) {
           },
         ],
   });
+  // An account's institution as the roster shows it, or none.
+  const institutionRef = (id: unknown): InstitutionRef | null => {
+    const institution = state.institutions.find((i) => i.id === id);
+    return institution ? { id: institution.id, name: institution.name } : null;
+  };
   let capturePurpose = "appointment_attachment";
   let captureClosed = false;
   let uploadCount = 0;
@@ -415,16 +423,21 @@ export function createHandlers(options: ScenarioOptions = {}) {
           (doctorMatch[1] === "me" ? fixtures.doctor : null);
         if (!doctor) return errorResponse("doctor_not_found", 404);
         const action = doctorMatch[2];
+        // The doctor's institution is their account's (#261).
+        const doctorAccount = state.accounts.find((a) => a.username === doctor.username);
         if (!action && method === "GET")
           return json({
             ...doctor,
             rubberStampImage: `data:image/svg+xml;base64,${btoa(fixtures.demoSignature)}`,
+            institution: doctorAccount?.institution ?? null,
           });
         if (!action && method === "PATCH") {
-          const input = await body();
+          const { institutionId, ...input } = await body();
           Object.assign(doctor, input);
           if (input.defaultSignatureImage) doctor.hasDefaultSignature = true;
           if (input.clearDefaultSignature) doctor.hasDefaultSignature = false;
+          if (institutionId !== undefined && doctorAccount)
+            doctorAccount.institution = institutionRef(institutionId);
           return json(doctor);
         }
         if (action === "approve" && method === "POST") {
@@ -441,6 +454,8 @@ export function createHandlers(options: ScenarioOptions = {}) {
             onboardingStatus: "rejected",
             rejectedReason: (await body()).reason,
           });
+          // A rejected doctor's record belongs to no institution.
+          if (doctorAccount) doctorAccount.institution = null;
           return json(doctor);
         }
         if (["invites", "reset-password"].includes(action ?? "") && method === "POST")
@@ -761,7 +776,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
             })),
         );
       if (path === "/accounts" && method === "POST") {
-        const { emailSetupCode, ...input } = await body();
+        const { emailSetupCode, institutionId, ...input } = await body();
         const setup = setupCode(input.email, emailSetupCode);
         const entry = {
           ...state.accounts[0],
@@ -772,6 +787,15 @@ export function createHandlers(options: ScenarioOptions = {}) {
           manageable: true,
           doctorId: null,
           doctorActive: null,
+          // Named, or the one whose domains include the email's (#261).
+          institution:
+            institutionId !== undefined
+              ? institutionRef(institutionId)
+              : institutionRef(
+                  state.institutions.find((i) =>
+                    i.emailDomains.includes(String(input.email).split("@")[1]?.toLowerCase()),
+                  )?.id,
+                ),
         } as AccountRosterEntry;
         state.accounts.push(entry);
         return json({ ...entry, setup });
@@ -785,7 +809,9 @@ export function createHandlers(options: ScenarioOptions = {}) {
         );
         if (!entry) return errorResponse("account_not_found", 404);
         if (method === "PATCH") {
-          Object.assign(entry, await body());
+          const { institutionId, ...changes } = await body();
+          Object.assign(entry, changes);
+          if (institutionId !== undefined) entry.institution = institutionRef(institutionId);
           return json(entry);
         }
         if (method === "DELETE") {
@@ -797,6 +823,75 @@ export function createHandlers(options: ScenarioOptions = {}) {
         if (method === "POST") {
           entry.disabledAt = accountMatch[2] === "disable" ? new Date().toISOString() : null;
           return json(entry);
+        }
+      }
+      // Institutions (#261). Synthetic statuses: a provider added here is
+      // "not on the server yet".
+      const counted = () =>
+        state.institutions.map((i) => ({
+          ...i,
+          accountCount: state.accounts.filter((a) => a.institution?.id === i.id).length,
+        }));
+      const providersOf = (ids: unknown, before: Institution | undefined) =>
+        (Array.isArray(ids) ? ids.map(String) : []).map(
+          (id) =>
+            before?.kratosProviders.find((p) => p.id === id) ?? {
+              id,
+              status: "not_configured" as const,
+            },
+        );
+      if (path === "/institutions" && method === "GET") return json(counted());
+      if (path === "/institutions" && method === "POST") {
+        const input = await body();
+        const name = String(input.name ?? "").trim();
+        if (!name) return errorResponse("institution_name_required");
+        const institution: Institution = {
+          id: crypto.randomUUID(),
+          name,
+          slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          emailDomains: (input.emailDomains as string[] | undefined) ?? [],
+          kratosProviders: providersOf(input.kratosProviderIds, undefined),
+          ssoRequired: input.ssoRequired === true,
+          accountCount: 0,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        state.institutions.push(institution);
+        return json(institution, { status: 201 });
+      }
+      const institutionMatch = path.match(/^\/institutions\/([^/]+)$/);
+      if (institutionMatch) {
+        const institution = state.institutions.find((i) => i.id === institutionMatch[1]);
+        if (!institution) return errorResponse("institution_not_found", 404);
+        if (method === "PATCH") {
+          const input = await body();
+          if (input.name !== undefined) institution.name = String(input.name);
+          if (input.emailDomains !== undefined)
+            institution.emailDomains = (input.emailDomains as string[] | null) ?? [];
+          if (input.kratosProviderIds !== undefined)
+            institution.kratosProviders = providersOf(input.kratosProviderIds, institution);
+          if (typeof input.ssoRequired === "boolean") institution.ssoRequired = input.ssoRequired;
+          institution.updatedAt = new Date().toISOString();
+          for (const account of state.accounts)
+            if (account.institution?.id === institution.id)
+              account.institution = { id: institution.id, name: institution.name };
+          return json(counted().find((i) => i.id === institution.id));
+        }
+        if (method === "DELETE") {
+          const accounts = state.accounts.filter((a) => a.institution?.id === institution.id);
+          if (accounts.length > 0)
+            return HttpResponse.json(
+              {
+                detail: {
+                  error: "institution_in_use",
+                  accounts: accounts.length,
+                  requestId: "storybook-synthetic-reference",
+                },
+              },
+              { status: 409 },
+            );
+          state.institutions = state.institutions.filter((i) => i !== institution);
+          return new HttpResponse(null, { status: 204 });
         }
       }
       if (path === "/exports/medications.xlsx" && method === "GET")

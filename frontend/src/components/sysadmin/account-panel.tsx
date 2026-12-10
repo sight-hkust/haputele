@@ -13,6 +13,7 @@ import { ApiErrorBanner, ErrorBanner } from "@/components/primitives/error-banne
 import { Input, Label } from "@/components/primitives/input";
 import { Modal } from "@/components/primitives/modal";
 import {
+  DoctorInstitutionSection,
   DoctorPasswordSection,
   PasswordSection,
   ProfileSection,
@@ -370,6 +371,14 @@ function DoctorBody({ doctorId }: { doctorId: number }) {
           update.mutate(body, { onSuccess: refreshRoster });
         }}
       />
+
+      {d.onboardingStatus !== "rejected" ? (
+        <DoctorInstitutionSection
+          doctorId={d.id}
+          institution={d.institution}
+          onSaved={refreshRoster}
+        />
+      ) : null}
 
       {d.onboardingStatus !== "rejected" ? (
         <DoctorPasswordSection doctorId={d.id} email={d.email} />

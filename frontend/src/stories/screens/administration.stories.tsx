@@ -69,6 +69,19 @@ export const EmptyAccounts: Story = {
   args: { path: "/sysadmin/accounts" },
   parameters: scenario({ role: "sys-admin", empty: true }),
 };
+// Institutions (#261): one provider set up on the server, one not yet.
+export const Institutions: Story = {
+  args: { path: "/sysadmin/institutions" },
+  parameters: scenario({ role: "sys-admin" }),
+};
+export const EmptyInstitutions: Story = {
+  args: { path: "/sysadmin/institutions" },
+  parameters: scenario({ role: "sys-admin", empty: true }),
+};
+export const InstitutionsError: Story = {
+  args: { path: "/sysadmin/institutions" },
+  parameters: scenario({ role: "sys-admin", error: true }),
+};
 export const OperatorDoctorInvite: Story = {
   args: { path: "/sysadmin/doctors/new" },
   parameters: scenario({ role: "sys-admin" }),

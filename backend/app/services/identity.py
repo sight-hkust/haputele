@@ -7,8 +7,9 @@ identity instead (services/setup_codes.py): Kratos can't revoke a recovery
 code it has issued, and deleting the identity is the only way to end them.
 
 `OryIdentityProvider` is a thin httpx client on Kratos's admin API, plus
-Hydra's for login sessions and Kratos's public `whoami` for one lookup. `FakeIdentityProvider` keeps identities in
-memory for the tests. Routers get one through `get_identity_provider`, a
+Hydra's for login sessions and Kratos's public API for two lookups: `whoami`
+and the OIDC providers a login flow offers. `FakeIdentityProvider` keeps
+identities in memory for the tests. Routers get one through `get_identity_provider`, a
 FastAPI dependency; scripts call it directly.
 
 Failures surface as two exceptions: `IdentityConflict` when another identity
@@ -170,6 +171,13 @@ class IdentityProvider(Protocol):
         itself: production keeps Kratos's `whoami` and logout off the public
         allowlist (plan §8.5).
         """
+        ...
+
+    def configured_oidc_providers(self) -> frozenset[str]:
+        """The IDs of the OIDC providers Kratos offers at sign-in now (plan
+        §9.1): the `provider` values of a new login flow's `oidc` nodes.
+        Empty when the OIDC method is off. Raises `IdentityUnavailable` if
+        Kratos doesn't answer."""
         ...
 
 
@@ -411,6 +419,30 @@ class OryIdentityProvider:
         )
         return True
 
+    def configured_oidc_providers(self) -> frozenset[str]:
+        # Providers are static config (kratos.yml), and only a flow shows
+        # which are loaded: the login form lists each as an `oidc` node,
+        # `provider=<id>` [verified-live, SSO-1a], an API flow's as well as
+        # a browser's [verified-live on v26.2.0, #261]. An API flow needs
+        # no browser or cookie, and lapses unused.
+        if self._kratos_public is None:
+            raise IdentityUnavailable("KRATOS_PUBLIC_URL isn't set")
+        response = self._call(self._kratos_public, "GET", "/self-service/login/api", ok=(200,))
+        nodes = (self._json(response).get("ui") or {}).get("nodes")
+        if not isinstance(nodes, list):
+            raise IdentityUnavailable("login flow without ui.nodes")
+        providers: set[str] = set()
+        for node in nodes:
+            if not isinstance(node, dict) or node.get("group") != "oidc":
+                continue
+            attributes = node.get("attributes")
+            if not isinstance(attributes, dict) or attributes.get("name") != "provider":
+                continue
+            value = attributes.get("value")
+            if isinstance(value, str) and value:
+                providers.add(value)
+        return frozenset(providers)
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -448,6 +480,8 @@ class FakeIdentityProvider:
         self.browser_sessions: dict[str, uuid.UUID] = {}
         self.fail: set[str] = set()
         self.calls: list[tuple[str, Any]] = []
+        # The OIDC providers this Kratos offers at sign-in (plan §9.1).
+        self.oidc_providers: set[str] = set()
 
     def _enter(self, method: str, arg: Any) -> None:
         self.calls.append((method, arg))
@@ -551,6 +585,10 @@ class FakeIdentityProvider:
     def end_browser_session(self, cookie: str) -> bool:
         self._enter("end_browser_session", cookie)
         return self.browser_sessions.pop(cookie, None) is not None
+
+    def configured_oidc_providers(self) -> frozenset[str]:
+        self._enter("configured_oidc_providers", None)
+        return frozenset(self.oidc_providers)
 
     def sign_in_browser(self, identity_id: uuid.UUID) -> str:
         """Test helper: a Kratos session cookie value for this identity."""

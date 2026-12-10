@@ -26,6 +26,7 @@ from .routers import (
     doctors,
     doctor_onboarding,
     exports,
+    institutions,
     kratos_session,
     livekit_webhook,
     patients,
@@ -251,6 +252,7 @@ def create_app() -> FastAPI:
     app.include_router(setup.router)
     app.include_router(sysadmin.router)
     app.include_router(accounts.router)
+    app.include_router(institutions.router)
     app.include_router(auth.router)
     app.include_router(kratos_session.router)
     app.include_router(doctors.router)
