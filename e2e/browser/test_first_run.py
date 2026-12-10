@@ -64,6 +64,7 @@ def test_first_run_setup_in_the_wizard(page: Page, request: pytest.FixtureReques
     assert r.status_code == 409, r.text
 
     # The rest of what the old wizard did is a checklist on the home screen.
+    # Institutions (#261) are optional, so they don't count towards "to go".
     checklist = page.get_by_role("region", name="Getting started")
     expect(checklist).to_contain_text("2 to go")
     steps = checklist.get_by_role("listitem")
@@ -71,6 +72,7 @@ def test_first_run_setup_in_the_wizard(page: Page, request: pytest.FixtureReques
         re.compile(r"^Choose your password and sign in \(done\)"),
         re.compile(r"^Add an admin \(to do\)"),
         re.compile(r"^Add a health worker \(to do\)"),
+        re.compile(r"^Connect institutions \(optional\) \(to do\)"),
     ])
     steps.nth(1).get_by_role("link", name="Accounts").click()
     expect(heading(page, "Account management.")).to_be_visible()
