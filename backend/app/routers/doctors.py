@@ -24,6 +24,7 @@ from ..schemas import (
     DoctorSelfUpdate,
     DoctorSummaryOut,
     DoctorUpdate,
+    InstitutionSignInResetOut,
     ReissueSetupCodeIn,
     SetupCodeIn,
     SetupCodeOut,
@@ -262,6 +263,23 @@ def reset_doctor_password(
     return _issue_rotation(
         db, idp, doctor, payload.emailSetupCode, reset=True, actor=user.username,
     )
+
+
+@router.post("/{doctor_id}/reset-institution-sign-in", response_model=InstitutionSignInResetOut)
+def reset_doctor_institution_sign_in(
+    doctor_id: int,
+    db: Session = Depends(db_dep),
+    user: CurrentUser = Depends(require_role("admin", "sys-admin")),
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> InstitutionSignInResetOut:
+    """A doctor's "Reset institution sign-in", as for an operating account
+    (`POST /accounts/{username}/reset-institution-sign-in`)."""
+    doctor = db.get(Doctor, doctor_id)
+    account = db.get(Account, doctor.username) if doctor is not None else None
+    if account is None:
+        raise not_found("doctor_not_found")
+    removed = institutions.reset_sign_in(db, idp, account, actor=user.username)
+    return InstitutionSignInResetOut(removedProviders=removed)
 
 
 def _issue_rotation(

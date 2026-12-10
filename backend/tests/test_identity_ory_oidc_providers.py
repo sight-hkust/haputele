@@ -1,4 +1,5 @@
-"""OryIdentityProvider.configured_oidc_providers (#261) and oidc_links (#262).
+"""OryIdentityProvider.configured_oidc_providers (#261), and oidc_links,
+remove_oidc_link and end_login_session (#262).
 
 Kratos's OIDC providers are static config, and a login flow lists each as
 an `oidc` node, `attributes.name == "provider"`, `attributes.value == <id>`
@@ -140,3 +141,47 @@ def test_no_links(response):
 def test_a_kratos_that_doesnt_answer_properly_has_no_links_to_give(response):
     with pytest.raises(IdentityUnavailable):
         provider(Recorder(response)).oidc_links(IDENTITY)
+
+
+# ── removing a link, ending one Hydra login session ──────────────────
+
+
+def test_removes_one_link_by_its_identifier():
+    rec = Recorder(httpx.Response(204))
+    provider(rec).remove_oidc_link(IDENTITY, "dev-clinic:sub-1")
+    (request,) = rec.requests
+    assert request.method == "DELETE"
+    assert str(request.url).split("?")[0] == f"{KRATOS}/admin/identities/{IDENTITY}/credentials/oidc"
+    # Without an identifier Kratos refuses (400) [verified-live on v26.2.0].
+    assert dict(request.url.params) == {"identifier": "dev-clinic:sub-1"}
+
+
+def test_a_link_already_gone_is_removed():
+    provider(Recorder(httpx.Response(404, json={"error": {"code": 404}}))).remove_oidc_link(
+        IDENTITY, "dev-clinic:sub-1",
+    )
+
+
+@pytest.mark.parametrize("response", [
+    httpx.Response(400, json={"error": {"code": 400}}),
+    httpx.Response(500, json={"error": {}}),
+    httpx.ConnectError("refused"),
+], ids=["400", "500", "down"])
+def test_a_link_kratos_wont_remove_is_unavailable(response):
+    with pytest.raises(IdentityUnavailable):
+        provider(Recorder(response)).remove_oidc_link(IDENTITY, "dev-clinic:sub-1")
+
+
+def test_ends_the_one_hydra_login_session_a_sid_names():
+    rec = Recorder(httpx.Response(204))
+    provider(rec).end_login_session("a-sid")
+    (request,) = rec.requests
+    assert request.method == "DELETE"
+    assert str(request.url).split("?")[0] == f"{HYDRA}/admin/oauth2/auth/sessions/login"
+    # By `sid` alone: `subject` would end every login session of the identity.
+    assert dict(request.url.params) == {"sid": "a-sid"}
+
+
+def test_hydra_not_answering_is_unavailable():
+    with pytest.raises(IdentityUnavailable):
+        provider(Recorder(httpx.ConnectError("refused"))).end_login_session("a-sid")

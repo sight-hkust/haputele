@@ -93,6 +93,12 @@ class InstitutionRef(BaseModel):
     name: str
 
 
+class InstitutionSignInResetOut(BaseModel):
+    """What "Reset institution sign-in" removed (#262): the providers whose
+    links the identity held. Empty if it held none."""
+    removedProviders: list[str]
+
+
 # ── Doctors ───────────────────────────────────────────────────────────
 
 class DoctorBase(BaseModel):

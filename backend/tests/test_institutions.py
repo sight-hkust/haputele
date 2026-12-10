@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from app.database import SessionLocal
 from app.models import Account, AuthEvent, Institution
 from app.services import institutions as institutions_service
-from tests.cookies import sign_in
+from tests.cookies import sign_in, use_cookies
 from tests.setup_support import sysadmin_signed_in
 
 
@@ -229,6 +229,52 @@ def test_sso_required_needs_a_provider(sysadmin):
     assert (r.json()["ssoRequired"], r.json()["kratosProviders"]) == (False, [])
     r = _patch(sysadmin, body["id"], ssoRequired=True)
     assert (r.status_code, _code(r)) == (422, "institution_sso_needs_provider")
+
+
+def test_requiring_sso_signs_everyone_at_the_institution_out(sysadmin):
+    """Sessions minted by a password sign-in mustn't outlast the
+    requirement (#262): turning it on ends every session of the
+    institution's accounts, so each signs in again through it."""
+    body = _created(sysadmin, kratosProviderIds=["clinic-a"])
+    other = _created(sysadmin, name="Clinic B", kratosProviderIds=["clinic-b"])
+    _add_account("nimal", "healthworker", body["id"])
+    _add_account("sena", "admin", body["id"])
+    _add_account("kamal", "healthworker", other["id"])
+    _add_account("ravi", "healthworker")
+    sessions = {u: sign_in(sysadmin, u) for u in ("nimal", "sena", "kamal", "ravi")}
+    # The API never gives the sys-admin an institution; even with one set
+    # behind its back, it isn't signed out.
+    _set_institution("ops", body["id"])
+    sessions["ops"] = sign_in(sysadmin, "ops")
+
+    def me(username: str) -> int:
+        use_cookies(sysadmin, sessions[username])
+        return sysadmin.get("/auth/me").status_code
+
+    use_cookies(sysadmin, sessions["ops"])
+    assert _patch(sysadmin, body["id"], ssoRequired=True).status_code == 200
+    assert {u: me(u) for u in sessions} == {
+        "nimal": 401, "sena": 401, "kamal": 200, "ravi": 200, "ops": 200,
+    }
+
+    # Already required, or no longer: nobody else is signed out.
+    sessions["nimal"] = sign_in(sysadmin, "nimal")
+    use_cookies(sysadmin, sessions["ops"])
+    assert _patch(sysadmin, body["id"], name="Clinic Alpha", ssoRequired=True).status_code == 200
+    assert _patch(sysadmin, body["id"], ssoRequired=False).status_code == 200
+    assert me("nimal") == 200
+
+    db = SessionLocal()
+    try:
+        revoked = db.query(AuthEvent).filter(
+            AuthEvent.event == "sessions_revoked", AuthEvent.reason == "sso_required",
+            AuthEvent.username.in_(["nimal", "sena", "kamal", "ravi", "ops"]),
+        ).all()
+        assert sorted((e.username, e.actor) for e in revoked) == [
+            ("nimal", "ops"), ("sena", "ops"),
+        ]
+    finally:
+        db.close()
 
 
 def test_an_omitted_field_is_left_as_it_is(sysadmin):

@@ -3,13 +3,14 @@
 The login page asks these before anyone is signed in, so neither needs a
 session:
 
-    GET /auth/sso/discover?email=  → the institution for the email's domain
+    GET /auth/sso/discover?domain= → the institution for an email's domain
     GET /auth/sso/institutions     → every institution to choose from
 
 Both offer only institutions with a provider Kratos has configured, each
 with the first such provider: the page submits it to Kratos's login flow
-(`method=oidc`). Discovery goes by the email's domain alone, so its answer
-never says whether an account has that email. The rules are in
+(`method=oidc`). Discovery is sent only the part of the email after its
+`@`, never the address, so no address reaches a URL or a log, and its
+answer can't say whether anyone has an account. The rules are in
 services/institutions.py; the callback enforces "SSO required"
 (routers/auth.py).
 """
@@ -19,7 +20,6 @@ from sqlalchemy.orm import Session
 
 from ..deps import db_dep
 from ..services import institutions
-from ..services.credentials import MAX_EMAIL_LEN
 from ..services.identity import IdentityProvider, get_identity_provider
 
 
@@ -49,16 +49,17 @@ class SsoInstitutionOut(BaseModel):
 @router.get("/discover", response_model=SsoDiscoveryOut)
 def discover(
     response: Response,
-    email: str = Query(..., min_length=3, max_length=MAX_EMAIL_LEN),
+    domain: str = Query(..., min_length=1, max_length=institutions.MAX_DOMAIN_LEN + 1),
     db: Session = Depends(db_dep),
     idp: IdentityProvider = Depends(get_identity_provider),
 ) -> SsoDiscoveryOut:
-    """The institution whose email domains include `email`'s and whose
-    provider Kratos offers, or none. 422 `email_invalid` for something
-    that isn't an email address."""
-    # The address is in the URL: keep it out of shared computers' caches.
+    """The institution whose email domains include `domain` (an email's,
+    after its `@`) and whose provider Kratos offers, or none. 422
+    `domain_invalid` for something an email's domain can't be."""
+    # Which domain was asked about is nobody else's business: keep it out
+    # of shared computers' caches.
     response.headers["Cache-Control"] = "no-store"
-    choice = institutions.discover(db, idp, email)
+    choice = institutions.discover(db, idp, domain)
     if choice is None:
         return SsoDiscoveryOut(institution=None)
     return SsoDiscoveryOut(
