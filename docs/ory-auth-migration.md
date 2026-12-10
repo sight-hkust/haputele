@@ -641,7 +641,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
   - It also covers recovery through the Mailpit API, a disable revoking access, and logout ending the Kratos session.
   - `ory/smoke.py` already does most of this without the app.
   - Start Kratos and Hydra with `docker compose`, not GitHub service containers, because service containers can't override the command.
-  - **Done (#253):** `e2e/contract/test_ory_flow.py`, run by `.github/workflows/e2e.yml` (`e2e/README.md` says how to run it locally). It also claims a fresh stack with the setup token, creates accounts through the app with setup codes shown and emailed, and checks that an identity with no account is refused. The tests play the login page's part and send `/api/*` to the api as the Next rewrite does, so no frontend runs. They can run again on the same stack: the sys-admin then gets a new code from the emergency command.
+  - **Done (#253):** `e2e/contract/test_ory_flow.py`, run by `.github/workflows/e2e.yml` (`docs/E2E.md` says how to run it locally). It also claims a fresh stack with the setup token, creates accounts through the app with setup codes shown and emailed, and checks that an identity with no account is refused. The tests play the login page's part and send `/api/*` to the api as the Next rewrite does, so no frontend runs. They can run again on the same stack: the sys-admin then gets a new code from the emergency command.
 - **Playwright end-to-end** (new; there's no frontend test runner today), with docker compose:
   - login per role, and logout;
   - a disabled user being kicked out mid-session;

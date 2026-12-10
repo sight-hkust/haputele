@@ -1,7 +1,7 @@
 """Sign-in through Hydra and Kratos against the real stack (plan §5.4).
 
 Each test is a browser (a cookie jar) and an operator; nothing is faked.
-See e2e/README.md for how to run it.
+See docs/E2E.md for how to run it.
 """
 from __future__ import annotations
 
