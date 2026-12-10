@@ -9,12 +9,15 @@ The callback (routers/auth.py, services/institutions.check_sign_in):
   account with none accepted, whose identity holds exactly one link and
   that one is its institution's;
 - refuses an account whose institution requires SSO unless the ID token's
-  `amr` includes `oidc` (else `sso_required`, or `sso_link_needed` for an
-  account with no accepted link, #263) and every link the identity holds,
-  at least one, is accepted and its institution's (else
-  `sso_link_unrecognised`);
-- ends only that sign-in's sessions when it refuses so, and for
-  `sso_link_needed` leaves this browser's Kratos session to link with.
+  `amr` includes `oidc` and every link the identity holds, at least one,
+  is accepted and its institution's (else `sso_link_unrecognised`);
+- without `oidc`, refuses by the links the identity holds now (#263): none
+  is `sso_link_needed` (`sso_required` if Kratos offers none of the
+  institution's providers), one of its institution's that is accepted or
+  can be on first use is `sso_required`, anything else
+  `sso_link_unrecognised`;
+- ends only that sign-in's sessions when it refuses so, `sso_link_needed`
+  too: the person signs in to Kratos again to link.
 
 Resetting: POST /accounts/{username}/reset-institution-sign-in and its
 doctor twin remove the identity's links, forget the accepted ones and end
@@ -344,7 +347,8 @@ def test_a_password_sign_in_is_refused_where_sso_is_required(
     }
     assert client.cookies.get("session") is None
     assert _refusals(identity_id) == ["sso_required"]
-    assert _calls(identity, "oidc_links") == []
+    # Which refusal goes by the links held now (#263): one call.
+    assert _calls(identity, "oidc_links") == [identity_id]
 
 
 def test_a_refusal_ends_only_that_sign_ins_sessions(client, identity, fake_hydra, clinic):
@@ -369,7 +373,10 @@ def test_a_refusal_ends_only_that_sign_ins_sessions(client, identity, fake_hydra
 
 
 def test_ending_this_sign_in_is_best_effort(client, identity, fake_hydra, clinic):
-    identity_id = _account(identity, "someone", institution=clinic, accepted=["dev-clinic:sub-1"])
+    identity_id = _account(
+        identity, "someone", institution=clinic,
+        links=["dev-clinic:sub-1"], accepted=["dev-clinic:sub-1"],
+    )
     identity.fail.update({"end_login_session", "end_browser_session"})
     client.cookies.set(SESSION_COOKIE, "some-cookie", domain=TEST_COOKIE_DOMAIN)
     fake_hydra.claims = {"amr": ["password"], "sid": "sid-1"}
@@ -544,16 +551,18 @@ def test_the_gate_comes_first_and_ends_every_session(client, identity, fake_hydr
 # ── the callback: linking first (#263) ───────────────────────────────
 
 
+@pytest.mark.parametrize("accepted", [[], ["dev-clinic:sub-1"]], ids=["never", "unlinked-since"])
 def test_a_password_sign_in_holding_no_link_is_sent_to_link(
-    client, identity, fake_hydra, clinic,
+    client, identity, fake_hydra, clinic, accepted,
 ):
-    """An account whose institution requires SSO, with nothing accepted and
-    whose identity holds no link (never linked, reset or moved), can't sign
-    in with its institution yet: `sso_link_needed`. Like the other
-    refusals it ends only this sign-in's sessions, Hydra's and this
-    browser's Kratos one, so a shared computer doesn't keep them; the
-    person signs in to Kratos again to link."""
-    identity_id = _account(identity, "someone", institution=clinic)
+    """An account whose institution requires SSO and whose identity holds
+    no link now (never linked, reset, moved, or unlinked in Account
+    security since its link was accepted) can't sign in with its
+    institution: `sso_link_needed`. Like the other refusals it ends only
+    this sign-in's sessions, Hydra's and this browser's Kratos one, so a
+    shared computer doesn't keep them; the person signs in to Kratos again
+    to link."""
+    identity_id = _account(identity, "someone", institution=clinic, accepted=accepted)
     this_browser = identity.sign_in_browser(identity_id)
     owners_browser = identity.sign_in_browser(identity_id)
     client.cookies.set(SESSION_COOKIE, this_browser, domain=TEST_COOKIE_DOMAIN)
@@ -571,7 +580,32 @@ def test_a_password_sign_in_holding_no_link_is_sent_to_link(
     assert owners_browser in identity.browser_sessions
     assert _calls(identity, "revoke_sessions") == []
     assert _calls(identity, "oidc_links") == [identity_id]
-    assert _accepted("someone") == []
+    assert _accepted("someone") == accepted
+
+
+def test_with_no_provider_kratos_offers_nobody_is_sent_to_link(
+    client, identity, fake_hydra, clinic,
+):
+    """Nothing could be linked (the institution's provider isn't loaded in
+    Kratos): `sso_required`, whose page says to ask an administrator, not a
+    trip to Account security that can't link."""
+    identity.oidc_providers = {"other-clinic"}
+    identity_id = _account(identity, "someone", institution=clinic)
+    fake_hydra.claims = {"amr": ["password"], "sid": "sid-1"}
+    assert _refused(sign_in(client, fake_hydra, str(identity_id))) == {
+        "error": "sso_required", "institution": "dev-clinic",
+    }
+    assert identity.ended_login_sessions == ["sid-1"]
+
+
+def test_if_kratos_wont_say_which_providers_it_has_it_sends_them_to_link(
+    client, identity, fake_hydra, clinic,
+):
+    """Account security says so if nothing can be linked there after all."""
+    identity.fail.add("configured_oidc_providers")
+    identity_id = _account(identity, "someone", institution=clinic)
+    fake_hydra.claims = {"amr": ["password"], "sid": "sid-1"}
+    assert _refused(sign_in(client, fake_hydra, str(identity_id)))["error"] == "sso_link_needed"
 
 
 def test_linked_but_never_used_is_sso_required_not_sent_to_link_again(
@@ -589,30 +623,37 @@ def test_linked_but_never_used_is_sso_required_not_sent_to_link_again(
     assert _accepted("someone") == []
 
 
-@pytest.mark.parametrize("links", [
-    ["other-clinic:x"],
-    ["dev-clinic:a", "dev-clinic:b"],
-    ["dev-clinic:a", "other-clinic:x"],
-    ["dev-clinic"],
-], ids=["other-provider", "two", "own-and-other", "not-a-link"])
+@pytest.mark.parametrize("links, accepted", [
+    (["other-clinic:x"], []),
+    (["dev-clinic:a", "dev-clinic:b"], []),
+    (["dev-clinic:a", "other-clinic:x"], []),
+    (["dev-clinic"], []),
+    # Unlinked in Account security, then another institution account linked.
+    (["dev-clinic:another"], ["dev-clinic:sub-1"]),
+    (["dev-clinic:sub-1", "dev-clinic:another"], ["dev-clinic:sub-1"]),
+], ids=["other-provider", "two", "own-and-other", "not-a-link", "relinked-another",
+        "accepted-and-another"])
 def test_a_password_sign_in_holding_links_nobody_can_accept_is_unrecognised(
-    client, identity, fake_hydra, clinic, links,
+    client, identity, fake_hydra, clinic, links, accepted,
 ):
-    """Nothing accepted, and what the identity holds can't be accepted on
-    first use: an admin resets it."""
-    identity_id = _account(identity, "someone", institution=clinic, links=links)
+    """What the identity holds isn't the accepted link alone, and can't be
+    accepted on first use: an admin resets it."""
+    identity_id = _account(identity, "someone", institution=clinic, links=links, accepted=accepted)
     fake_hydra.claims = {"amr": ["password"], "sid": "sid-1"}
     assert _refused(sign_in(client, fake_hydra, str(identity_id))) == {
         "error": "sso_link_unrecognised",
     }
     assert identity.ended_login_sessions == ["sid-1"]
-    assert _accepted("someone") == []
+    assert _accepted("someone") == accepted
 
 
-def test_with_nothing_accepted_and_kratos_down_it_fails_closed(
-    client, identity, fake_hydra, clinic,
+@pytest.mark.parametrize("accepted", [[], ["dev-clinic:sub-1"]], ids=["none", "one"])
+def test_with_the_requirement_and_kratos_down_a_password_sign_in_fails_closed(
+    client, identity, fake_hydra, clinic, accepted,
 ):
-    identity_id = _account(identity, "someone", institution=clinic)
+    identity_id = _account(
+        identity, "someone", institution=clinic, links=["dev-clinic:sub-1"], accepted=accepted,
+    )
     identity.fail.add("oidc_links")
     fake_hydra.claims = {"amr": ["password"], "sid": "sid-1"}
     assert _refused(sign_in(client, fake_hydra, str(identity_id))) == {
@@ -625,9 +666,8 @@ def test_with_nothing_accepted_and_kratos_down_it_fails_closed(
 def test_with_a_link_accepted_a_password_sign_in_is_still_sso_required(
     client, identity, fake_hydra, clinic,
 ):
-    """Unchanged for an account that has signed in with its institution:
-    `sso_required`, decided without asking Kratos, and this browser's
-    Kratos session ends."""
+    """An account that has signed in with its institution, and still holds
+    that link: `sso_required`, and this browser's Kratos session ends."""
     identity_id = _account(
         identity, "someone", institution=clinic,
         links=["dev-clinic:sub-1"], accepted=["dev-clinic:sub-1"],
@@ -642,7 +682,57 @@ def test_with_a_link_accepted_a_password_sign_in_is_still_sso_required(
     assert _refusals(identity_id) == ["sso_required"]
     assert identity.ended_login_sessions == ["sid-this"]
     assert this_browser not in identity.browser_sessions
-    assert _calls(identity, "oidc_links") == []
+    assert _calls(identity, "oidc_links") == [identity_id]
+
+
+def _require_sso(institution: Institution) -> None:
+    db = SessionLocal()
+    try:
+        db.get(Institution, institution.id).sso_required = True
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_unlinking_in_account_security_doesnt_lock_them_out(
+    client, identity, fake_hydra, open_clinic,
+):
+    """Linked and accepted, then unlinked in Account security (Kratos
+    forgets the link, the app keeps the accepted one), then the requirement
+    turned on. A password sign-in is sent to link, not told to use an
+    institution sign-in that can't work; linking the same institution
+    account again signs them in. Another one is for an admin."""
+    links = ["dev-clinic:sub-1"]
+    identity_id = _account(identity, "someone", institution=open_clinic, links=links)
+    _sso(fake_hydra, sid="sid-1")
+    _signed_in(sign_in(client, fake_hydra, str(identity_id)), client, "someone")
+    assert _accepted("someone") == ["dev-clinic:sub-1"]
+
+    identity.identities[identity_id].oidc_links.clear()  # unlinked in Account security
+    _require_sso(open_clinic)
+    client.cookies.clear()
+    fake_hydra.claims = {"amr": ["password"], "sid": "sid-2"}
+    assert _refused(sign_in(client, fake_hydra, str(identity_id)))["error"] == "sso_link_needed"
+
+    identity.identities[identity_id].oidc_links.append("dev-clinic:sub-1")  # the same, again
+    client.cookies.clear()
+    fake_hydra.claims = {"amr": ["password"], "sid": "sid-3"}
+    assert _refused(sign_in(client, fake_hydra, str(identity_id)))["error"] == "sso_required"
+    client.cookies.clear()
+    _sso(fake_hydra, sid="sid-4")
+    _signed_in(sign_in(client, fake_hydra, str(identity_id)), client, "someone")
+    assert _accepted("someone") == ["dev-clinic:sub-1"]
+    assert len(_events(identity_id, "sso_link_accepted")) == 1
+
+    # Another institution account in its place: an admin's reset.
+    identity.identities[identity_id].oidc_links[:] = ["dev-clinic:sub-2"]
+    for amr in (["password"], ["oidc"]):
+        client.cookies.clear()
+        fake_hydra.claims = {"amr": amr, "sid": "sid-5"}
+        assert _refused(sign_in(client, fake_hydra, str(identity_id)))["error"] == (
+            "sso_link_unrecognised"
+        )
+    assert _accepted("someone") == ["dev-clinic:sub-1"]
 
 
 def test_linking_after_sso_link_needed_then_signing_in_with_the_institution(
