@@ -6,11 +6,14 @@ whatever subject it's given. Prints PASS/FAIL for what the plan assumes and
 NOTE for what it doesn't say. Standard library only.
 """
 import base64
+import os
 import hashlib
 import http.cookiejar
 import json
 import secrets
+import sys
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -73,6 +76,30 @@ class Browser:
 
 
 admin = Browser()
+
+
+def section(title):
+    """Run a section; an exception fails it without stopping the others."""
+    def run(fn):
+        print(f"\n## {title}", flush=True)
+        try:
+            fn()
+        except Exception:
+            traceback.print_exc()
+            FAILED.append(f"{title} (crashed)")
+        return fn
+    return run
+
+
+def identity_count():
+    _, _, found = admin.call("GET", f"{KRATOS_ADMIN}/admin/identities?page_size=500")
+    return len(found)
+
+
+def by_identifier(identifier):
+    _, _, found = admin.call(
+        "GET", f"{KRATOS_ADMIN}/admin/identities?credentials_identifier={urllib.parse.quote(identifier)}")
+    return found
 
 
 def check(label, ok, detail=""):
@@ -153,47 +180,56 @@ status, _, ident = admin.call("POST", f"{KRATOS_ADMIN}/admin/identities", {
 assert status == 201, (status, ident)
 ID_A = ident["id"]
 
-# ── 1. The login form, and an SSO login that isn't linked (§9.3) ───────
-b = Browser()
-_, _, flow = b.call("GET", f"{KRATOS}/self-service/login/browser")
-note("login form's oidc nodes", oidc_nodes(flow))
-status, _, body = b.call("POST", f"{KRATOS}/self-service/login?flow={flow['id']}", {
-    "method": "oidc", "provider": "clinic-a", "csrf_token": csrf_of(flow),
-    "upstream_parameters": {"login_hint": EMAIL_A}})
-authorize = (body or {}).get("redirect_browser_to", "")
-check("an oidc login sends the browser to the institution's IdP",
-      authorize.startswith("http://idp:8080/clinic-a/authorize"), f"status {status}")
-params = q(authorize)
-check("upstream_parameters.login_hint reaches the IdP", params.get("login_hint") == EMAIL_A, params.get("login_hint"))
-note("redirect_uri Kratos gives the IdP", params.get("redirect_uri"))
-note("scope, PKCE", (params.get("scope"), params.get("code_challenge_method")))
-landed = kratos_end(b, idp_sign_in(b, authorize, SUBJECT_A, {"email": EMAIL_A}))
-note("an unlinked SSO login ends at", landed)
-describe_landing(b, landed)
-_, _, found = admin.call("GET", f"{KRATOS_ADMIN}/admin/identities?credentials_identifier={urllib.parse.quote(EMAIL_A)}")
-check("no identity was registered for the unlinked subject", len(found) == 1, len(found))
-check("the account didn't get the subject", oidc_identifiers(ID_A) == [], oidc_identifiers(ID_A))
-check("and no session", b.call("GET", f"{KRATOS}/sessions/whoami")[0] == 401)
 
-# ── 2. Linking from settings (D17) ────────────────────────────────────
-b2 = Browser()
-password_session(b2, EMAIL_A, PASSWORD_A)
-_, _, sflow = b2.call("GET", f"{KRATOS}/self-service/settings/browser")
-note("settings form's oidc nodes", oidc_nodes(sflow))
-status, _, body = b2.call("POST", f"{KRATOS}/self-service/settings?flow={sflow['id']}", {
-    "method": "oidc", "link": "clinic-a", "csrf_token": csrf_of(sflow)})
-authorize = (body or {}).get("redirect_browser_to", "")
-check("linking sends the browser to the IdP", authorize.startswith("http://idp:8080/clinic-a/authorize"),
-      f"status {status}: {str(body)[:200]}")
-if authorize:
+@section("1. The login form, and an SSO login that isn't linked (§9.3)")
+def _():
+    b = Browser()
+    _, _, flow = b.call("GET", f"{KRATOS}/self-service/login/browser")
+    note("login form's oidc nodes", oidc_nodes(flow))
+    status, _, body = b.call("POST", f"{KRATOS}/self-service/login?flow={flow['id']}", {
+        "method": "oidc", "provider": "clinic-a", "csrf_token": csrf_of(flow),
+        "upstream_parameters": {"login_hint": EMAIL_A}})
+    authorize = (body or {}).get("redirect_browser_to", "")
+    check("an oidc login sends the browser to the institution's IdP",
+          authorize.startswith("http://idp:8080/clinic-a/authorize"), f"status {status}")
+    params = q(authorize)
+    check("upstream_parameters.login_hint reaches the IdP", params.get("login_hint") == EMAIL_A, params.get("login_hint"))
+    note("redirect_uri Kratos gives the IdP", params.get("redirect_uri"))
+    note("scope, PKCE", (params.get("scope"), params.get("code_challenge_method")))
+    before = identity_count()
+    # An email claim nobody has: a registration would succeed with it.
+    landed = kratos_end(b, idp_sign_in(b, authorize, SUBJECT_A, {"email": f"stranger+{RUN}@institution.example"}))
+    note("an unlinked SSO login ends at", landed)
+    check("it returns to the login page with a new flow", landed.startswith(f"{APP}/login?flow="), landed)
+    _, _, f = b.call("GET", f"{KRATOS}/self-service/login/flows?id={q(landed).get('flow')}")
+    check("with message 4000001 (registration disabled)", [m for m, _ in messages(f)] == [4000001], messages(f))
+    check("no identity was created", identity_count() == before, (before, identity_count()))
+    check("nobody holds the subject", by_identifier(f"clinic-a:{SUBJECT_A}") == [])
+    check("and there's no session", b.call("GET", f"{KRATOS}/sessions/whoami")[0] == 401)
+
+
+@section("2. Linking from settings (D17)")
+def _():
+    b2 = Browser()
+    password_session(b2, EMAIL_A, PASSWORD_A)
+    _, _, sflow = b2.call("GET", f"{KRATOS}/self-service/settings/browser")
+    note("settings form's oidc nodes", oidc_nodes(sflow))
+    status, _, body = b2.call("POST", f"{KRATOS}/self-service/settings?flow={sflow['id']}", {
+        "method": "oidc", "link": "clinic-a", "csrf_token": csrf_of(sflow)})
+    authorize = (body or {}).get("redirect_browser_to", "")
+    check("linking sends the browser to the IdP", authorize.startswith("http://idp:8080/clinic-a/authorize"),
+          f"status {status}")
     landed = kratos_end(b2, idp_sign_in(b2, authorize, SUBJECT_A, {"email": "someone.else@institution.example"}))
-    note("linking ends at", landed)
-    describe_landing(b2, landed, "settings")
-check("the identity now holds the subject", oidc_identifiers(ID_A) == [f"clinic-a:{SUBJECT_A}"], oidc_identifiers(ID_A))
-check("linking leaves the traits alone (the IdP's email differs)", identity(ID_A)["traits"] == {"email": EMAIL_A},
-      identity(ID_A)["traits"])
+    _, _, f = b2.call("GET", f"{KRATOS}/self-service/settings/flows?id={q(landed).get('flow')}")
+    check("it returns to /settings with state success",
+          landed.startswith(f"{APP}/settings?flow=") and f.get("state") == "success", (landed, f.get("state")))
+    check("the identity now holds the subject", oidc_identifiers(ID_A) == [f"clinic-a:{SUBJECT_A}"],
+          oidc_identifiers(ID_A))
+    check("linking leaves the traits alone (the IdP's email differs)", identity(ID_A)["traits"] == {"email": EMAIL_A},
+          identity(ID_A)["traits"])
 
-# ── 3. SSO sign-in through Hydra, and its amr (§9.3 enforcement) ───────
+
+# ── Hydra, as the app uses it ─────────────────────────────────────────
 REDIRECT = f"{APP}/api/auth/callback"
 admin.call("DELETE", f"{HYDRA_ADMIN}/admin/clients/spike-web")
 _, _, client = admin.call("POST", f"{HYDRA_ADMIN}/admin/clients", {
@@ -232,10 +268,10 @@ def hydra_sign_in(b, submit):
     return creq, claims
 
 
-def by_sso(subject, email):
+def by_sso(subject, email, provider="clinic-a"):
     def submit(b, flow):
         _, _, body = b.call("POST", f"{KRATOS}/self-service/login?flow={flow['id']}", {
-            "method": "oidc", "provider": "clinic-a", "csrf_token": csrf_of(flow)})
+            "method": "oidc", "provider": provider, "csrf_token": csrf_of(flow)})
         return kratos_end(b, idp_sign_in(b, body["redirect_browser_to"], subject, {"email": email}))
     return submit
 
@@ -248,52 +284,73 @@ def by_password(email, password):
     return submit
 
 
-creq, claims = hydra_sign_in(Browser(), by_sso(SUBJECT_A, EMAIL_A))
-check("an SSO sign-in reaches the app as the linked account", claims["sub"] == ID_A, claims["sub"])
-note("SSO: consent request amr/acr", (creq.get("amr"), creq.get("acr")))
-note("SSO: ID token amr/acr", (claims.get("amr"), claims.get("acr")))
-check("the ID token's amr says oidc", "oidc" in (claims.get("amr") or []), claims.get("amr"))
-_, pclaims = hydra_sign_in(Browser(), by_password(EMAIL_A, PASSWORD_A))
-note("password: ID token amr/acr", (pclaims.get("amr"), pclaims.get("acr")))
-check("a password sign-in's amr doesn't say oidc", "oidc" not in (pclaims.get("amr") or []), pclaims.get("amr"))
+@section("3. SSO sign-in through Hydra, and its amr (§9.3 enforcement)")
+def _():
+    creq, claims = hydra_sign_in(Browser(), by_sso(SUBJECT_A, EMAIL_A))
+    check("an SSO sign-in reaches the app as the linked account", claims["sub"] == ID_A, claims["sub"])
+    check("the consent request's amr is exactly [oidc]", creq.get("amr") == ["oidc"], creq.get("amr"))
+    check("so is the ID token's", claims.get("amr") == ["oidc"], claims.get("amr"))
+    check("there's no acr", not claims.get("acr") and not creq.get("acr"), (creq.get("acr"), claims.get("acr")))
+    # So the app can't tell which institution signed in from Hydra: the
+    # callback has to go by the identity's links (§9.3).
+    named = {k: creq.get(k) for k in ("context", "acr")} | {k: v for k, v in claims.items() if "provider" in k}
+    check("neither the consent request nor the ID token names the provider",
+          not any(named.values()), named)
+    _, pclaims = hydra_sign_in(Browser(), by_password(EMAIL_A, PASSWORD_A))
+    check("a password sign-in's amr is exactly [password]", pclaims.get("amr") == ["password"], pclaims.get("amr"))
 
-# ── 4. An admin pre-setting the subject (D17's alternative) ───────────
-EMAIL_B = f"b+{RUN}@clinic.example"
-status, _, ident_b = admin.call("POST", f"{KRATOS_ADMIN}/admin/identities", {
-    "schema_id": "staff", "traits": {"email": EMAIL_B},
-    "credentials": {"oidc": {"config": {"providers": [{"provider": "clinic-a", "subject": SUBJECT_B}]}}}})
-check("the admin API accepts an identity with a preset oidc subject", status == 201,
-      f"status {status}: {str(ident_b)[:200]}")
-if status == 201:
-    _, bclaims = hydra_sign_in(Browser(), by_sso(SUBJECT_B, EMAIL_B))
+
+@section("4. An admin pre-setting the subject (D17's alternative)")
+def _():
+    email_b = f"b+{RUN}@clinic.example"
+    status, _, ident_b = admin.call("POST", f"{KRATOS_ADMIN}/admin/identities", {
+        "schema_id": "staff", "traits": {"email": email_b},
+        "credentials": {"oidc": {"config": {"providers": [{"provider": "clinic-a", "subject": SUBJECT_B}]}}}})
+    check("the admin API accepts an identity with a preset oidc subject", status == 201,
+          f"status {status}: {str(ident_b)[:200]}")
+    _, bclaims = hydra_sign_in(Browser(), by_sso(SUBJECT_B, email_b))
     check("the preset subject signs in as that identity", bclaims["sub"] == ident_b["id"])
 
-# ── 5. A disabled account's SSO login ─────────────────────────────────
-admin.call("PATCH", f"{KRATOS_ADMIN}/admin/identities/{ID_A}",
-           [{"op": "replace", "path": "/state", "value": "inactive"}])
-b5 = Browser()
-_, _, flow = b5.call("GET", f"{KRATOS}/self-service/login/browser")
-_, _, body = b5.call("POST", f"{KRATOS}/self-service/login?flow={flow['id']}", {
-    "method": "oidc", "provider": "clinic-a", "csrf_token": csrf_of(flow)})
-landed = kratos_end(b5, idp_sign_in(b5, body["redirect_browser_to"], SUBJECT_A, {"email": EMAIL_A}))
-note("a disabled identity's SSO login ends at", landed)
-describe_landing(b5, landed)
-check("a disabled identity gets no session by SSO", b5.call("GET", f"{KRATOS}/sessions/whoami")[0] == 401)
-admin.call("PATCH", f"{KRATOS_ADMIN}/admin/identities/{ID_A}",
-           [{"op": "replace", "path": "/state", "value": "active"}])
 
-# ── 6. Unlinking from settings, with the password still there ─────────
-_, _, sflow = b2.call("GET", f"{KRATOS}/self-service/settings/browser")
-note("settings form's oidc nodes once linked", oidc_nodes(sflow))
-status, _, body = b2.call("POST", f"{KRATOS}/self-service/settings?flow={sflow['id']}", {
-    "method": "oidc", "unlink": "clinic-a", "csrf_token": csrf_of(sflow)})
-note("unlink answered", (status, body.get("state") if isinstance(body, dict) else str(body)[:200]))
-check("unlinking removes the subject", oidc_identifiers(ID_A) == [], oidc_identifiers(ID_A))
+@section("5. A disabled account's SSO login")
+def _():
+    admin.call("PATCH", f"{KRATOS_ADMIN}/admin/identities/{ID_A}",
+               [{"op": "replace", "path": "/state", "value": "inactive"}])
+    try:
+        b5 = Browser()
+        _, _, flow = b5.call("GET", f"{KRATOS}/self-service/login/browser")
+        _, _, body = b5.call("POST", f"{KRATOS}/self-service/login?flow={flow['id']}", {
+            "method": "oidc", "provider": "clinic-a", "csrf_token": csrf_of(flow)})
+        landed = kratos_end(b5, idp_sign_in(b5, body["redirect_browser_to"], SUBJECT_A, {"email": EMAIL_A}))
+        check("it ends on the error page", landed.startswith(f"{APP}/error?id="), landed)
+        _, _, err = b5.call("GET", f"{KRATOS}/self-service/errors?id={q(landed).get('id')}")
+        error = (err or {}).get("error") or {}
+        check("with 401 identity is disabled", (error.get("code"), error.get("message")) == (401, "identity is disabled"),
+              error)
+        check("and no session", b5.call("GET", f"{KRATOS}/sessions/whoami")[0] == 401)
+    finally:
+        admin.call("PATCH", f"{KRATOS_ADMIN}/admin/identities/{ID_A}",
+                   [{"op": "replace", "path": "/state", "value": "active"}])
 
-# ── 7. Adding an institution: does Kratos pick it up without a restart? ─
-path = "kratos/kratos.yml"
-original = open(path).read()
-added = original.replace("            # PROVIDERS-B (the hot-reload check adds a provider here)\n", """          - id: clinic-b
+
+@section("6. Unlinking from settings, with the password still there")
+def _():
+    b6 = Browser()  # a fresh, privileged session
+    password_session(b6, EMAIL_A, PASSWORD_A)
+    _, _, sflow = b6.call("GET", f"{KRATOS}/self-service/settings/browser")
+    check("the settings form offers unlink once linked", ("unlink", "clinic-a", "Unlink Clinic A") in oidc_nodes(sflow),
+          oidc_nodes(sflow))
+    status, _, body = b6.call("POST", f"{KRATOS}/self-service/settings?flow={sflow['id']}", {
+        "method": "oidc", "unlink": "clinic-a", "csrf_token": csrf_of(sflow)})
+    check("unlink succeeds", status == 200 and body.get("state") == "success", status)
+    check("unlinking removes the subject", oidc_identifiers(ID_A) == [], oidc_identifiers(ID_A))
+
+
+@section("7. Adding an institution the way the playbook writes config")
+def _():
+    path = "kratos/kratos.yml"
+    original = open(path).read()
+    added = original.replace("            # PROVIDERS-B (the hot-reload check adds a provider here)\n", """          - id: clinic-b
             provider: generic
             label: Clinic B
             client_id: haputele
@@ -302,20 +359,28 @@ added = original.replace("            # PROVIDERS-B (the hot-reload check adds a
             mapper_url: file:///etc/config/kratos/oidc.jsonnet
             scope: [openid, email]
 """)
-assert added != original
-try:
-    with open(path, "w") as fh:
-        fh.write(added)
-    seen = []
-    for _ in range(15):
-        time.sleep(2)
-        _, _, flow = Browser().call("GET", f"{KRATOS}/self-service/login/browser")
-        seen = [v for _, v, _ in oidc_nodes(flow)]
-        if "clinic-b" in seen:
-            break
-    note("providers offered after adding clinic-b to kratos.yml (up to 30s)", seen)
-finally:
-    with open(path, "w") as fh:
-        fh.write(original)
+    assert added != original
 
-print("\nFAILED: " + ", ".join(FAILED) if FAILED else "\nALL CHECKS PASSED")
+    def replace_with(text):
+        # A new file renamed over the old one, as Ansible's template does.
+        with open(path + ".new", "w") as fh:
+            fh.write(text)
+        os.replace(path + ".new", path)
+
+    try:
+        replace_with(added)
+        seen = []
+        for _ in range(15):
+            time.sleep(2)
+            _, _, flow = Browser().call("GET", f"{KRATOS}/self-service/login/browser")
+            seen = [v for _, v, _ in oidc_nodes(flow)]
+            if "clinic-b" in seen:
+                break
+        check("a provider added by renaming a new kratos.yml into place is offered without a restart",
+              "clinic-b" in seen, seen)
+    finally:
+        replace_with(original)
+
+
+print("\nFAILED: " + "; ".join(FAILED) if FAILED else "\nALL CHECKS PASSED")
+sys.exit(1 if FAILED else 0)

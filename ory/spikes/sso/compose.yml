@@ -2,7 +2,7 @@
 # with Hydra in front as in the app (plan §9). Everything runs on one
 # network with nothing published, so it can't clash with a dev stack:
 #   docker compose -p haputele-sso-spike -f ory/spikes/sso/compose.yml run --rm driver
-#   docker compose -p haputele-sso-spike -f ory/spikes/sso/compose.yml down
+#   docker compose -p haputele-sso-spike -f ory/spikes/sso/compose.yml down -v
 # The driver (spike.py, standard library only) plays the browser, the app's
 # login page and the app's consent handler.
 services:
@@ -12,20 +12,33 @@ services:
       SERVER_PORT: "8080"
       JSON_CONFIG: '{"interactiveLogin": true}'
 
+  # Kratos reads its config from a volume the driver may change (the
+  # hot-reload check), so the repo's files are never touched.
+  config:
+    image: python:3.12-alpine
+    command: ["sh", "-c", "cp /src/* /config/"]
+    volumes:
+      - ./kratos:/src:ro
+      - kratos-config:/config
+
   kratos:
     image: oryd/kratos:v26.2.0
     environment:
       DSN: memory
     command: ["serve", "--config", "/etc/config/kratos/kratos.yml", "--dev", "--watch-courier"]
     volumes:
-      # A directory, so editing kratos.yml on the host reaches the container
-      # (the hot-reload check).
-      - ./kratos:/etc/config/kratos
+      - kratos-config:/etc/config/kratos:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4434/health/ready"]
       interval: 2s
       retries: 30
-    depends_on: [idp, hydra]
+    depends_on:
+      config:
+        condition: service_completed_successfully
+      idp:
+        condition: service_started
+      hydra:
+        condition: service_healthy
 
   hydra:
     image: oryd/hydra:v26.2.0
@@ -45,9 +58,12 @@ services:
     command: ["python", "-u", "spike.py"]
     volumes:
       - ./spike.py:/spike/spike.py:ro
-      - ./kratos:/spike/kratos
+      - kratos-config:/spike/kratos
     depends_on:
       kratos:
         condition: service_healthy
       hydra:
         condition: service_healthy
+
+volumes:
+  kratos-config:
