@@ -152,7 +152,7 @@ Pick a quiet hour. Sessions people already have keep working; new sign-ins wait 
 
 ## 5. Migrate
 
-**Gap: the workflow can't pass `ory_migrate_upgrade`.** The playbook migrates past the stop only when run with `-e ory_migrate_upgrade=true` (`playbook.yml`, `group_vars/all.yml`). The Deployment workflow's Ansible step has fixed arguments and no input for it, and running the playbook elsewhere needs the Terraform state and the vault password that the workflow sets up. Until the workflow has an input for it, run the playbook's remaining steps on the VM by hand. They're the same commands the playbook runs.
+**Gap: the workflow can't pass `ory_migrate_upgrade` (#268).** The playbook migrates past the stop only when run with `-e ory_migrate_upgrade=true` (`playbook.yml`, `group_vars/all.yml`). The Deployment workflow's Ansible step has fixed arguments and no input for it, and running the playbook elsewhere needs the Terraform state and the vault password that the workflow sets up. Until the workflow has an input for it, run the playbook's remaining steps on the VM by hand. They're the same commands the playbook runs.
 
 On the VM, after step 3's backup:
 

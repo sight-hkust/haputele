@@ -315,7 +315,7 @@ Everyone needs a new account. The admins' steps, in plain words, are [comms](ory
   - **Invite by email:** the doctor gets a link, fills in their profile and chooses a password. An admin then approves them; until then, sign-in says they're waiting for approval.
   - **Create manually:** if the admin already has all the doctor's details. The doctor is approved at once; their setup code is emailed or shown.
 - **Codes last 24 hours and work once.** An unused account shows "Awaiting setup", then "Setup expired". "Reset password" on the account gives a new code; for a doctor, "Issue a new setup code" or "Email a new setup code".
-- **One clinic shares the limits.** Per address and per minute, Caddy allows 30 sign-in attempts, 10 code submissions (setup or recovery) and 10 password saves, and 30 code submissions across everyone (`caddy_rate_limits` in `group_vars/all.yml`, plan §3.7). Staff behind one clinic connection share an address, so don't have everyone set a password in the same minute. Past a limit, the screen shows "Something went wrong. Try again."; wait a minute, then try again.
+- **One clinic shares the limits.** Per address and per minute, Caddy allows 30 sign-in attempts, 10 code submissions (setup or recovery) and 10 password saves, and 30 code submissions across everyone (`caddy_rate_limits` in `group_vars/all.yml`, plan §3.7). Staff behind one clinic connection share an address, so don't have everyone set a password in the same minute. Past a limit, the screen says "Too many attempts right now. Wait a minute, then try again. If it keeps happening, tell your administrator."
 
 ### 2.8 How to tell it worked
 
