@@ -488,6 +488,9 @@ class Mailpit:
     def __init__(self) -> None:
         self.http = httpx.Client(base_url=MAILPIT, timeout=10)
 
+    def close(self) -> None:
+        self.http.close()
+
     def messages_to(self, address: str, since: float = 0) -> list[dict]:
         r = self.http.get("/api/v1/search", params={"query": f'to:"{address}"'})
         r.raise_for_status()
@@ -529,8 +532,10 @@ def wait_until_ready(timeout: float = 180) -> None:
         try:
             r = httpx.get(f"{API}/setup/status", timeout=5)
             body = r.json()
-            if r.status_code == 200 and (
-                body["state"] == "ready" or (body.get("kratosReady") and body.get("oidcClientReady"))
+            # Anything but the status object (a proxy's page, say) is "not yet".
+            if r.status_code == 200 and isinstance(body, dict) and (
+                body.get("state") == "ready"
+                or (body.get("kratosReady") and body.get("oidcClientReady"))
             ):
                 for service in (KRATOS_PUBLIC, HYDRA_PUBLIC):
                     r = httpx.get(f"{service}/health/ready", timeout=5)
