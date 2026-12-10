@@ -180,6 +180,13 @@ class IdentityProvider(Protocol):
         Kratos doesn't answer."""
         ...
 
+    def oidc_links(self, identity_id: uuid.UUID) -> list[str]:
+        """The identity's institution links (plan §9.3): its `oidc`
+        credential's identifiers, each `<provider id>:<subject>`. Empty if
+        it has none, or there's no such identity. Raises
+        `IdentityUnavailable` if Kratos doesn't answer."""
+        ...
+
 
 def _go_duration(value: timedelta) -> str:
     return f"{max(int(value.total_seconds()), 1)}s"
@@ -443,6 +450,26 @@ class OryIdentityProvider:
                 providers.add(value)
         return frozenset(providers)
 
+    def oidc_links(self, identity_id: uuid.UUID) -> list[str]:
+        # An identity's credentials come with their identifiers but without
+        # their config unless `include_credential` asks for it; the config
+        # holds the upstream tokens, which the app has no use for.
+        response = self._call(
+            self._kratos, "GET", f"/admin/identities/{identity_id}", ok=(200, 404),
+        )
+        if response.status_code == 404:
+            return []
+        # Every identity has a password credential, so `credentials` is
+        # never missing; one without an `oidc` credential has no links.
+        credentials = self._json(response).get("credentials")
+        if not isinstance(credentials, dict):
+            raise IdentityUnavailable(f"identity without credentials: {identity_id}")
+        oidc = credentials.get("oidc") or {}
+        identifiers = (oidc.get("identifiers") or []) if isinstance(oidc, dict) else None
+        if not isinstance(identifiers, list) or not all(isinstance(i, str) for i in identifiers):
+            raise IdentityUnavailable(f"unexpected oidc credential: {oidc!r}"[:300])
+        return list(identifiers)
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -461,6 +488,8 @@ class FakeIdentity:
     # (#222). None: the identity's own created_at.
     password_created_at: datetime | None = None
     password_updated_at: datetime | None = None
+    # Institution links, `<provider id>:<subject>` (plan §9.3).
+    oidc_links: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.password_created_at = self.password_created_at or self.created_at
@@ -589,6 +618,11 @@ class FakeIdentityProvider:
     def configured_oidc_providers(self) -> frozenset[str]:
         self._enter("configured_oidc_providers", None)
         return frozenset(self.oidc_providers)
+
+    def oidc_links(self, identity_id: uuid.UUID) -> list[str]:
+        self._enter("oidc_links", identity_id)
+        identity = self.identities.get(identity_id)
+        return list(identity.oidc_links) if identity is not None else []
 
     def sign_in_browser(self, identity_id: uuid.UUID) -> str:
         """Test helper: a Kratos session cookie value for this identity."""

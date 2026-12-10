@@ -29,6 +29,12 @@ cached briefly, and reported as unknown when Kratos doesn't answer.
 
 Changes are recorded in `auth_events`: they decide how an institution's
 accounts may sign in.
+
+Signing in (#262): the login page asks which institution an email's domain
+belongs to (`discover`) or lists them (`sign_in_choices`), offering only
+providers Kratos has; the callback refuses an account whose institution
+requires SSO unless the sign-in came through one of its providers
+(`sso_required_by`, `signed_in_through`).
 """
 from __future__ import annotations
 
@@ -37,6 +43,7 @@ import re
 import time
 import unicodedata
 import uuid
+from dataclasses import dataclass
 from threading import Lock
 from typing import Annotated, Any, Literal
 
@@ -97,20 +104,28 @@ def clean_slug(value: str) -> str:
     return slug
 
 
-def clean_domain(value: str) -> str:
+def normalise_domain(value: str) -> str | None:
     """A domain as `accounts.email` holds it after its `@`: lowercased,
-    and IDNA-normalised by the same validator, so `institution_for_email`
-    compares like with like. `@clinic.lk` is taken to mean `clinic.lk`.
-    The placeholder domain (D24), like any `.local` one, is refused."""
-    raw = value.strip()
-    domain = raw.lower().removeprefix("@")
+    and IDNA-normalised by the same validator, so domains compare like with
+    like. `@clinic.lk` is taken to mean `clinic.lk`. None if it isn't one
+    an email can have; the placeholder domain (D24), like any `.local` one,
+    isn't."""
+    domain = value.strip().lower().removeprefix("@")
     if not domain or len(domain) > MAX_DOMAIN_LEN or "@" in domain:
-        raise unprocessable("institution_domain_invalid", domain=raw)
+        return None
     try:
         validated = validate_email(f"probe@{domain}", check_deliverability=False)
     except EmailNotValidError:
-        raise unprocessable("institution_domain_invalid", domain=raw)
+        return None
     return validated.domain.lower()
+
+
+def clean_domain(value: str) -> str:
+    """`normalise_domain`, or 422 `institution_domain_invalid`."""
+    domain = normalise_domain(value)
+    if domain is None:
+        raise unprocessable("institution_domain_invalid", domain=value.strip())
+    return domain
 
 
 def clean_domains(values: list[str]) -> list[str]:
@@ -417,6 +432,93 @@ def clear_provider_cache() -> None:
     """For tests."""
     global _status
     _status = None
+
+
+# ── signing in with an institution (plan §9.3, §9.4, #262) ───────────
+
+
+@dataclass(frozen=True)
+class SignInChoice:
+    """An institution someone can sign in with, and the Kratos provider
+    the login page submits for it."""
+    name: str
+    slug: str
+    provider_id: str
+
+
+def _choice(institution: Institution, configured: frozenset[str]) -> SignInChoice | None:
+    """The institution with the first of its providers Kratos offers, if any."""
+    provider = next((p for p in institution.kratos_provider_ids if p in configured), None)
+    if provider is None:
+        return None
+    return SignInChoice(name=institution.name, slug=institution.slug, provider_id=provider)
+
+
+def sign_in_choices(db: Session, idp: IdentityProvider) -> list[SignInChoice]:
+    """Every institution with a provider Kratos offers, by name. None while
+    Kratos doesn't answer: nobody could sign in with one then anyway."""
+    configured = configured_providers(idp)
+    if not configured:
+        return []
+    choices = (_choice(institution, configured) for institution in list_all(db))
+    return [choice for choice in choices if choice is not None]
+
+
+def discover(db: Session, idp: IdentityProvider, email: str) -> SignInChoice | None:
+    """The institution whose email domains include `email`'s, if Kratos
+    offers one of its providers. Exact domains only, as for a new account.
+
+    Goes by the domain alone: whether anyone has an account with this
+    email is never looked up, so the answer can't tell. 422 `email_invalid`
+    if `email` isn't an email address."""
+    local, at, domain_part = email.strip().rpartition("@")
+    domain = normalise_domain(domain_part) if local and at else None
+    if domain is None:
+        raise unprocessable("email_invalid")
+    configured = configured_providers(idp)
+    if not configured:
+        return None
+    institution = db.scalar(
+        select(Institution).where(Institution.email_domains.contains([domain]))
+    )
+    return _choice(institution, configured) if institution is not None else None
+
+
+def sso_required_by(db: Session, account: Account) -> Institution | None:
+    """The institution whose "SSO required" holds `account`, if any. Never
+    the sys-admin, who can't belong to one: its password is the way back in."""
+    if account.role == SYSADMIN_ROLE or account.institution_id is None:
+        return None
+    institution = db.get(Institution, account.institution_id)
+    return institution if institution is not None and institution.sso_required else None
+
+
+def signed_in_through(
+    idp: IdentityProvider, institution: Institution, identity_id: uuid.UUID, amr: Any,
+) -> bool:
+    """Whether a sign-in by `identity_id`, whose ID token says `amr`, came
+    through one of `institution`'s own providers (plan §9.3).
+
+    Neither Hydra nor the ID token names the provider, and Kratos will link
+    any provider it offers. So: the sign-in used `oidc`, and the identity
+    holds at least one link and every link it holds (`<provider>:<subject>`)
+    is to one of the institution's providers. Then whichever provider signed
+    it in was the institution's. A link to another institution's provider
+    fails it until that link is removed.
+
+    Raises `IdentityUnavailable` if Kratos doesn't answer: the caller
+    refuses then, too.
+    """
+    if not isinstance(amr, list) or "oidc" not in amr:
+        return False
+    links = idp.oidc_links(identity_id)
+    own = set(institution.kratos_provider_ids)
+
+    def is_own(link: str) -> bool:
+        provider, colon, subject = link.partition(":")
+        return bool(colon and subject) and provider in own
+
+    return bool(links) and all(is_own(link) for link in links)
 
 
 # ── helpers ──────────────────────────────────────────────────────────
