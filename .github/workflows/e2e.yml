@@ -64,7 +64,10 @@ jobs:
       - name: Start the stack
         run: >-
           docker compose --profile ory up -d --build --wait
-          db rustfs kratos hydra mailpit api identity-reconcile hydra-client
+          db rustfs kratos hydra mailpit api identity-reconcile
+      # A one-shot: `up --wait` counts its exit as a failure.
+      - name: Register the app's OAuth2 client
+        run: docker compose --profile ory run --rm hydra-client
       - name: Run the contract tests
         working-directory: e2e
         run: pytest -v
