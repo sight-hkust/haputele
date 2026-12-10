@@ -683,6 +683,8 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 
 **Hard cutover (decided 2026-11-25).** No accounts, passwords or sessions carry over, and nothing is imported into Kratos. There is no dual-write, no auth flag and no fallback to the old login: the release that switches to Ory deletes it.
 
+**Runbooks (#255):** [the cutover](runbooks/ory-cutover.md), with its checks and rollback, and [what people are told](runbooks/ory-cutover-comms.md).
+
 ### 7.1 Starting up
 
 - **Production must be empty at cutover, and the runbook checks it.** It is pre-launch today (#121), but cutover is weeks away. If real rows exist by then:
@@ -794,7 +796,7 @@ As in `docker-compose.yml`, with exact tags pinned:
     - **Shared computers (#220):** Kratos won't start a recovery while any Kratos session is alive in the browser [verified-live]. `/recovery` starts its flow by fetch on the allowlisted `/self-service/recovery/browser`, so a live session comes back as 400 `session_already_available` instead of a redirect, and the page offers to sign it out. `api` does that (`POST /api/auth/kratos/sign-out`): it looks the cookie's session up with `whoami` on the internal network and deletes that one session through the admin API [verified-live]. The list above stays as it is; the browser never calls `whoami` or Kratos's logout.
   - **Watch for advisories.** Someone named watches releases and security advisories on `ory/kratos` and `ory/hydra`, and runs the upgrade runbook when a release lands.
   - **Revisit D1** if an advisory for an exposed endpoint has no OSS fix, or an institution's contract requires patch timelines. Buying the licence or moving to Ory Network (§8.6) keeps the BFF design [inferred].
-- **Upgrade runbook:** back up, pull, migrate, restart. Rehearse on a restored dump, since there's no staging environment.
+- **Upgrade runbook:** back up, pull, migrate, restart. Rehearse on a restored dump, since there's no staging environment. The steps are in [`runbooks/ory-upgrade.md`](runbooks/ory-upgrade.md) (#255).
 - **VM size:** `small_3_1` is probably 2 GB RAM [inferred]. Expect tens to low hundreds of MB per Ory service. Don't switch to argon2, which uses 128 MB per hash by default.
 - **Rate limiting:** none in self-hosted Kratos; see §3.7 for the required design.
 
