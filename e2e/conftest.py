@@ -90,6 +90,8 @@ def first_run() -> FirstRun:
             r = _claim(token, email)
             assert r.status_code == 201, r.text
             claim = r.json()
+            # Null when Kratos couldn't issue the code; the claim still stands.
+            assert claim.get("setup"), claim
             run = FirstRun(
                 sysadmin=Person(email, secret, claim["username"], "sys-admin"),
                 fresh=True, states=[state, _status()], claim=claim,

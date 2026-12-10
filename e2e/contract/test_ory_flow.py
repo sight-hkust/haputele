@@ -6,6 +6,7 @@ See docs/E2E.md for how to run it.
 from __future__ import annotations
 
 import time
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -155,8 +156,9 @@ def test_sign_out_ends_the_kratos_session(healthworker, browsers):
 def test_sign_in_never_reaches_the_api_internal_listener():
     """The internal listener (Kratos's webhook and courier) isn't published
     (§2.7)."""
-    with pytest.raises(httpx.TransportError):
-        httpx.get(API.rsplit(":", 1)[0] + ":8001/health", timeout=3)
+    api = urlsplit(API)
+    with pytest.raises(httpx.ConnectError):
+        httpx.get(f"{api.scheme}://{api.hostname}:8001/health", timeout=3)
 
 
 def test_hydra_public_serves_no_admin_api():
