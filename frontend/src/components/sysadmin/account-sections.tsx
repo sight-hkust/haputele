@@ -8,12 +8,18 @@ import { EmailSetupCodeOption, SetupCodeCard } from "@/components/accounts/setup
 import { Button } from "@/components/primitives/button";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { Input, Label } from "@/components/primitives/input";
+import { Select } from "@/components/primitives/select";
 import { EmailHint } from "@/components/primitives/email-hint";
 import { ApiError } from "@/lib/api";
 import { emailError } from "@/lib/login-email";
 import { explainError } from "@/lib/error-codes";
-import { useResetAccountPassword, useResetDoctorPassword, useUpdateAccount } from "@/lib/use-api";
-import type { SetupCode } from "@/types/api";
+import {
+  useInstitutions,
+  useResetAccountPassword,
+  useResetDoctorPassword,
+  useUpdateAccount,
+} from "@/lib/use-api";
+import type { InstitutionRef, SetupCode } from "@/types/api";
 
 // The slice of an account these editable sections need. Both the roster
 // entry and the /sysadmin/me payload are structurally compatible.
@@ -22,11 +28,12 @@ type ProfileTarget = {
   email?: string | null;
   fullName: string | null;
   contact: string | null;
+  institution?: InstitutionRef | null;
 };
 
-// Editable login email, display name and contact. `onSaved` fires after a
-// successful save (used by the self-account view to refresh /sysadmin/me);
-// `self` only tweaks the copy.
+// Editable login email, display name, contact and institution. `onSaved`
+// fires after a successful save (used by the self-account view to refresh
+// /sysadmin/me); `self` tweaks the copy and leaves the institution out.
 export function ProfileSection({
   account,
   onSaved,
@@ -37,15 +44,24 @@ export function ProfileSection({
   self?: boolean;
 }) {
   const update = useUpdateAccount();
+  const institutions = useInstitutions({ enabled: !self });
   const [email, setEmail] = useState(account.email ?? "");
   const [fullName, setFullName] = useState(account.fullName ?? "");
   const [contact, setContact] = useState(account.contact ?? "");
+  const [institutionId, setInstitutionId] = useState(account.institution?.id ?? "");
   const [emailErr, setEmailErr] = useState<string | null>(null);
   // Compared trimmed and lowercased, as the server stores it, so retyping
   // the same address in capitals isn't an edit.
   const emailChanged = email.trim().toLowerCase() !== (account.email ?? "");
+  const institutionChanged = institutionId !== (account.institution?.id ?? "");
   const dirty =
-    emailChanged || fullName !== (account.fullName ?? "") || contact !== (account.contact ?? "");
+    emailChanged ||
+    institutionChanged ||
+    fullName !== (account.fullName ?? "") ||
+    contact !== (account.contact ?? "");
+  // Shown once there are institutions, or the account has one to clear.
+  const showInstitution =
+    !self && ((institutions.data?.length ?? 0) > 0 || account.institution != null);
 
   const save = () => {
     setEmailErr(null);
@@ -60,6 +76,7 @@ export function ProfileSection({
           // Only sent when changed: an account with no email yet (a doctor
           // from before migration 0020) can still save its name.
           ...(emailChanged ? { email: email.trim() } : {}),
+          ...(institutionChanged ? { institutionId: institutionId || null } : {}),
           fullName: fullName.trim(),
           contact: contact.trim(),
         },
@@ -105,6 +122,28 @@ export function ProfileSection({
           placeholder="e.g. +94 77 123 4567"
         />
       </Field>
+      {showInstitution ? (
+        <Field label="Institution">
+          <Select
+            aria-label="Institution"
+            value={institutionId}
+            onChange={(e) => setInstitutionId(e.target.value)}
+          >
+            <option value="">None</option>
+            {/* Until the list loads, the current one is still an option. */}
+            {account.institution &&
+            !institutions.data?.some((i) => i.id === account.institution?.id) ? (
+              <option value={account.institution.id}>{account.institution.name}</option>
+            ) : null}
+            {institutions.data?.map((institution) => (
+              <option key={institution.id} value={institution.id}>
+                {institution.name}
+              </option>
+            ))}
+          </Select>
+          <Hint>Changing the email doesn&apos;t change this.</Hint>
+        </Field>
+      ) : null}
       {update.error ? <ErrorBanner>{explainError(update.error.error)}</ErrorBanner> : null}
       <div>
         <Button onClick={save} disabled={!dirty || update.isPending}>

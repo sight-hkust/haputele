@@ -3,6 +3,8 @@
 * Do not edit manually.
 */
 
+import type { InstitutionRef } from './InstitutionRef'
+
 export const accountRowRoleEnum = {
   'sys-admin': 'sys-admin',
   admin: 'admin',
@@ -23,4 +25,5 @@ export type AccountRow = {
   manageable: boolean;
   doctorActive?: (boolean | null) | undefined;
   doctorId?: (number | null) | undefined;
+  institution?: (InstitutionRef | null) | undefined;
 }
