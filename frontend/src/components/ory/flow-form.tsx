@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode, type SyntheticEvent } from "react";
 import type { UiContainer, UiNode, UiNodeInputAttributes, UiText } from "@ory/client-fetch";
 import { CheckCircle2, Info, Loader2 } from "lucide-react";
 
@@ -48,7 +48,9 @@ function buttonKey(node: InputNode) {
 export function FlowForm({
   ui,
   onSubmit,
-  renderOidc = (nodes) => <ActionButtons nodes={nodes} pending={null} />,
+  renderOidc = (nodes) => <ActionButtons nodes={nodes} pending={null} locked={false} />,
+  onFieldChange,
+  busy = false,
   hideMessages = false,
   className,
 }: {
@@ -57,16 +59,31 @@ export function FlowForm({
   onSubmit: (values: FlowFormValues) => Promise<void>;
   /**
    * Seam for institutional SSO (§9): the flow's `oidc` group, one submit button
-   * per provider (`name=provider`, `value=<id>`). Not enabled yet; when it is,
-   * pass branded institution buttons here. They submit through this form.
+   * per provider (`name=provider`, `value=<id>` on login, `link=<id>` in
+   * settings). Kratos sends them once a provider is configured (dev:
+   * docker-compose.sso.yml). Pass branded institution buttons here, or null to
+   * hide them. They submit through this form, after the primary action and an
+   * "or", so Enter still submits the primary action.
    */
   renderOidc?: (nodes: InputNode[]) => ReactNode;
+  /**
+   * Told what is typed into a visible field, as it changes and again once the
+   * field loses focus (`settled`): the login page finds the institution for an
+   * email this way. Never told a password.
+   */
+  onFieldChange?: (name: string, value: string, settled: boolean) => void;
+  /**
+   * The page is submitting the flow another way (an institution's sign-in): the
+   * form takes no submit meanwhile, and its fields and buttons are disabled.
+   */
+  busy?: boolean;
   /** The page shows the flow-level messages itself (e.g. above a heading). */
   hideMessages?: boolean;
   className?: string;
 }) {
   const idPrefix = useId();
   const [pending, setPending] = useState<string | null>(null);
+  const locked = pending !== null || busy;
 
   const inputs = ui.nodes.filter(isInputNode);
   const oidc = inputs.filter((node) => node.group === "oidc");
@@ -81,10 +98,20 @@ export function FlowForm({
     );
   const focusTarget =
     fields.find((node) => node.messages.some((m) => m.type === "error")) ?? fields[0];
+  // After the actions: implicit submission (Enter in a field) uses the form's
+  // first submit button, which must stay the primary action, not a provider.
+  const sso = oidc.length > 0 ? renderOidc(oidc) : null;
+
+  const fieldChanged = (settled: boolean) => (event: SyntheticEvent<HTMLFormElement>) => {
+    const field = event.target;
+    if (!onFieldChange || !(field instanceof HTMLInputElement)) return;
+    if (field.type === "password" || field.type === "hidden") return;
+    onFieldChange(field.name, field.value, settled);
+  };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) return;
+    if (locked) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const values: FlowFormValues = {};
     new FormData(event.currentTarget, submitter).forEach((value, name) => {
@@ -105,7 +132,9 @@ export function FlowForm({
       action={ui.action}
       method={ui.method}
       onSubmit={submit}
-      aria-busy={pending !== null}
+      onChange={fieldChanged(false)}
+      onBlur={fieldChanged(true)}
+      aria-busy={locked}
       className={cn("flex w-full flex-col gap-4", className)}
     >
       {!hideMessages && <FlowMessages messages={ui.messages} />}
@@ -117,22 +146,46 @@ export function FlowForm({
           value={String(node.attributes.value ?? "")}
         />
       ))}
-      {oidc.length > 0 && <div className="flex flex-col gap-2">{renderOidc(oidc)}</div>}
       {fields.map((node) => (
         <FlowField
           key={node.attributes.name}
           node={node}
           id={`${idPrefix}-${node.attributes.name}`}
           autoFocus={node === focusTarget}
-          disabled={pending !== null}
+          disabled={locked}
         />
       ))}
-      {actions.length > 0 && <ActionButtons nodes={actions} pending={pending} />}
+      {actions.length > 0 && <ActionButtons nodes={actions} pending={pending} locked={locked} />}
+      {sso != null && sso !== false && (
+        <>
+          <OrDivider />
+          <div className="flex flex-col gap-2">{sso}</div>
+        </>
+      )}
     </form>
   );
 }
 
-function ActionButtons({ nodes, pending }: { nodes: InputNode[]; pending: string | null }) {
+/** The "or" before another way to do what the form does. */
+export function OrDivider() {
+  return (
+    <div className="flex items-center gap-3 text-xs text-[var(--muted-foreground)]">
+      <span className="h-px flex-1 bg-[var(--border)]" aria-hidden />
+      or
+      <span className="h-px flex-1 bg-[var(--border)]" aria-hidden />
+    </div>
+  );
+}
+
+function ActionButtons({
+  nodes,
+  pending,
+  locked,
+}: {
+  nodes: InputNode[];
+  pending: string | null;
+  locked: boolean;
+}) {
   return (
     <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
       {nodes.map((node) => {
@@ -147,7 +200,7 @@ function ActionButtons({ nodes, pending }: { nodes: InputNode[]; pending: string
             variant={primary ? "primary" : "secondary"}
             size={primary ? "lg" : "md"}
             formNoValidate={!primary}
-            disabled={pending !== null || node.attributes.disabled}
+            disabled={locked || node.attributes.disabled}
             className="w-full sm:w-auto"
           >
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
@@ -256,25 +309,33 @@ export function FlowMessages({ messages }: { messages?: UiText[] }) {
         message.type === "error" ? (
           <ErrorBanner key={message.id}>{kratosText(message)}</ErrorBanner>
         ) : (
-          <div
-            key={message.id}
-            role="status"
-            className={cn(
-              "flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-relaxed",
-              message.type === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                : "border-sky-200 bg-sky-50 text-sky-900",
-            )}
-          >
-            {message.type === "success" ? (
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            ) : (
-              <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            )}
-            <span>{kratosText(message)}</span>
-          </div>
+          <Notice key={message.id} tone={message.type === "success" ? "success" : "info"}>
+            {kratosText(message)}
+          </Notice>
         ),
       )}
+    </div>
+  );
+}
+
+/** A polite status message: something done (`success`), or worth knowing. */
+export function Notice({ tone, children }: { tone: "success" | "info"; children: ReactNode }) {
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-relaxed",
+        tone === "success"
+          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+          : "border-sky-200 bg-sky-50 text-sky-900",
+      )}
+    >
+      {tone === "success" ? (
+        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      ) : (
+        <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      )}
+      <span>{children}</span>
     </div>
   );
 }

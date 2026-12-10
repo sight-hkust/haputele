@@ -3,6 +3,7 @@
 * Do not edit manually.
 */
 
+import type { InstitutionRef } from './InstitutionRef'
 import type { SetupCodeOut } from './SetupCodeOut'
 
 export const accountOutRoleEnum = {
@@ -17,4 +18,5 @@ export type AccountOut = {
   email: string;
   role: AccountOutRoleEnumKey;
   setup?: (SetupCodeOut | null) | undefined;
+  institution?: (InstitutionRef | null) | undefined;
 }

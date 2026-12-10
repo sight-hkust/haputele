@@ -78,6 +78,24 @@ caddy_rate_limits:
 # rerun it with -e ory_migrate_upgrade=true.
 ory_migrate_upgrade: false
 
+# Institutional SSO (plan §9, #264): Kratos's OIDC providers, one per
+# institution (D20). Kratos's OIDC method is off while this is empty.
+# Onboarding: docs/runbooks/ory-sso-onboarding.md. Each item:
+#   id:               the provider id, in the callback URL and in every
+#                     link (`<id>:<subject>`): lowercase letters, digits
+#                     and hyphens. Never change it once anyone has linked.
+#   label:            shown as "Sign in with <label>".
+#   provider:         generic, or microsoft for Entra ID.
+#   issuer_url:       generic only: the IdP's issuer, https.
+#   microsoft_tenant: microsoft only: the institution's own tenant id, a
+#                     GUID; never organizations, common or consumers, nor
+#                     consumers' GUID 9188040d-6c67-... (D20).
+#   client_id:        the app's client id at the IdP.
+#   scope:            e.g. [openid, email]; microsoft needs profile too.
+# The client secret is in secrets.yaml as kratos_oidc.<id>.client_secret
+# (deployment/locals.tf). kratos.yml.j2 refuses an entry that breaks these.
+kratos_oidc_providers: []
+
 # Object storage (endpoint/bucket/keys are secret — see vault).
 S3_REGION: auto
 S3_FORCE_PATH_STYLE: "true"

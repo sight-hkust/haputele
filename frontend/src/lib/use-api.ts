@@ -30,6 +30,9 @@ import type {
   AccountUpdateRequest,
   CreateOperatingAccountRequest,
   CreateOperatingAccountResponse,
+  Institution,
+  InstitutionCreateRequest,
+  InstitutionUpdateRequest,
   SetupCode,
   SetupCodeRequest,
   DiagnosisEntry,
@@ -62,6 +65,12 @@ import type {
   SessionConsentRequest,
   SessionConsentResponse,
   SetupStatusResponse,
+  InstitutionReadiness,
+  InstitutionSignIn,
+  InstitutionSignInReset,
+  KratosSessionInstitution,
+  SsoDiscovery,
+  SsoInstitution,
   SysAdminSetupResponse,
   MeetingTokenResponse,
   StartMeetingResponse,
@@ -258,6 +267,26 @@ export function useDoctor(id: number | null) {
   });
 }
 
+// A doctor's account belongs to an institution (#261), which counts it:
+// creating, moving, rejecting or erasing a doctor changes the count.
+function invalidateDoctorsAndInstitutions(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ["doctors"] }),
+    qc.invalidateQueries({ queryKey: ["institutions"] }),
+  ]);
+}
+
+// Who has linked their institution account (#273): a person's state, and
+// the institution's count. A reset, a new identity (password reset, setup
+// code) or disabling someone changes them. Moving someone, and changing an
+// institution, invalidate all of ["institutions"], these included.
+function invalidateSignInChecks(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ["institutions", "sign-in"] }),
+    qc.invalidateQueries({ queryKey: ["institutions", "readiness"] }),
+  ]);
+}
+
 export type DoctorCreateRequest = {
   // No username: the server derives it from `email` (D23). No password
   // either (#220): the doctor gets a setup code, shown in the response or
@@ -293,13 +322,15 @@ export function useCreateDoctor() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
 export type DoctorUpdateRequest = Partial<Omit<DoctorCreateRequest, "emailSetupCode">> & {
   active?: boolean;
   clearDefaultSignature?: boolean;
+  // The doctor's institution (#261); null for none.
+  institutionId?: string | null;
 };
 
 export function useUpdateDoctor(id: number) {
@@ -313,15 +344,17 @@ export function useUpdateDoctor(id: number) {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
-// Doctor setup codes change the doctor list and the sys-admin's roster.
+// Doctor setup codes change the doctor list and the sys-admin's roster,
+// and replace the identity, with any institution link it held.
 const refreshDoctors = (qc: ReturnType<typeof useQueryClient>) =>
   Promise.all([
     qc.invalidateQueries({ queryKey: ["doctors"] }),
     qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    invalidateSignInChecks(qc),
   ]);
 
 // A fresh setup code for a doctor, emailed unless `emailSetupCode` is
@@ -447,7 +480,7 @@ export function useApproveDoctor() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -462,7 +495,7 @@ export function useRejectDoctor() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -494,7 +527,7 @@ export function usePurgeDoctor() {
         path: { doctor_id: id },
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -509,7 +542,7 @@ export function useDeactivateDoctor() {
         path: { doctor_id: id },
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["doctors"] }),
+    onSuccess: () => invalidateDoctorsAndInstitutions(qc),
   });
 }
 
@@ -1287,11 +1320,20 @@ export function useCreateOperatingAccount() {
       });
       return data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    onSuccess: () => invalidateRosterAndInstitutions(qc),
   });
 }
 
-// Edit an operating account's ops-managed profile (display name, contact).
+// Accounts belong to institutions, which count them.
+function invalidateRosterAndInstitutions(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    qc.invalidateQueries({ queryKey: ["institutions"] }),
+  ]);
+}
+
+// Edit an operating account's login email, ops-managed profile (display
+// name, contact) and institution.
 export function useUpdateAccount() {
   const qc = useQueryClient();
   return useMutation<
@@ -1307,7 +1349,7 @@ export function useUpdateAccount() {
       });
       return data as AccountRosterEntry;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    onSuccess: () => invalidateRosterAndInstitutions(qc),
   });
 }
 
@@ -1325,8 +1367,72 @@ export function useResetAccountPassword() {
       });
       return data;
     },
-    // "Awaiting setup" changes with the new code.
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    // "Awaiting setup" changes with the new code, and the new identity
+    // holds no institution link.
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+        invalidateSignInChecks(qc),
+      ]),
+  });
+}
+
+// "Reset institution sign-in" (#262): removes the institution accounts
+// linked to the person's sign-in, so the next one they link is accepted.
+export function useResetAccountInstitutionSignIn() {
+  const qc = useQueryClient();
+  return useMutation<InstitutionSignInReset, ApiError, { username: string }>({
+    mutationFn: async ({ username }) => {
+      const { data } =
+        await ApiClients.resetInstitutionSignInAccountsUsernameResetInstitutionSignInPost({
+          client: generatedApiClient,
+          path: { username },
+        });
+      return data;
+    },
+    onSuccess: () => invalidateSignInChecks(qc),
+  });
+}
+
+export function useResetDoctorInstitutionSignIn() {
+  const qc = useQueryClient();
+  return useMutation<InstitutionSignInReset, ApiError, { id: number }>({
+    mutationFn: async ({ id }) => {
+      const { data } =
+        await ApiClients.resetDoctorInstitutionSignInDoctorsDoctorIdResetInstitutionSignInPost({
+          client: generatedApiClient,
+          path: { doctor_id: id },
+        });
+      return data;
+    },
+    onSuccess: () => invalidateSignInChecks(qc),
+  });
+}
+
+// Whether a person has linked their institution account (#273). Each asks
+// Kratos once on the server, so only the person's own panel asks. Keyed
+// under "institutions": moving the person, or changing the institution's
+// providers, changes it.
+export function useAccountInstitutionSignIn(username: string, opts?: { enabled?: boolean }) {
+  const generated = ApiQueries.getInstitutionSignInAccountsUsernameInstitutionSignInGetQueryOptions(
+    { path: { username } },
+    { client: generatedApiClient },
+  );
+  return useGeneratedQuery<InstitutionSignIn>(generated, {
+    queryKey: ["institutions", "sign-in", "account", username],
+    enabled: opts?.enabled ?? true,
+  });
+}
+
+export function useDoctorInstitutionSignIn(id: number, opts?: { enabled?: boolean }) {
+  const generated =
+    ApiQueries.getDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetQueryOptions(
+      { path: { doctor_id: id } },
+      { client: generatedApiClient },
+    );
+  return useGeneratedQuery<InstitutionSignIn>(generated, {
+    queryKey: ["institutions", "sign-in", "doctor", id],
+    enabled: opts?.enabled ?? true,
   });
 }
 
@@ -1342,7 +1448,12 @@ export function useDisableAccount() {
       });
       return data as AccountRosterEntry;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    // The institution counts only those who can sign in.
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+        invalidateSignInChecks(qc),
+      ]),
   });
 }
 
@@ -1356,7 +1467,12 @@ export function useEnableAccount() {
       });
       return data as AccountRosterEntry;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    // The institution counts only those who can sign in.
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+        invalidateSignInChecks(qc),
+      ]),
   });
 }
 
@@ -1371,7 +1487,156 @@ export function useDeleteAccount() {
         path: { username },
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sysadmin", "accounts"] }),
+    onSuccess: () => invalidateRosterAndInstitutions(qc),
+  });
+}
+
+// ── Institutions (#261) ──────────────────────────────────────────────
+
+// Every institution, by name: the sys-admin's screen, and the institution
+// select on the account forms (admins may list them too).
+export function useInstitutions(opts?: { enabled?: boolean }) {
+  const generated = ApiQueries.listInstitutionsInstitutionsGetQueryOptions(
+    {},
+    { client: generatedApiClient },
+  );
+  return useGeneratedQuery<Institution[]>(generated, {
+    queryKey: ["institutions"],
+    enabled: opts?.enabled ?? true,
+  });
+}
+
+// How many of an institution's people have linked their institution account
+// (#273), before its sign-in is required. The server asks Kratos about each
+// of them, so only the form about to require it asks (sys-admin only).
+export function useInstitutionReadiness(id: string, opts?: { enabled?: boolean }) {
+  const generated =
+    ApiQueries.institutionReadinessInstitutionsInstitutionIdReadinessGetQueryOptions(
+      { path: { institution_id: id } },
+      { client: generatedApiClient },
+    );
+  return useGeneratedQuery<InstitutionReadiness>(generated, {
+    queryKey: ["institutions", "readiness", id],
+    enabled: opts?.enabled ?? true,
+  });
+}
+
+export function useCreateInstitution() {
+  const qc = useQueryClient();
+  return useMutation<Institution, ApiError, InstitutionCreateRequest>({
+    mutationFn: async (body) => {
+      const { data } = await ApiClients.createInstitutionInstitutionsPost({
+        client: generatedApiClient,
+        body,
+      });
+      return data;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["institutions"] }),
+  });
+}
+
+export function useUpdateInstitution() {
+  const qc = useQueryClient();
+  return useMutation<Institution, ApiError, { id: string; body: InstitutionUpdateRequest }>({
+    mutationFn: async ({ id, body }) => {
+      const { data } = await ApiClients.updateInstitutionInstitutionsInstitutionIdPatch({
+        client: generatedApiClient,
+        path: { institution_id: id },
+        body,
+      });
+      return data;
+    },
+    // The roster shows each account's institution by name.
+    onSuccess: () => invalidateRosterAndInstitutions(qc),
+  });
+}
+
+// Fails with `institution_in_use` (409) while any account belongs to it.
+export function useDeleteInstitution() {
+  const qc = useQueryClient();
+  return useMutation<void, ApiError, string>({
+    mutationFn: async (id) => {
+      await ApiClients.deleteInstitutionInstitutionsInstitutionIdDelete({
+        client: generatedApiClient,
+        path: { institution_id: id },
+      });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["institutions"] }),
+  });
+}
+
+// ── Signing in with an institution (#262) ────────────────────────────
+// Public: the login page asks before anyone is signed in. A failure (a 422
+// for something that isn't a domain, the API down) just offers nothing; the
+// password form is always there.
+
+/** The part of an email after its last `@`, lowercased. */
+export function emailDomain(email: string): string {
+  const at = email.lastIndexOf("@");
+  // No "@", no domain: never send what was typed as if it were one.
+  return at < 0
+    ? ""
+    : email
+        .slice(at + 1)
+        .trim()
+        .toLowerCase();
+}
+
+/**
+ * The institution for an email's domain, once `email` is one. Keyed by the
+ * domain, the only part sent and the only part the answer depends on, so
+ * typing the rest of the address doesn't ask again.
+ */
+export function useSsoDiscovery(email: string | null) {
+  // Only the domain is ever sent, never the address (it would sit in
+  // access logs).
+  const domain = email ? emailDomain(email) : "";
+  const generated = ApiQueries.discoverAuthSsoDiscoverGetQueryOptions(
+    { query: { domain } },
+    { client: generatedApiClient },
+  );
+  return useGeneratedQuery<SsoDiscovery>(generated, {
+    queryKey: ["sso", "discover", domain],
+    enabled: domain !== "",
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** Every institution someone can sign in with, by name. */
+export function useSsoInstitutions(opts?: { enabled?: boolean }) {
+  const generated = ApiQueries.listSignInInstitutionsAuthSsoInstitutionsGetQueryOptions({
+    client: generatedApiClient,
+  });
+  return useGeneratedQuery<SsoInstitution[]>(generated, {
+    queryKey: ["sso", "institutions"],
+    enabled: opts?.enabled ?? true,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/**
+ * The institution of the account whose Kratos session this browser holds, for
+ * Account security (#263); null for none. The API asks Kratos whose session the
+ * cookie is, so it needs no app session: Account security is often reached
+ * without one (a setup code, or a sign-in sent to link first). Keyed by the
+ * settings flow's identity, so another person's session never reads this one's.
+ * Not the generated client: a 401 here (no Kratos session) mustn't send the
+ * page to /login.
+ */
+export function useKratosSessionInstitution(identityId: string | null) {
+  return useQuery<KratosSessionInstitution | null, ApiError>({
+    queryKey: ["kratos-session", "institution", identityId],
+    queryFn: async () =>
+      (
+        await api<{ institution: KratosSessionInstitution | null }>("/auth/kratos/institution", {
+          skipAuthRedirect: true,
+        })
+      ).institution,
+    enabled: identityId !== null,
+    staleTime: 60_000,
+    retry: false,
   });
 }
 

@@ -39,6 +39,7 @@ import DoctorAvailability from "@/app/(app)/doctor/availability/page";
 import DoctorProfile from "@/app/(app)/doctor/profile/page";
 import System from "@/app/(app)/sysadmin/page";
 import Accounts from "@/app/(app)/sysadmin/accounts/page";
+import Institutions from "@/app/(app)/sysadmin/institutions/page";
 import NewSysadminDoctor from "@/app/(app)/sysadmin/doctors/new/page";
 
 const routes: [RegExp, ComponentType][] = [
@@ -68,6 +69,7 @@ const routes: [RegExp, ComponentType][] = [
   [/^\/doctor\/profile$/, DoctorProfile],
   [/^\/sysadmin$/, System],
   [/^\/sysadmin\/accounts$/, Accounts],
+  [/^\/sysadmin\/institutions$/, Institutions],
   [/^\/sysadmin\/doctors\/new$/, NewSysadminDoctor],
 ];
 

@@ -136,10 +136,12 @@ def identity():
     """
     from app.routers.setup import clear_readiness_cache
     from app.services.identity import FakeIdentityProvider, set_identity_provider
+    from app.services.institutions import clear_provider_cache
 
     fake = FakeIdentityProvider()
     set_identity_provider(fake)
     clear_readiness_cache()  # /setup/status caches Kratos's readiness
+    clear_provider_cache()  # /institutions caches Kratos's OIDC providers
     yield fake
     set_identity_provider(None)
 
@@ -210,6 +212,8 @@ def _wipe_setup_state():
         db.execute(text("DELETE FROM email_suppressions"))
         db.execute(text("DELETE FROM doctor"))
         db.execute(text("DELETE FROM accounts"))
+        # After accounts, which reference them (RESTRICT).
+        db.execute(text("DELETE FROM institutions"))
         db.execute(text("DELETE FROM setup_tokens"))
         # Reset system_config to uninitialized.
         db.execute(text(
