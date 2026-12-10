@@ -108,6 +108,10 @@ export type AccountRosterEntry = Generated.AccountRow & {
 export type Institution = Generated.InstitutionOut;
 export type KratosProvider = Generated.KratosProviderOut;
 export type KratosProviderStatus = Generated.KratosProviderOut["status"];
+// Signing in with an institution (#262): what the login page offers. Only
+// institutions whose provider Kratos has, each with that provider.
+export type SsoDiscovery = Generated.SsoDiscoveryOut;
+export type SsoInstitution = Generated.SsoInstitutionOut;
 export type SysadminMe = Generated.SysadminMeOut & {
   fullName: string | null;
   contact: string | null;

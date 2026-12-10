@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { LoginFlowToJSON, type LoginFlow } from "@ory/client-fetch";
-import { http, HttpResponse, type RequestHandler } from "msw";
-import { userEvent, within } from "storybook/test";
+import { delay, http, HttpResponse, type RequestHandler } from "msw";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import * as flows from "../ory/flows";
 import { Screen } from "../screen";
 import { scenario } from "../scenario";
@@ -105,6 +105,112 @@ export const SignInExpired: Story = {
 export const SignInServiceDown: Story = {
   args: { path: "/login?error=identity_unavailable" },
   parameters: signInScreen("/login"),
+};
+
+// Signing in with an institution (#262). The flow lists the institutions'
+// providers; the page offers the one the email belongs to, or a list. Choosing
+// one posts the flow with method=oidc, and Kratos's 422 would leave the preview
+// for the institution's sign-in page, so that post never answers here: the
+// story ends on its way there.
+let institutionSubmit: unknown = null;
+const institutionSubmitNeverAnswers = http.post(`${K}/self-service/login`, async ({ request }) => {
+  institutionSubmit = await request.json();
+  await delay("infinite");
+  return new HttpResponse(null, { status: 500 });
+});
+export const ContinueWithInstitution: Story = {
+  args: { path: `/login?flow=${flows.signInWithInstitutions.id}` },
+  parameters: signInScreen("/login", [
+    loginFlow(flows.signInWithInstitutions),
+    institutionSubmitNeverAnswers,
+  ]),
+  beforeEach: () => {
+    institutionSubmit = null;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // Kratos's own provider buttons aren't shown.
+    expect(canvas.queryByRole("button", { name: /Sign in with Demo/ })).toBeNull();
+    await userEvent.type(await canvas.findByLabelText("Email"), flows.INSTITUTION_EMAIL);
+    await userEvent.tab();
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Continue with Demo General Hospital" }),
+    );
+    await waitFor(() =>
+      expect(institutionSubmit).toMatchObject({
+        method: "oidc",
+        provider: "demo-general",
+        csrf_token: "storybook-csrf-token",
+        upstream_parameters: { login_hint: flows.INSTITUTION_EMAIL },
+      }),
+    );
+  },
+};
+// The email finds no institution: a quiet link opens the list, searchable by
+// name. Choosing from it sends no login hint; the email wasn't the institution's.
+export const ChooseYourInstitution: Story = {
+  args: { path: `/login?flow=${flows.signInWithInstitutions.id}` },
+  parameters: signInScreen("/login", [
+    loginFlow(flows.signInWithInstitutions),
+    http.get("/api/auth/sso/institutions", () =>
+      HttpResponse.json([
+        { name: "Demo Galle Base Hospital", slug: "demo-galle", providerId: "demo-galle" },
+        {
+          name: "Demo General Hospital",
+          slug: "demo-general-hospital",
+          providerId: "demo-general",
+        },
+        { name: "Demo Jaffna Teaching Hospital", slug: "demo-jaffna", providerId: "demo-jaffna" },
+        { name: "Demo Kandy Teaching Hospital", slug: "demo-kandy", providerId: "demo-kandy" },
+      ]),
+    ),
+    institutionSubmitNeverAnswers,
+  ]),
+  beforeEach: () => {
+    institutionSubmit = null;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByLabelText("Email"), flows.EMAIL);
+    await userEvent.tab();
+    await userEvent.click(canvas.getByRole("button", { name: "Sign in with your institution" }));
+    const list = await canvas.findByRole("list", { name: "Sign in with your institution" });
+    expect(within(list).getAllByRole("button")).toHaveLength(4);
+    await userEvent.type(canvas.getByLabelText("Institution name"), "teaching");
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(2));
+    await userEvent.click(
+      within(list).getByRole("button", { name: "Demo Kandy Teaching Hospital" }),
+    );
+    await waitFor(() =>
+      expect(institutionSubmit).toMatchObject({ method: "oidc", provider: "demo-kandy" }),
+    );
+    expect(institutionSubmit).not.toHaveProperty("upstream_parameters");
+  },
+};
+// Back from an institution's sign-in nobody has linked: Kratos's 4000001
+// ("Registration is not allowed…") becomes what to do about it.
+export const InstitutionNotLinked: Story = {
+  args: { path: `/login?flow=${flows.signInNotLinked.id}` },
+  parameters: signInScreen("/login", [loginFlow(flows.signInNotLinked)]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/^Your institution account isn't linked yet\./);
+    expect(canvas.queryByText(/Registration is not allowed/)).toBeNull();
+  },
+};
+// The callback refused a password: the account's institution requires its own
+// sign-in (§9.3). It names the institution, which the next form offers.
+export const InstitutionSignInRequired: Story = {
+  args: { path: "/login?error=sso_required&institution=demo-general-hospital" },
+  parameters: signInScreen("/login"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", { name: "Sign in with your institution" });
+    await canvas.findByText(
+      /^Demo General Hospital asks you to sign in with your Demo General Hospital account/,
+    );
+    await canvas.findByRole("button", { name: /Sign in again/ });
+  },
 };
 export const FirstRunSetup: Story = {
   args: { path: "/setup" },

@@ -106,6 +106,14 @@ const MESSAGES: Record<string, string> = {
   // The identity service (Kratos, #220) didn't answer. Nothing was changed.
   identity_unavailable:
     "The sign-in service isn't responding, so nothing was changed. Try again in a moment.",
+  // Signing in with an institution (#262). The callback refuses with
+  // sso_required (and the institution's slug, when the page can name it).
+  sso_required:
+    "Your institution asks you to sign in with your institution account, not your HapuTele password. Sign in again and choose your institution. If it keeps happening, ask your administrator.",
+  // Kratos's 4000001 after an institution sign-in nobody has linked yet.
+  sso_not_linked:
+    "Your institution account isn't linked yet. Sign in with your email and password, then link it under Account security, or ask your administrator.",
+  sso_institutions_unavailable: "Couldn't load the institutions. Try again in a moment.",
   doctor_already_approved:
     "This doctor is already approved. Use deactivate instead if you want to disable them.",
   doctor_not_rejected: "This action only applies to rejected doctors.",

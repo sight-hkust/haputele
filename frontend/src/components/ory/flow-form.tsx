@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode, type SyntheticEvent } from "react";
 import type { UiContainer, UiNode, UiNodeInputAttributes, UiText } from "@ory/client-fetch";
 import { CheckCircle2, Info, Loader2 } from "lucide-react";
 
@@ -49,6 +49,7 @@ export function FlowForm({
   ui,
   onSubmit,
   renderOidc = (nodes) => <ActionButtons nodes={nodes} pending={null} />,
+  onFieldChange,
   hideMessages = false,
   className,
 }: {
@@ -64,6 +65,12 @@ export function FlowForm({
    * "or", so Enter still submits the primary action.
    */
   renderOidc?: (nodes: InputNode[]) => ReactNode;
+  /**
+   * Told what is typed into a visible field, as it changes and again once the
+   * field loses focus (`settled`): the login page finds the institution for an
+   * email this way. Never told a password.
+   */
+  onFieldChange?: (name: string, value: string, settled: boolean) => void;
   /** The page shows the flow-level messages itself (e.g. above a heading). */
   hideMessages?: boolean;
   className?: string;
@@ -88,6 +95,13 @@ export function FlowForm({
   // first submit button, which must stay the primary action, not a provider.
   const sso = oidc.length > 0 ? renderOidc(oidc) : null;
 
+  const fieldChanged = (settled: boolean) => (event: SyntheticEvent<HTMLFormElement>) => {
+    const field = event.target;
+    if (!onFieldChange || !(field instanceof HTMLInputElement)) return;
+    if (field.type === "password" || field.type === "hidden") return;
+    onFieldChange(field.name, field.value, settled);
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (pending) return;
@@ -111,6 +125,8 @@ export function FlowForm({
       action={ui.action}
       method={ui.method}
       onSubmit={submit}
+      onChange={fieldChanged(false)}
+      onBlur={fieldChanged(true)}
       aria-busy={pending !== null}
       className={cn("flex w-full flex-col gap-4", className)}
     >
@@ -143,7 +159,8 @@ export function FlowForm({
   );
 }
 
-function OrDivider() {
+/** The "or" before another way to do what the form does. */
+export function OrDivider() {
   return (
     <div className="flex items-center gap-3 text-xs text-[var(--muted-foreground)]">
       <span className="h-px flex-1 bg-[var(--border)]" aria-hidden />

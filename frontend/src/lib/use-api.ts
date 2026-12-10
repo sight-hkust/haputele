@@ -65,6 +65,8 @@ import type {
   SessionConsentRequest,
   SessionConsentResponse,
   SetupStatusResponse,
+  SsoDiscovery,
+  SsoInstitution,
   SysAdminSetupResponse,
   MeetingTokenResponse,
   StartMeetingResponse,
@@ -1454,6 +1456,43 @@ export function useDeleteInstitution() {
       });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["institutions"] }),
+  });
+}
+
+// ── Signing in with an institution (#262) ────────────────────────────
+// Public: the login page asks before anyone is signed in. A failure (a 422
+// for something that isn't an email, the API down) just offers nothing; the
+// password form is always there.
+
+/**
+ * The institution for an email's domain, once `email` is one. Keyed by the
+ * domain, the only part the answer depends on, so typing the rest of the
+ * address doesn't ask again.
+ */
+export function useSsoDiscovery(email: string | null) {
+  const domain = email ? email.slice(email.lastIndexOf("@") + 1).toLowerCase() : "";
+  const generated = ApiQueries.discoverAuthSsoDiscoverGetQueryOptions(
+    { query: { email: email ?? "" } },
+    { client: generatedApiClient },
+  );
+  return useGeneratedQuery<SsoDiscovery>(generated, {
+    queryKey: ["sso", "discover", domain],
+    enabled: domain !== "",
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** Every institution someone can sign in with, by name. */
+export function useSsoInstitutions(opts?: { enabled?: boolean }) {
+  const generated = ApiQueries.listSignInInstitutionsAuthSsoInstitutionsGetQueryOptions({
+    client: generatedApiClient,
+  });
+  return useGeneratedQuery<SsoInstitution[]>(generated, {
+    queryKey: ["sso", "institutions"],
+    enabled: opts?.enabled ?? true,
+    staleTime: 60_000,
+    retry: false,
   });
 }
 

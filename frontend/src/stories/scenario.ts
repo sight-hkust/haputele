@@ -178,6 +178,14 @@ export function createHandlers(options: ScenarioOptions = {}) {
           },
         ],
   });
+  // The institutions /login offers (GET /auth/sso/institutions), by name.
+  const signInChoices = () =>
+    state.institutions
+      .flatMap((i) => {
+        const provider = i.kratosProviders.find((p) => p.status === "configured");
+        return provider ? [{ name: i.name, slug: i.slug, providerId: provider.id }] : [];
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
   // An account's institution as the roster shows it, or none.
   const institutionRef = (id: unknown): InstitutionRef | null => {
     const institution = state.institutions.find((i) => i.id === id);
@@ -291,6 +299,25 @@ export function createHandlers(options: ScenarioOptions = {}) {
       }
       if (path === "/auth/kratos/sign-out" && method === "POST")
         return new HttpResponse(null, { status: 204 });
+      // Signing in with an institution (#262): public, and only institutions
+      // whose provider the server has ("configured"), each with the first one.
+      if (path === "/auth/sso/institutions" && method === "GET") return json(signInChoices());
+      if (path === "/auth/sso/discover" && method === "GET") {
+        const email = (url.searchParams.get("email") ?? "").trim().toLowerCase();
+        const at = email.lastIndexOf("@");
+        const domain = email.slice(at + 1);
+        if (at < 1 || !domain.includes(".")) return errorResponse("email_invalid");
+        const owner = state.institutions.find((i) => i.emailDomains.includes(domain));
+        const choice = signInChoices().find((c) => c.slug === owner?.slug);
+        return json(
+          choice
+            ? {
+                institution: { name: choice.name, slug: choice.slug },
+                providerId: choice.providerId,
+              }
+            : { institution: null, providerId: null },
+        );
+      }
 
       if (path === "/patients" && method === "GET") {
         const search = (url.searchParams.get("search") ?? "").toLowerCase();
