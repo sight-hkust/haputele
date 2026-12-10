@@ -86,7 +86,11 @@ def test_link_then_sign_in_with_the_institution(clinic_worker, browsers):
     linked = owner.link(subject, email=person.email)
     assert linked["state"] == "success"
     assert linked.get("active") == "oidc"
-    assert oidc_links(identity_id(person.email)) == [f"{SSO_PROVIDER}:{subject}"]
+    identity = identity_id(person.email)
+    assert oidc_links(identity) == [f"{SSO_PROVIDER}:{subject}"]
+    # Kratos's admin lookup finds an identity by its institution link too, so
+    # the unlinked test's "nobody holds the subject" means something.
+    assert [i["id"] for i in identities_holding(f"{SSO_PROVIDER}:{subject}")] == [identity]
 
     b = browsers()
     landed = b.sso_sign_in(subject, email=person.email, login_hint=person.email,
