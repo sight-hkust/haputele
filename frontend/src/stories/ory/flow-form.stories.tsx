@@ -71,8 +71,34 @@ export const InstitutionButtonsSeam: Story = {
     docs: {
       description: {
         story:
-          "A login flow with an `oidc` provider button, as dev's `dev-clinic` provider produces, shows where institutional SSO (§9) plugs in: FlowForm hands `oidc` nodes to `renderOidc`, which defaults to plain secondary buttons.",
+          "A login flow with an `oidc` provider button, as dev's `dev-clinic` provider produces (docker-compose.sso.yml), shows where institutional SSO (§9) plugs in: FlowForm hands `oidc` nodes to `renderOidc`, which defaults to plain secondary buttons, and shows them after the primary action, behind an “or”.",
       },
     },
+  },
+};
+export const EnterSignsInWithThePassword: Story = {
+  args: { ui: flows.loginWithInstitutions.ui },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Enter in the password field submits the form's first submit button. Kratos lists the institution's button first, so FlowForm renders it after the primary action: Enter posts `method=password`, never `provider=<id>`.",
+      },
+    },
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByLabelText("Password"), "a-long-enough-password-1{Enter}");
+    await waitFor(() => expect(args.onSubmit).toHaveBeenCalledTimes(1));
+    expect(args.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identifier: flows.EMAIL,
+        password: "a-long-enough-password-1",
+        method: "password",
+      }),
+    );
+    expect(args.onSubmit).not.toHaveBeenCalledWith(
+      expect.objectContaining({ provider: expect.anything() }),
+    );
   },
 };
