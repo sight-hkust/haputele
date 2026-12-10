@@ -133,11 +133,19 @@ Ask each person to sign in as usual, with email and password, open **Account sec
 
 An unlinked institution account can't sign in: Kratos refuses it with message 4000001 and creates nothing, and `/login` says it isn't linked yet.
 
+Then have each person **sign in once with "Continue with <institution>"**. That first institution sign-in is what makes the link theirs in HapuTele (`sso_link_accepted` in `auth_events`; plan §9.3). Until it happens, whoever links first is trusted, so someone who knows the password could link their own institution account in the owner's place. To see who hasn't yet: `sso_link_accepted` events, or `accounts.sso_links` empty.
+
 ## 9. Require sign-in with the institution (pending #261)
 
-**Only once everyone at the institution has linked**: from then on, its accounts can't sign in with a password, and an account with no link can't sign in at all. On the Institutions screen, turn on **Require sign-in with the institution**.
+**Only once everyone at the institution has linked and signed in with the institution once** (step 8): from then on, its accounts can't sign in with a password, and an account with no link can't sign in at all. On the Institutions screen, turn on **Require sign-in with the institution**. The form warns before saving that everyone at the institution will be signed out: saving ends their sessions, so a password sign-in from before doesn't carry on.
 
-An account then signs in only through SSO, and only while every link it holds is to its own institution's providers (plan §9.3). Its password stays, unused, for when the setting is turned off again (D16). A password sign-in ends on a page asking them to use "Continue with <institution>", and is recorded in `auth_events` as `sign_in_refused`, reason `sso_required`. If Kratos doesn't answer, these accounts can't sign in until it does. The sys-admin never belongs to an institution, so is never affected.
+An account then signs in only through SSO, only while every link it holds is to its own institution's providers, and only with links HapuTele accepted as theirs (plan §9.3). Its password stays, unused, for when the setting is turned off again (D16). A password sign-in ends on a page asking them to use "Continue with <institution>", and is recorded in `auth_events` as `sign_in_refused`, reason `sso_required`. A link HapuTele hasn't accepted (another person's, or a changed one) ends on "Your institution sign-in has changed. Ask your administrator to reset it.", reason `sso_link_unrecognised`. Either refusal ends only that sign-in, not the person's other sessions. If Kratos doesn't answer, these accounts can't sign in until it does. The sys-admin never belongs to an institution, so is never affected.
+
+### Resetting someone's institution sign-in
+
+When a person's institution account changed (a new account at the IdP), or a link isn't theirs: on their account panel (Accounts, or the doctor's page), **Reset institution sign-in**. It removes every institution account linked to their sign-in and forgets the accepted one (`sso_links_reset` in `auth_events`); their password doesn't change. The next link they make is accepted on their first institution sign-in.
+
+While the institution requires sign-in with it, a reset person can't link again on their own: linking needs a recent sign-in, and their password no longer signs them in. Turn the requirement off for long enough for them to sign in with their password, link (step 8) and sign in once with the institution, then turn it on again (which signs everyone out). Linking from the account panel is #263.
 
 ## Removing an institution
 
