@@ -78,18 +78,28 @@ selfservice:
 {% if p.provider not in ['generic', 'microsoft'] %}
 {{ refuse(p.id ~ ": provider is generic or microsoft") }}
 {% endif %}
+{% for key in ['label', 'client_id'] %}
+{% if p[key] is not defined or p[key] is not string or not p[key] %}
+{{ refuse(p.id ~ ": " ~ key ~ " must be a string; quote it") }}
+{% endif %}
+{% endfor %}
+{#- A string would pass the `in` checks below as a substring. -#}
+{% if p.scope is string or p.scope is mapping or p.scope is not sequence or p.scope | reject('string') | list %}
+{{ refuse(p.id ~ ": scope is a list of strings, e.g. [openid, email]") }}
+{% endif %}
 {#- D20: a multi-tenant Entra provider would accept any tenant's
-    accounts, and the app can't tell them apart (plan §9.2). -#}
-{% if p.provider == 'microsoft' and (p.microsoft_tenant | string | trim | lower) in ['organizations', 'common', 'consumers'] %}
+    accounts, and the app can't tell them apart (plan §9.2). The GUID
+    is `consumers`, the issuer of every personal Microsoft account. -#}
+{% if p.provider == 'microsoft' and (p.microsoft_tenant | string | trim | lower) in ['organizations', 'common', 'consumers', '9188040d-6c67-4c5b-b112-36a304b66dad'] %}
 {{ refuse(p.id ~ ": microsoft_tenant must be the institution's own tenant id, never " ~ p.microsoft_tenant ~ " (D20)") }}
 {% endif %}
-{% if p.provider == 'microsoft' and p.microsoft_tenant is not match('^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') %}
+{% if p.provider == 'microsoft' and (p.microsoft_tenant is not string or p.microsoft_tenant is not match('^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')) %}
 {{ refuse(p.id ~ ": microsoft_tenant is the institution's tenant id, a lowercase GUID") }}
 {% endif %}
 {% if p.provider == 'microsoft' and 'profile' not in p.scope %}
 {{ refuse(p.id ~ ": a microsoft provider's scope needs profile, for the oid claim") }}
 {% endif %}
-{% if p.provider == 'generic' and p.issuer_url is not match('^https://') %}
+{% if p.provider == 'generic' and (p.issuer_url is not string or p.issuer_url is not match('^https://')) %}
 {{ refuse(p.id ~ ": issuer_url is the IdP's https issuer") }}
 {% endif %}
 {% if 'openid' not in p.scope %}

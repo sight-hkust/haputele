@@ -65,16 +65,17 @@ selfservice:
     # registration stays disabled, so an unlinked SSO login creates nothing
     # (message 4000001). Production's providers come from group_vars
     # (deployment/ansible/templates/kratos.yml.j2).
+    #
+    # Off in dev unless you opt in with docker-compose.sso.yml, which turns
+    # it on (SELFSERVICE_METHODS_OIDC_ENABLED) and runs the mock IdP below.
     oidc:
-      enabled: true
+      enabled: false
       config:
         providers:
-          # The mock IdP (`docker compose --profile ory --profile sso up`,
-          # docker-compose.yml's mock-idp), which signs in any subject with
-          # any claims. It derives its issuer from the Host header, so the
-          # browser and Kratos reach it at the same URL: it shares Kratos's
-          # network namespace, and Kratos publishes its port. Without the
-          # `sso` profile the button is there, but the IdP isn't.
+          # The mock IdP (docker-compose.sso.yml's mock-idp), which signs in
+          # any subject with any claims. It derives its issuer from the Host
+          # header, so the browser and Kratos reach it at the same URL: it
+          # shares Kratos's network namespace, and Kratos publishes its port.
           - id: dev-clinic
             provider: generic
             label: Dev Clinic

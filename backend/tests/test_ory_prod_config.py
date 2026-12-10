@@ -406,7 +406,17 @@ def test_kratos_renders_a_generic_and_a_microsoft_provider(kratos):
     assert rendered["selfservice"]["flows"]["registration"] == {"enabled": False}
 
 
-@pytest.mark.parametrize("tenant", ["organizations", "common", "Common", " consumers"])
+@pytest.mark.parametrize(
+    "tenant",
+    [
+        "organizations",
+        "common",
+        "Common",
+        " consumers",
+        # `consumers` by its GUID: the issuer of every personal Microsoft account.
+        "9188040d-6c67-4c5b-b112-36a304b66dad",
+    ],
+)
 def test_kratos_refuses_a_multi_tenant_entra_provider(tenant):
     """D20 (plan §9.2): a multi-tenant issuer would let another tenant's
     accounts, or personal ones, satisfy "SSO required"."""
@@ -426,11 +436,25 @@ def test_kratos_refuses_a_multi_tenant_entra_provider(tenant):
         ({"provider": "google"}, "generic or microsoft"),
         ({"provider": "generic", "issuer_url": "http://idp.example"}, "https issuer"),
         ({"scope": ["profile"]}, "needs openid"),
+        # A string passes `'openid' in scope`, and `| list` would split it.
+        ({"scope": "openid profile email"}, "scope is a list of strings"),
+        ({"scope": ["openid", "profile", 1]}, "scope is a list of strings"),
+        ({"scope": {"openid": True, "profile": True}}, "scope is a list of strings"),
+        ({"label": None}, "label must be a string"),
+        ({"label": ""}, "label must be a string"),
+        ({"client_id": 12345}, "client_id must be a string"),
     ],
 )
 def test_kratos_refuses_a_provider_it_cannot_use(change, reason):
     provider = {**MICROSOFT, **change}
     with pytest.raises(jinja2.UndefinedError, match=re.escape(reason)):
+        _render("kratos.yml.j2", kratos_oidc_providers=[provider])
+
+
+@pytest.mark.parametrize("key", ["label", "client_id"])
+def test_kratos_refuses_a_provider_missing_a_string(key):
+    provider = {k: v for k, v in GENERIC.items() if k != key}
+    with pytest.raises(jinja2.UndefinedError, match=f"{key} must be a string"):
         _render("kratos.yml.j2", kratos_oidc_providers=[provider])
 
 
@@ -465,25 +489,38 @@ def test_the_playbook_ships_every_file_kratos_reads():
     assert "kratos_files.results" in checksum and "ory_config.results" in checksum
 
 
-def test_dev_kratos_signs_in_with_the_mock_idp_and_never_registers(compose):
-    """Dev's `dev-clinic` provider is the mock IdP (docker-compose.yml's
-    `sso` profile). It derives its issuer from the Host header, so Kratos
-    and the browser must reach it at one URL: it shares Kratos's network
-    namespace, and Kratos publishes its port."""
+def test_dev_sso_is_opt_in_and_never_registers(compose):
+    """Dev's Kratos has SSO off and no mock IdP unless docker-compose.sso.yml
+    is added, which turns the OIDC method on and runs the mock IdP behind
+    `dev-clinic`. The mock derives its issuer from the Host header, so
+    Kratos and the browser must reach it at one URL: it shares Kratos's
+    network namespace, and Kratos publishes its port."""
     dev = yaml.safe_load((ROOT / "ory/kratos/kratos.yml").read_text())
     assert dev["selfservice"]["flows"]["registration"] == {"enabled": False}
     oidc = dev["selfservice"]["methods"]["oidc"]
-    assert oidc["enabled"] is True
+    assert oidc["enabled"] is False
     assert _schema_problems(oidc) == []
     (provider,) = oidc["config"]["providers"]
     assert provider["id"] == "dev-clinic"
     assert provider["issuer_url"] == "http://localhost:8090/dev-clinic"
     assert provider["mapper_url"] == "file:///etc/config/kratos/oidc.jsonnet"
 
-    dev_compose, _ = compose
-    services = dev_compose["services"]
-    idp = services["mock-idp"]
-    assert idp["profiles"] == ["sso"]
+    # Without the override: no mock IdP, no port 8090, no OIDC.
+    base, _ = compose
+    kratos = base["services"]["kratos"]
+    assert "mock-idp" not in base["services"]
+    assert not [port for port in kratos["ports"] if port.endswith(":8090")]
+    assert not [key for key in kratos["environment"] if key.startswith("SELFSERVICE_")]
+
+    sso = yaml.safe_load((ROOT / "docker-compose.sso.yml").read_text())["services"]
+    # Kratos reads a config key from the environment by its path, upper-cased
+    # and joined with underscores.
+    enabled = "_".join(["selfservice", "methods", "oidc", "enabled"]).upper()
+    assert sso["kratos"]["environment"] == {enabled: "true"}
+    assert sso["kratos"]["ports"] == ["127.0.0.1:${MOCK_IDP_PORT:-8090}:8090"]
+    idp = sso["mock-idp"]
+    assert idp["profiles"] == kratos["profiles"] == ["ory"]
     assert idp["network_mode"] == "service:kratos"
-    assert idp["environment"]["SERVER_PORT"] == "8090"
-    assert "127.0.0.1:${MOCK_IDP_PORT:-8090}:8090" in services["kratos"]["ports"]
+    port = idp["environment"]["SERVER_PORT"]
+    assert port == "8090"
+    assert provider["issuer_url"].startswith(f"http://localhost:{port}/")

@@ -138,10 +138,6 @@ services:
     ports:
       - "127.0.0.1:4433:4433"
       - "127.0.0.1:${KRATOS_ADMIN_PORT:-4434}:4434"
-      # The mock IdP (`mock-idp`, the `sso` profile), which shares this
-      # container's network namespace. Its URL in kratos.yml names 8090, so
-      # signing in from the host's browser needs the default here.
-      - "127.0.0.1:${MOCK_IDP_PORT:-8090}:8090"
 
   hydra-migrate:
     profiles: [ory]
@@ -175,29 +171,8 @@ services:
       - "127.0.0.1:4444:4444"
       - "127.0.0.1:${HYDRA_ADMIN_PORT:-4445}:4445"
 
-  # An institution's identity provider for institutional SSO (plan §9),
-  # Kratos's `dev-clinic` provider in ory/kratos/kratos.yml. Opt-in on top
-  # of `ory`: `docker compose --profile ory --profile sso up` (or
-  # COMPOSE_PROFILES=ory,sso). Its sign-in page takes any username, which
-  # becomes the subject, and any claims as JSON.
-  #
-  # It derives its issuer from the Host header, so the browser and Kratos
-  # must use the same URL, http://localhost:8090/dev-clinic: it runs in
-  # Kratos's network namespace, where Kratos reaches it on localhost:8090,
-  # and the host's browser reaches it through the port `kratos` publishes.
-  # `up` restarts it when Kratos is recreated; after `docker compose restart
-  # kratos`, run `docker compose restart mock-idp` too.
-  mock-idp:
-    profiles: [sso]
-    image: ghcr.io/navikt/mock-oauth2-server:8.0.1
-    restart: unless-stopped
-    network_mode: "service:kratos"
-    environment:
-      SERVER_PORT: "8090"
-      JSON_CONFIG: '{"interactiveLogin": true}'
-    depends_on:
-      kratos:
-        condition: service_started
+  # Institutional SSO (plan §9) is opt-in in dev: docker-compose.sso.yml
+  # adds a mock institution's IdP and turns Kratos's OIDC method on.
 
   # Catches Kratos courier mail (recovery and verification codes) in dev.
   # Inbox at http://localhost:8025.
