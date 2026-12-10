@@ -149,7 +149,10 @@ def test_sign_out_ends_the_kratos_session(healthworker, browsers):
     assert ended.startswith(f"{APP}/login")
     assert b.me().status_code == 401
     assert b.cookie("oidc_idt") is None and b.cookie("session") is None
-    assert not b.kratos_session_alive()
+    # Hydra ends the Kratos session just after its logout redirects, not
+    # before: right after the redirects it was often still alive, and gone
+    # within 0.2 s.
+    assert _eventually(lambda: not b.kratos_session_alive(), timeout=5)
     # A remembered login would skip the form; the password is asked again.
     assert b.sign_in(healthworker.email, "not-the-password").kratos_status == 400
 
