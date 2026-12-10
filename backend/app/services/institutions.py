@@ -39,6 +39,10 @@ reset them (`reset_sign_in`), and moving an account to another
 institution resets them too (`set_account_institution`). Turning "SSO
 required" on, or moving an account into an institution that requires it,
 ends the sessions concerned, so they sign in again.
+
+Linking (#263): the person links their institution account from Account
+security, in Kratos's settings flow, which offers every provider Kratos has;
+the page offers only their institution's (`GET /auth/kratos/institution`).
 """
 from __future__ import annotations
 
@@ -516,6 +520,10 @@ def discover(db: Session, idp: IdentityProvider, domain: str) -> SignInChoice | 
 
 # The callback's refusals (plan §9.3).
 SSO_REQUIRED = "sso_required"  # not signed in through the institution
+# Not signed in through the institution, by an account whose identity holds
+# no institution link now (never linked, reset, moved, or unlinked in Account
+# security): it links from Account security first (#263).
+SSO_LINK_NEEDED = "sso_link_needed"
 SSO_LINK_UNRECOGNISED = "sso_link_unrecognised"  # a link the app hasn't accepted
 
 
@@ -551,11 +559,24 @@ def check_sign_in(
       links their own institution account before the owner ever signs in
       with theirs is accepted instead, until an admin resets it.
     - **Requiring it.** For an account whose institution has
-      `sso_required` (never the sys-admin): a sign-in without `oidc`, or by
-      an identity with no link, is `sso_required`; one by an identity
-      holding any link that isn't accepted, or isn't to one of the
-      institution's providers, is `sso_link_unrecognised`. With every link
-      accepted and the institution's, whichever provider signed it in was.
+      `sso_required` (never the sys-admin), a sign-in without `oidc` is
+      always refused (which way, below). One with `oidc` by an identity
+      with no link is `sso_required`; one by an identity holding any link
+      that isn't accepted, or isn't to one of the institution's providers,
+      is `sso_link_unrecognised`. With every link accepted and the
+      institution's, whichever provider signed it in was.
+    - **Which refusal, without `oidc`** (#263). The links the identity
+      holds now decide, whatever was accepted before (the person may have
+      unlinked in Account security since):
+      - none at all: `sso_link_needed`, to link in Kratos's settings flow
+        first; but `sso_required` if Kratos offers none of the
+        institution's providers, so there's nothing to link with and only
+        an admin can help;
+      - exactly one, to one of the institution's providers, and accepted,
+        or able to be on first use (nothing accepted yet): `sso_required`,
+        as signing in with it goes through;
+      - anything else (another IdP account linked after an unlink, another
+        provider's, two): `sso_link_unrecognised`, for an admin.
 
     The caller commits an accepted link with the sign-in. Raises
     `IdentityError` if Kratos doesn't answer while the institution requires
@@ -568,8 +589,11 @@ def check_sign_in(
     if institution is None:
         return None
     required = institution.sso_required
+    own = set(institution.kratos_provider_ids)
     if not (isinstance(amr, list) and "oidc" in amr):
-        return SsoRefusal(SSO_REQUIRED, institution.slug) if required else None
+        if not required:
+            return None
+        return _refusal_without_oidc(idp, account, identity_id, institution.slug, own)
     if not required and account.sso_links:
         return None
 
@@ -580,7 +604,6 @@ def check_sign_in(
             raise
         _logger.warning("couldn't read %s's institution links to accept one", account.username)
         return None
-    own = set(institution.kratos_provider_ids)
     if not account.sso_links and len(links) == 1 and _link_provider(links[0]) in own:
         account.sso_links = [links[0]]
         auth_events.record(
@@ -595,6 +618,29 @@ def check_sign_in(
     if all(link in accepted and _link_provider(link) in own for link in links):
         return None
     return SsoRefusal(SSO_LINK_UNRECOGNISED, institution.slug)
+
+
+def _refusal_without_oidc(
+    idp: IdentityProvider, account: Account, identity_id: uuid.UUID, slug: str, own: set[str],
+) -> SsoRefusal:
+    """`check_sign_in`'s refusal of a sign-in without `oidc` where the
+    institution requires its own: by the links the identity holds now."""
+    held = idp.oidc_links(identity_id)  # IdentityError: the caller fails closed
+    if not held:
+        # Kratos not saying (None): send them to link; Account security
+        # says so if there's nothing to link with after all.
+        configured = configured_providers(idp)
+        if configured is not None and not own & configured:
+            return SsoRefusal(SSO_REQUIRED, slug)
+        return SsoRefusal(SSO_LINK_NEEDED, slug)
+    accepted = set(account.sso_links)
+    if (
+        len(held) == 1
+        and _link_provider(held[0]) in own
+        and (not accepted or held[0] in accepted)
+    ):
+        return SsoRefusal(SSO_REQUIRED, slug)
+    return SsoRefusal(SSO_LINK_UNRECOGNISED, slug)
 
 
 def reset_sign_in(

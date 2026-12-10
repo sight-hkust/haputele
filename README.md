@@ -50,7 +50,7 @@ docker compose -f docker-compose.yml -f docker-compose.sso.yml --profile ory up 
 # or, in .env: COMPOSE_FILE=docker-compose.yml:docker-compose.sso.yml
 ```
 
-Its sign-in page takes any username as the subject. Signing in with it works only for an account that has linked it (Account security offers linking from #263 on); an unlinked login creates nothing (message 4000001). To turn it off again, `up -d --remove-orphans` without the file. Production's providers are in group_vars: [`docs/runbooks/ory-sso-onboarding.md`](docs/runbooks/ory-sso-onboarding.md).
+Its sign-in page takes any username as the subject. Signing in with it works only for an account that has linked it (Account security offers "Link <institution>" to an account at an institution whose providers include `dev-clinic`); an unlinked login creates nothing (message 4000001). To turn it off again, `up -d --remove-orphans` without the file. Production's providers are in group_vars: [`docs/runbooks/ory-sso-onboarding.md`](docs/runbooks/ory-sso-onboarding.md).
 
 ### Test video calls locally with Docker LiveKit
 

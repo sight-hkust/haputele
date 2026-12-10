@@ -309,25 +309,33 @@ export function FlowMessages({ messages }: { messages?: UiText[] }) {
         message.type === "error" ? (
           <ErrorBanner key={message.id}>{kratosText(message)}</ErrorBanner>
         ) : (
-          <div
-            key={message.id}
-            role="status"
-            className={cn(
-              "flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-relaxed",
-              message.type === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                : "border-sky-200 bg-sky-50 text-sky-900",
-            )}
-          >
-            {message.type === "success" ? (
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            ) : (
-              <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            )}
-            <span>{kratosText(message)}</span>
-          </div>
+          <Notice key={message.id} tone={message.type === "success" ? "success" : "info"}>
+            {kratosText(message)}
+          </Notice>
         ),
       )}
+    </div>
+  );
+}
+
+/** A polite status message: something done (`success`), or worth knowing. */
+export function Notice({ tone, children }: { tone: "success" | "info"; children: ReactNode }) {
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-relaxed",
+        tone === "success"
+          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+          : "border-sky-200 bg-sky-50 text-sky-900",
+      )}
+    >
+      {tone === "success" ? (
+        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      ) : (
+        <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      )}
+      <span>{children}</span>
     </div>
   );
 }

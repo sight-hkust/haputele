@@ -8,7 +8,7 @@ code it has issued, and deleting the identity is the only way to end them.
 
 `OryIdentityProvider` is a thin httpx client on Kratos's admin API, plus
 Hydra's for login sessions and Kratos's public API for two lookups: `whoami`
-and the OIDC providers a login flow offers. `FakeIdentityProvider` keeps
+(whose session a browser holds) and the OIDC providers a login flow offers. `FakeIdentityProvider` keeps
 identities in memory for the tests. Routers get one through `get_identity_provider`, a
 FastAPI dependency; scripts call it directly.
 
@@ -171,6 +171,12 @@ class IdentityProvider(Protocol):
         itself: production keeps Kratos's `whoami` and logout off the public
         allowlist (plan §8.5).
         """
+        ...
+
+    def session_identity(self, cookie: str) -> uuid.UUID | None:
+        """The identity whose live Kratos session a browser's session cookie
+        names, as Kratos's `whoami` says; None if it names none. Raises
+        `IdentityUnavailable` if Kratos doesn't answer."""
         ...
 
     def configured_oidc_providers(self) -> frozenset[str]:
@@ -415,11 +421,13 @@ class OryIdentityProvider:
         except (KeyError, ValueError) as exc:
             raise IdentityUnavailable(f"unexpected recovery code response: {exc}") from exc
 
-    def end_browser_session(self, cookie: str) -> bool:
+    def _whoami(self, cookie: str) -> dict[str, Any] | None:
+        """Kratos's `whoami` for a browser's session cookie: the session, or
+        None if the cookie names no live one."""
         if self._kratos_public is None:
             raise IdentityUnavailable("KRATOS_PUBLIC_URL isn't set")
         if not cookie or not cookie.isascii() or not cookie.isprintable() or ";" in cookie:
-            return False
+            return None
         # 401: no session, or an expired or revoked one. 403: a session that
         # needs a second factor, which nothing here uses; treat it as none.
         response = self._call(
@@ -427,8 +435,14 @@ class OryIdentityProvider:
             headers={"Cookie": f"{SESSION_COOKIE}={cookie}"},
         )
         if response.status_code != 200:
+            return None
+        return self._json(response)
+
+    def end_browser_session(self, cookie: str) -> bool:
+        session = self._whoami(cookie)
+        if session is None:
             return False
-        session_id = self._json(response).get("id")
+        session_id = session.get("id")
         if not isinstance(session_id, str) or not session_id:
             raise IdentityUnavailable("whoami answered without a session id")
         self._call(
@@ -436,6 +450,17 @@ class OryIdentityProvider:
             ok=(204, 404),
         )
         return True
+
+    def session_identity(self, cookie: str) -> uuid.UUID | None:
+        session = self._whoami(cookie)
+        if session is None:
+            return None
+        identity = session.get("identity")
+        identity_id = identity.get("id") if isinstance(identity, dict) else None
+        try:
+            return uuid.UUID(str(identity_id))
+        except ValueError as exc:
+            raise IdentityUnavailable("whoami answered without an identity id") from exc
 
     def configured_oidc_providers(self) -> frozenset[str]:
         # Providers are static config (kratos.yml), and only a flow shows
@@ -644,6 +669,10 @@ class FakeIdentityProvider:
     def end_browser_session(self, cookie: str) -> bool:
         self._enter("end_browser_session", cookie)
         return self.browser_sessions.pop(cookie, None) is not None
+
+    def session_identity(self, cookie: str) -> uuid.UUID | None:
+        self._enter("session_identity", cookie)
+        return self.browser_sessions.get(cookie)
 
     def configured_oidc_providers(self) -> frozenset[str]:
         self._enter("configured_oidc_providers", None)

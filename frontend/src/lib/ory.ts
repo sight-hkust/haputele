@@ -148,6 +148,15 @@ export function hasNode(ui: UiContainer, name: string): boolean {
   );
 }
 
+/** The value of the flow's input `name` (the email, the CSRF token), or "". */
+export function nodeValue(ui: UiContainer, name: string): string {
+  for (const node of ui.nodes) {
+    const attrs = node.attributes as { name?: unknown; value?: unknown };
+    if (attrs.name === name && typeof attrs.value === "string") return attrs.value;
+  }
+  return "";
+}
+
 /** `ui` with the empty input `name` filled in with `value`. */
 export function withValue(ui: UiContainer, name: string, value: string): UiContainer {
   return {

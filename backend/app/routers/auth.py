@@ -78,6 +78,9 @@ ACCOUNT_NOT_FOUND = "account_not_found"  # a Kratos identity with no account
 # The account's institution requires signing in through its own provider
 # (plan §9.3), and this sign-in didn't. `institution=<slug>` names it.
 SSO_REQUIRED = institutions.SSO_REQUIRED
+# The same, for an account whose identity holds no institution link at all:
+# it signs in to Kratos again and links from Account security first (#263).
+SSO_LINK_NEEDED = institutions.SSO_LINK_NEEDED
 # It did, but its identity holds an institution link the app hasn't
 # accepted as the account's own (§9.3): an admin resets it.
 SSO_LINK_UNRECOGNISED = institutions.SSO_LINK_UNRECOGNISED
@@ -322,7 +325,8 @@ def callback(
     # Plan §9.3: the first institution link an account signs in with is
     # accepted as its own, and an institution that requires SSO lets its
     # accounts in only through accepted links to its own providers. The
-    # sys-admin is never held to it. Its refusals end only this sign-in.
+    # sys-admin is never held to it. Its refusals end only this sign-in,
+    # `sso_link_needed` too: a shared computer must not keep it.
     try:
         refusal = institutions.check_sign_in(
             db, idp, account, uuid.UUID(str(subject)), claims.get("amr"),
@@ -341,7 +345,9 @@ def callback(
             refusal.code, subject, account, only_this_sign_in=True, sid=claims.get("sid"),
             # Named so the login page can offer it; an unrecognised link
             # is for an admin to reset.
-            institution=refusal.institution if refusal.code == SSO_REQUIRED else None,
+            institution=(
+                refusal.institution if refusal.code in (SSO_REQUIRED, SSO_LINK_NEEDED) else None
+            ),
         )
 
     # D9: the session never outlives the Kratos sign-in it came from.

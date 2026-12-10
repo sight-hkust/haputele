@@ -117,6 +117,14 @@ const MESSAGES: Record<string, string> = {
   // The callback: an institution link the app hasn't accepted (#262).
   sso_link_unrecognised:
     "Your institution sign-in has changed. Ask your administrator to reset it.",
+  // The callback: the institution requires its own sign-in, and the account
+  // hasn't linked its institution account yet (#263). The page names the
+  // institution when it can.
+  sso_link_needed:
+    "Your institution asks you to sign in with your institution account, and yours isn't linked yet. To link it, enter your password once more, then sign in with your institution account.",
+  // Account security couldn't find out the account's institution (#263).
+  sso_institution_unavailable:
+    "Couldn't load your institution sign-in. Reload the page to try again.",
   doctor_already_approved:
     "This doctor is already approved. Use deactivate instead if you want to disable them.",
   doctor_not_rejected: "This action only applies to rejected doctors.",

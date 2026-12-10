@@ -16,6 +16,7 @@ import { BrandLogo } from "@/components/brand/brand-logo";
 import { LoginHeroGraphic } from "@/components/marketing/login-hero-graphic";
 import { FlowForm, type FlowFormValues } from "@/components/ory/flow-form";
 import { IdentityLoading, QuietLink } from "@/components/ory/identity-screen";
+import { type LinkSignIn, linkSignInFor, linkSignInUrl } from "@/components/ory/institution-link";
 import {
   InstitutionSignIn,
   oidcProviders,
@@ -23,7 +24,7 @@ import {
   useRememberedInstitution,
   useSettledEmail,
 } from "@/components/ory/institution-sign-in";
-import { Button } from "@/components/primitives/button";
+import { Button, buttonVariants } from "@/components/primitives/button";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { SectionLabel } from "@/components/primitives/section-label";
 import { AppVersion } from "@/components/shell/app-version";
@@ -39,6 +40,7 @@ import {
   kratosFailure,
   kratosRedirect,
   kratosReplacementFlowId,
+  nodeValue,
   submitFlowId,
   submitFailureMessage,
 } from "@/lib/ory";
@@ -94,8 +96,8 @@ function recentStarts(): number[] {
   }
 }
 
-/** Start a sign-in at the API. `false` when it looks like a redirect loop. */
-function startSignIn(next: string | null, { force = false } = {}): boolean {
+/** Go to `url` to start signing in. `false` when it looks like a redirect loop. */
+function startAt(url: string, { force = false } = {}): boolean {
   const starts = force ? [] : recentStarts();
   if (starts.length >= LOOP_LIMIT) return false;
   try {
@@ -103,8 +105,13 @@ function startSignIn(next: string | null, { force = false } = {}): boolean {
   } catch {
     // Storage blocked: no loop guard, but signing in still works.
   }
-  window.location.replace(next ? `${SIGN_IN_URL}?next=${encodeURIComponent(next)}` : SIGN_IN_URL);
+  window.location.replace(url);
   return true;
+}
+
+/** Start a sign-in at the API. `false` when it looks like a redirect loop. */
+function startSignIn(next: string | null, options: { force?: boolean } = {}): boolean {
+  return startAt(next ? `${SIGN_IN_URL}?next=${encodeURIComponent(next)}` : SIGN_IN_URL, options);
 }
 
 type Problem = "unreachable" | "looping";
@@ -184,10 +191,13 @@ function KratosLogin({ flowId }: { flowId: string }) {
   // Read here, once: SignInForm remounts after each wrong password, and the
   // institution should still be offered then.
   const preselect = useRememberedInstitution();
+  // What a sign-in to link (`linkSignInUrl`) is for, once its flow is shown.
+  const linking = useRef<LinkSignIn | null>(null);
 
   const show = useCallback(
     (flow: LoginFlow) => {
       held.current = flow.id;
+      linking.current = linkSignInFor(flow);
       setState((prev) => ({
         kind: "flow",
         flow,
@@ -203,10 +213,13 @@ function KratosLogin({ flowId }: { flowId: string }) {
   /**
    * This flow can't be used any more. Start a new sign-in, which gets a new
    * Hydra challenge and a new flow. (The `next` it was started with is lost:
-   * the API kept it, not this page.)
+   * the API kept it, not this page.) A sign-in to link starts another of
+   * those: a Hydra sign-in would only be refused again (`sso_link_needed`).
    */
   const restart = useCallback(() => {
-    if (!startSignIn(null)) setState({ kind: "problem", problem: "looping" });
+    const link = linking.current;
+    const started = link ? startAt(linkSignInUrl(link.slug, link.next)) : startSignIn(null);
+    if (!started) setState({ kind: "problem", problem: "looping" });
   }, []);
 
   useEffect(() => {
@@ -257,10 +270,17 @@ function KratosLogin({ flowId }: { flowId: string }) {
       // The right password for a Hydra challenge: on to Hydra, then the app.
       // An institution's sign-in: on to its sign-in page [verified-live, SSO-1a].
       if (status === 422 && redirect) return followKratosRedirect(redirect);
+      // A Kratos session appeared meanwhile (another tab signed in): an error,
+      // or the flow back with Kratos's 4000001 saying so [verified-live on
+      // v26.2.0]. Start over, which that session answers.
+      if (
+        kratosErrorId(body) === "session_already_available" ||
+        (status === 400 && isKratosFlow(body) && sessionAppeared(body as LoginFlow))
+      ) {
+        return restart();
+      }
       // Wrong email or password, or a field missing: the flow, with messages.
       if (status === 400 && isKratosFlow(body)) return show(body as LoginFlow);
-      // A Kratos session appeared meanwhile (another tab signed in).
-      if (kratosErrorId(body) === "session_already_available") return restart();
       if (status === 410) {
         const replacement = kratosReplacementFlowId(body);
         // A challenge flow restarts at the API, for a new challenge; a refresh
@@ -280,10 +300,46 @@ function KratosLogin({ flowId }: { flowId: string }) {
     }
   };
 
+  // Signing in to link an institution account: "Link your account" after the
+  // callback's `sso_link_needed` (#263), a plain Kratos sign-in back to Account
+  // security. Only the password: the institution account isn't linked yet.
+  const linkFor = state.kind === "flow" ? linkSignInFor(state.flow) : null;
+  const linkInstitutions = useSsoInstitutions({ enabled: !!linkFor });
+  const linkName = linkFor
+    ? linkInstitutions.data?.find((i) => i.slug === linkFor.slug)?.name
+    : undefined;
+
   if (state.kind === "loading") return <IdentityLoading />;
   if (state.kind === "problem") return <SignInProblem problem={state.problem} next={null} />;
 
   const { flow } = state;
+  if (linkFor !== null) {
+    return (
+      <LoginLayout
+        eyebrow="Account security"
+        title={linkName ? `Link your ${linkName} account` : "Link your institution account"}
+        description={
+          linkName
+            ? `Enter your password to link ${linkName}.`
+            : "Enter your password to link your institution account."
+        }
+        footer={
+          <>
+            Forgot your password? <QuietLink href="/recovery">Reset it</QuietLink>
+          </>
+        }
+      >
+        {submitError && <ErrorBanner>{submitError}</ErrorBanner>}
+        <SignInForm
+          key={`${flow.id}-${state.version}`}
+          ui={flow.ui}
+          onSubmit={submit}
+          preselect={null}
+          offerInstitutions={false}
+        />
+      </LoginLayout>
+    );
+  }
   // A refresh asks the person whose Kratos session this browser holds for their
   // password again; the email is fixed [verified-live]. Two ways here:
   //   - Account security, once the session is older than Kratos's privileged
@@ -359,14 +415,16 @@ function SignInForm({
   ui,
   onSubmit,
   preselect,
+  offerInstitutions = true,
 }: {
   ui: UiContainer;
   onSubmit: (values: FlowFormValues | UpdateLoginFlowWithOidcMethod) => Promise<void>;
   // The institution an "SSO required" refusal left to offer at once.
   preselect: string | null;
+  offerInstitutions?: boolean;
 }) {
   const providers = useMemo(() => oidcProviders(ui), [ui]);
-  const sso = providers.size > 0;
+  const sso = offerInstitutions && providers.size > 0;
   // Kratos fills the email back in after a wrong password, and a refresh fixes it.
   const { email, onFieldChange } = useSettledEmail(nodeValue(ui, "identifier"));
   // One submission of the flow at a time, whichever way: the password, or an
@@ -420,15 +478,6 @@ function SignInForm({
 // (which has no colon).
 const PASSWORD = "method:password";
 
-/** The value of the flow's input `name` (the email, the CSRF token), or "". */
-function nodeValue(ui: UiContainer, name: string): string {
-  for (const node of ui.nodes) {
-    const attrs = node.attributes as { name?: unknown; value?: unknown };
-    if (attrs.name === name && typeof attrs.value === "string") return attrs.value;
-  }
-  return "";
-}
-
 // Kratos's info message on a refresh flow [verified-live].
 const CONFIRM_IT_IS_YOU = 1010003;
 // Kratos's generic error, 4000001. After an institution sign-in nobody has
@@ -438,6 +487,13 @@ const CONFIRM_IT_IS_YOU = 1010003;
 // reason, so only that one is replaced.
 const GENERIC_ERROR = 4000001;
 const REGISTRATION_DISABLED = /registration is not allowed/i;
+// The same id, after a Kratos session appeared under the form: "A valid
+// session was detected and thus login is not possible." [verified-live on v26.2.0]
+const SESSION_DETECTED = /valid session was detected/i;
+
+function sessionAppeared(flow: LoginFlow): boolean {
+  return !!flow.ui.messages?.some((m) => m.id === GENERIC_ERROR && SESSION_DETECTED.test(m.text));
+}
 
 function signInMessages(messages: UiText[] | undefined): UiText[] | undefined {
   return messages
@@ -504,6 +560,9 @@ const REFUSALS: Record<string, Refusal> = {
   identity_unavailable: { title: "Couldn't reach the sign-in service", retry: "Try again" },
   // Its own screen, SsoRequired.
   sso_required: { title: "Sign in with your institution" },
+  // The same, for an account that hasn't linked its institution account yet
+  // (#263): its own screen, SsoLinkNeeded.
+  sso_link_needed: { title: "Link your institution account to continue" },
   // The identity holds an institution link the app didn't accept as the
   // account's (§9.3): only an admin's reset helps.
   sso_link_unrecognised: { title: "Institution sign-in changed" },
@@ -520,6 +579,7 @@ function SignInRefused({
 }) {
   const known = Object.hasOwn(REFUSALS, code) ? code : "sign_in_failed";
   if (known === "sso_required") return <SsoRequired slug={institution} next={next} />;
+  if (known === "sso_link_needed") return <SsoLinkNeeded slug={institution} next={next} />;
   const refusal = REFUSALS[known];
   return (
     <LoginLayout
@@ -556,6 +616,47 @@ function SsoRequired({ slug, next }: { slug: string | null; next: string | null 
       }
     >
       <SignInButton next={next} onStart={slug ? () => rememberInstitution(slug) : undefined} />
+    </LoginLayout>
+  );
+}
+
+/**
+ * The account's institution requires its own sign-in, and the account has no
+ * institution account linked (never, or since an admin reset it or moved it):
+ * the password was right, but can't sign in (§9.3, #263). The callback ended
+ * this sign-in, so nothing is left on a shared computer; "Link your account"
+ * signs in to Kratos again with the password (`linkSignInUrl`), back to
+ * Account security to link, and "Continue with <name>" then signs in.
+ */
+function SsoLinkNeeded({ slug, next }: { slug: string | null; next: string | null }) {
+  const institutions = useSsoInstitutions({ enabled: slug !== null });
+  const name = slug ? institutions.data?.find((i) => i.slug === slug)?.name : undefined;
+  // Built in the browser (this page renders only there): it needs this site's address.
+  const [href] = useState(() =>
+    typeof window === "undefined" ? undefined : linkSignInUrl(slug, next),
+  );
+  return (
+    <LoginLayout
+      eyebrow="Sign in"
+      title={name ? `Link your ${name} account to continue` : REFUSALS.sso_link_needed.title}
+      description={
+        name
+          ? `${name} asks you to sign in with your ${name} account, and yours isn't linked to HapuTele yet. To link it, enter your password once more, then sign in at ${name}.`
+          : explainError("sso_link_needed")
+      }
+      footer={
+        <>
+          Forgot your password? <QuietLink href="/recovery">Reset it</QuietLink>
+        </>
+      }
+    >
+      <a href={href} className={buttonVariants({ size: "lg", className: "w-full sm:w-fit" })}>
+        Link your account
+        <ArrowRight
+          className="h-4 w-4 transition-transform group-hover:translate-x-1"
+          aria-hidden
+        />
+      </a>
     </LoginLayout>
   );
 }
