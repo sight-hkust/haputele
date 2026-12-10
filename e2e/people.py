@@ -37,9 +37,11 @@ def signed_in(make, person: Person) -> Browser:
     return b
 
 
-def create_account(creator: Browser, role: str, mail: Mailpit, *, by_email: bool = False) -> Person:
-    """An admin creates the account; its owner redeems the setup code."""
-    email, secret = address(role), password()
+def create_account(creator: Browser, role: str, mail: Mailpit, *, by_email: bool = False,
+                   email: str | None = None) -> Person:
+    """An admin creates the account; its owner redeems the setup code. An
+    `email` at an institution's domain places the account there (§9.4)."""
+    email, secret = email or address(role), password()
     r = creator.api("POST", "/accounts", json={
         "email": email, "role": role, "emailSetupCode": by_email,
     })
