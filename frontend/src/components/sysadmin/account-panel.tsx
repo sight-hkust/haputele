@@ -13,7 +13,9 @@ import { ApiErrorBanner, ErrorBanner } from "@/components/primitives/error-banne
 import { Input, Label } from "@/components/primitives/input";
 import { Modal } from "@/components/primitives/modal";
 import {
+  AccountInstitutionSignInSection,
   DoctorInstitutionSection,
+  DoctorInstitutionSignInSection,
   DoctorPasswordSection,
   PasswordSection,
   ProfileSection,
@@ -163,6 +165,13 @@ function ManageableBody({
       </Section>
 
       <PasswordSection username={account.username} role={account.role} email={account.email} />
+
+      {account.institution ? (
+        <AccountInstitutionSignInSection
+          username={account.username}
+          institution={account.institution}
+        />
+      ) : null}
 
       <Section title="Danger zone" tone="danger">
         <p className="text-sm text-[var(--muted-foreground)]">
@@ -382,6 +391,10 @@ function DoctorBody({ doctorId }: { doctorId: number }) {
 
       {d.onboardingStatus !== "rejected" ? (
         <DoctorPasswordSection doctorId={d.id} email={d.email} />
+      ) : null}
+
+      {d.onboardingStatus !== "rejected" && d.institution ? (
+        <DoctorInstitutionSignInSection doctorId={d.id} institution={d.institution} />
       ) : null}
 
       <Modal

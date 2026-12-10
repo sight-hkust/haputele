@@ -87,6 +87,14 @@ class Account(Base):
     institution_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("institutions.id", ondelete="RESTRICT")
     )
+    # The institution links the app has accepted as this account's own
+    # (0026, #262): Kratos `oidc` identifiers, `<provider id>:<subject>`.
+    # The first one it signs in with is accepted; an institution with
+    # `sso_required` lets the account in only through accepted links (plan
+    # §9.3). Cleared by an admin's "Reset institution sign-in".
+    sso_links: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default=text("'{}'")
+    )
 
 
 class Institution(Base):

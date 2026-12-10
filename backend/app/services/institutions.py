@@ -29,6 +29,16 @@ cached briefly, and reported as unknown when Kratos doesn't answer.
 
 Changes are recorded in `auth_events`: they decide how an institution's
 accounts may sign in.
+
+Signing in (#262): the login page asks which institution an email's domain
+belongs to (`discover`) or lists them (`sign_in_choices`), offering only
+providers Kratos has. The callback accepts an account's first institution
+link, and refuses an account whose institution requires SSO unless the
+sign-in came through links it accepted (`check_sign_in`); an admin can
+reset them (`reset_sign_in`), and moving an account to another
+institution resets them too (`set_account_institution`). Turning "SSO
+required" on, or moving an account into an institution that requires it,
+ends the sessions concerned, so they sign in again.
 """
 from __future__ import annotations
 
@@ -37,6 +47,7 @@ import re
 import time
 import unicodedata
 import uuid
+from dataclasses import dataclass
 from threading import Lock
 from typing import Annotated, Any, Literal
 
@@ -51,7 +62,8 @@ from ..models import Account, Institution
 from ..schemas import InstitutionRef
 from . import auth_events
 from .first_run import SYSADMIN_ROLE
-from .identity import IdentityProvider
+from .identity import IdentityError, IdentityProvider
+from .sessions import revoke_sessions
 
 
 _logger = logging.getLogger("haputele.institutions")
@@ -97,20 +109,28 @@ def clean_slug(value: str) -> str:
     return slug
 
 
-def clean_domain(value: str) -> str:
+def normalise_domain(value: str) -> str | None:
     """A domain as `accounts.email` holds it after its `@`: lowercased,
-    and IDNA-normalised by the same validator, so `institution_for_email`
-    compares like with like. `@clinic.lk` is taken to mean `clinic.lk`.
-    The placeholder domain (D24), like any `.local` one, is refused."""
-    raw = value.strip()
-    domain = raw.lower().removeprefix("@")
+    and IDNA-normalised by the same validator, so domains compare like with
+    like. `@clinic.lk` is taken to mean `clinic.lk`. None if it isn't one
+    an email can have; the placeholder domain (D24), like any `.local` one,
+    isn't."""
+    domain = value.strip().lower().removeprefix("@")
     if not domain or len(domain) > MAX_DOMAIN_LEN or "@" in domain:
-        raise unprocessable("institution_domain_invalid", domain=raw)
+        return None
     try:
         validated = validate_email(f"probe@{domain}", check_deliverability=False)
     except EmailNotValidError:
-        raise unprocessable("institution_domain_invalid", domain=raw)
+        return None
     return validated.domain.lower()
+
+
+def clean_domain(value: str) -> str:
+    """`normalise_domain`, or 422 `institution_domain_invalid`."""
+    domain = normalise_domain(value)
+    if domain is None:
+        raise unprocessable("institution_domain_invalid", domain=value.strip())
+    return domain
 
 
 def clean_domains(values: list[str]) -> list[str]:
@@ -311,6 +331,14 @@ def update(
             db, auth_events.INSTITUTION_UPDATED, actor=actor,
             detail={"institution_id": str(institution.id), "name": institution.name, "changes": changed},
         )
+    if sso_required and not before["sso_required"]:
+        # Sessions minted by a password sign-in would otherwise outlast
+        # the requirement: everyone signs in again, through the
+        # institution. Never the sys-admin, who can't belong to one.
+        for account in db.scalars(select(Account).where(
+            Account.institution_id == institution.id, Account.role != SYSADMIN_ROLE,
+        )):
+            revoke_sessions(account, reason=SSO_REQUIRED, actor=actor)
     db.commit()
     db.refresh(institution)
     return institution
@@ -341,21 +369,38 @@ def delete(db: Session, institution_id: uuid.UUID, *, actor: str) -> None:
 
 
 def set_account_institution(
-    db: Session, account: Account, institution: Institution | None, *, actor: str,
+    db: Session, idp: IdentityProvider, account: Account, institution: Institution | None,
+    *, actor: str,
 ) -> None:
     """Move an account to `institution` (or none), recording the change.
-    The caller commits. The sys-admin can't be given one."""
+    The caller commits. The sys-admin can't be given one.
+
+    A change resets the account's institution sign-in (#262): its links
+    were to the old institution's provider and mean nothing at the new
+    one, and an accepted link kept would stop the new one being accepted.
+    Kratos's links are removed first: if Kratos doesn't answer
+    (`IdentityError`), nothing in the app has changed yet and the caller's
+    change fails whole. Moving into an institution that requires its own
+    sign-in, from one that doesn't (or none), ends the account's sessions,
+    as turning the requirement on does (`update`)."""
     if institution is not None:
         check_may_belong(account)
     new_id = institution.id if institution is not None else None
     if account.institution_id == new_id:
         return
     old = db.get(Institution, account.institution_id) if account.institution_id else None
+    _reset_links(db, idp, account, actor=actor, reason=auth_events.ACCOUNT_INSTITUTION_CHANGED)
     account.institution_id = new_id
     auth_events.record(
         db, auth_events.ACCOUNT_INSTITUTION_CHANGED, account=account, actor=actor,
         detail={"from": _ref(old), "to": _ref(institution)},
     )
+    if (
+        institution is not None
+        and institution.sso_required
+        and not (old is not None and old.sso_required)
+    ):
+        revoke_sessions(account, reason=SSO_REQUIRED, actor=actor)
 
 
 # ── Kratos's providers ───────────────────────────────────────────────
@@ -417,6 +462,186 @@ def clear_provider_cache() -> None:
     """For tests."""
     global _status
     _status = None
+
+
+# ── signing in with an institution (plan §9.3, §9.4, #262) ───────────
+
+
+@dataclass(frozen=True)
+class SignInChoice:
+    """An institution someone can sign in with, and the Kratos provider
+    the login page submits for it."""
+    name: str
+    slug: str
+    provider_id: str
+
+
+def _choice(institution: Institution, configured: frozenset[str]) -> SignInChoice | None:
+    """The institution with the first of its providers Kratos offers, if any."""
+    provider = next((p for p in institution.kratos_provider_ids if p in configured), None)
+    if provider is None:
+        return None
+    return SignInChoice(name=institution.name, slug=institution.slug, provider_id=provider)
+
+
+def sign_in_choices(db: Session, idp: IdentityProvider) -> list[SignInChoice]:
+    """Every institution with a provider Kratos offers, by name. None while
+    Kratos doesn't answer: nobody could sign in with one then anyway."""
+    configured = configured_providers(idp)
+    if not configured:
+        return []
+    choices = (_choice(institution, configured) for institution in list_all(db))
+    return [choice for choice in choices if choice is not None]
+
+
+def discover(db: Session, idp: IdentityProvider, domain: str) -> SignInChoice | None:
+    """The institution whose email domains include `domain`, if Kratos
+    offers one of its providers. Exact domains only, as for a new account.
+
+    The login page sends only the part of the email after its `@`, so
+    nobody's address is in a URL or a log, and whether anyone has an
+    account at the domain is never looked up. 422 `domain_invalid` if it
+    isn't a domain an email can have."""
+    normalised = normalise_domain(domain)
+    if normalised is None:
+        raise unprocessable("domain_invalid")
+    configured = configured_providers(idp)
+    if not configured:
+        return None
+    institution = db.scalar(
+        select(Institution).where(Institution.email_domains.contains([normalised]))
+    )
+    return _choice(institution, configured) if institution is not None else None
+
+
+# The callback's refusals (plan §9.3).
+SSO_REQUIRED = "sso_required"  # not signed in through the institution
+SSO_LINK_UNRECOGNISED = "sso_link_unrecognised"  # a link the app hasn't accepted
+
+
+@dataclass(frozen=True)
+class SsoRefusal:
+    """Why the callback refuses a sign-in, and the institution's slug."""
+    code: str
+    institution: str
+
+
+def _link_provider(link: str) -> str | None:
+    """The provider of a `<provider>:<subject>` link; None if it isn't one."""
+    provider, colon, subject = link.partition(":")
+    return provider if colon and provider and subject else None
+
+
+def check_sign_in(
+    db: Session, idp: IdentityProvider, account: Account, identity_id: uuid.UUID, amr: Any,
+) -> SsoRefusal | None:
+    """Plan §9.3 at the callback, once the gate has passed: None to let the
+    sign-in through, or why it is refused.
+
+    Neither Hydra nor the ID token names the provider, and Kratos links any
+    provider it offers for whoever holds a privileged session, a password
+    sign-in's included. So the app keeps the links it has accepted as the
+    account's own (`accounts.sso_links`):
+    - **Accepting one.** An SSO sign-in (`amr` has `oidc`) by an account
+      that belongs to an institution and has accepted no link yet, whose
+      identity holds exactly one link and that link is to one of the
+      institution's providers, accepts that link. Whether or not the
+      institution requires its sign-in, so staff who link before it does
+      are already known. Trust on first use: someone with the password who
+      links their own institution account before the owner ever signs in
+      with theirs is accepted instead, until an admin resets it.
+    - **Requiring it.** For an account whose institution has
+      `sso_required` (never the sys-admin): a sign-in without `oidc`, or by
+      an identity with no link, is `sso_required`; one by an identity
+      holding any link that isn't accepted, or isn't to one of the
+      institution's providers, is `sso_link_unrecognised`. With every link
+      accepted and the institution's, whichever provider signed it in was.
+
+    The caller commits an accepted link with the sign-in. Raises
+    `IdentityError` if Kratos doesn't answer while the institution requires
+    its sign-in; otherwise the sign-in goes ahead, and a link is accepted
+    at a later one.
+    """
+    if account.role == SYSADMIN_ROLE or account.institution_id is None:
+        return None
+    institution = db.get(Institution, account.institution_id)
+    if institution is None:
+        return None
+    required = institution.sso_required
+    if not (isinstance(amr, list) and "oidc" in amr):
+        return SsoRefusal(SSO_REQUIRED, institution.slug) if required else None
+    if not required and account.sso_links:
+        return None
+
+    try:
+        links = idp.oidc_links(identity_id)
+    except IdentityError:
+        if required:
+            raise
+        _logger.warning("couldn't read %s's institution links to accept one", account.username)
+        return None
+    own = set(institution.kratos_provider_ids)
+    if not account.sso_links and len(links) == 1 and _link_provider(links[0]) in own:
+        account.sso_links = [links[0]]
+        auth_events.record(
+            db, auth_events.SSO_LINK_ACCEPTED, account=account,
+            detail={"institution_id": str(institution.id), "provider": _link_provider(links[0])},
+        )
+    if not required:
+        return None
+    if not links:
+        return SsoRefusal(SSO_REQUIRED, institution.slug)
+    accepted = set(account.sso_links)
+    if all(link in accepted and _link_provider(link) in own for link in links):
+        return None
+    return SsoRefusal(SSO_LINK_UNRECOGNISED, institution.slug)
+
+
+def reset_sign_in(
+    db: Session, idp: IdentityProvider, account: Account, *, actor: str,
+) -> list[str]:
+    """An admin's "Reset institution sign-in": forget the account's
+    accepted links, remove every institution link its identity holds, so
+    the next one it links is accepted afresh, and end its sessions: one
+    may have come through a link that wasn't theirs. Returns the providers
+    whose links were removed. Recorded in `auth_events`, and committed.
+
+    The app's sessions end first, with a commit, as a password reset's do
+    (`setup_codes.reset_credentials`), so Kratos failing part way
+    (`IdentityError`) leaves the person signed out of the app. The links,
+    Kratos's sessions and the accepted links follow; retrying is safe."""
+    revoke_sessions(account, reason=auth_events.SSO_LINKS_RESET, actor=actor)
+    db.commit()
+    removed = _reset_links(db, idp, account, actor=actor, always=True)
+    if account.kratos_identity_id is not None:
+        idp.revoke_sessions(account.kratos_identity_id)  # Kratos's, and Hydra's
+    db.commit()
+    return removed
+
+
+def _reset_links(
+    db: Session, idp: IdentityProvider, account: Account, *, actor: str,
+    reason: str | None = None, always: bool = False,
+) -> list[str]:
+    """Remove the identity's institution links in Kratos, then forget the
+    account's accepted ones, recording `sso_links_reset` (always, or when
+    there was something to reset). Kratos first: if it doesn't answer,
+    `IdentityError` before the app changes anything. Returns the providers
+    whose links were removed. The caller commits."""
+    removed: list[str] = []
+    if account.kratos_identity_id is not None:
+        for link in idp.oidc_links(account.kratos_identity_id):
+            idp.remove_oidc_link(account.kratos_identity_id, link)
+            removed.append(link.partition(":")[0])
+    providers = sorted(set(removed))
+    forgotten = len(account.sso_links)
+    account.sso_links = []
+    if always or removed or forgotten:
+        auth_events.record(
+            db, auth_events.SSO_LINKS_RESET, account=account, actor=actor, reason=reason,
+            detail={"removed": providers, "accepted_forgotten": forgotten},
+        )
+    return providers
 
 
 # ── helpers ──────────────────────────────────────────────────────────

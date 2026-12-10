@@ -178,6 +178,21 @@ export function createHandlers(options: ScenarioOptions = {}) {
           },
         ],
   });
+  // The institutions /login offers (GET /auth/sso/institutions), by name.
+  const signInChoices = () =>
+    state.institutions
+      .flatMap((i) => {
+        const provider = i.kratosProviders.find((p) => p.status === "configured");
+        return provider ? [{ name: i.name, slug: i.slug, providerId: provider.id }] : [];
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  // "Reset institution sign-in" (#262): the demo's linked accounts are to
+  // their institution's first provider.
+  const institutionSignInReset = (id: unknown) => ({
+    removedProviders: (state.institutions.find((i) => i.id === id)?.kratosProviders ?? [])
+      .slice(0, 1)
+      .map((p) => p.id),
+  });
   // An account's institution as the roster shows it, or none.
   const institutionRef = (id: unknown): InstitutionRef | null => {
     const institution = state.institutions.find((i) => i.id === id);
@@ -291,6 +306,24 @@ export function createHandlers(options: ScenarioOptions = {}) {
       }
       if (path === "/auth/kratos/sign-out" && method === "POST")
         return new HttpResponse(null, { status: 204 });
+      // Signing in with an institution (#262): public, and only institutions
+      // whose provider the server has ("configured"), each with the first one.
+      if (path === "/auth/sso/institutions" && method === "GET") return json(signInChoices());
+      if (path === "/auth/sso/discover" && method === "GET") {
+        // Only the email's domain is sent, never the address.
+        const domain = (url.searchParams.get("domain") ?? "").trim().toLowerCase();
+        if (domain.includes("@") || !domain.includes(".")) return errorResponse("domain_invalid");
+        const owner = state.institutions.find((i) => i.emailDomains.includes(domain));
+        const choice = signInChoices().find((c) => c.slug === owner?.slug);
+        return json(
+          choice
+            ? {
+                institution: { name: choice.name, slug: choice.slug },
+                providerId: choice.providerId,
+              }
+            : { institution: null, providerId: null },
+        );
+      }
 
       if (path === "/patients" && method === "GET") {
         const search = (url.searchParams.get("search") ?? "").toLowerCase();
@@ -414,7 +447,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
       if ((path === "/doctors/me/signature" || path === "/doctors/me/stamp") && method === "GET")
         return imageResponse(fixtures.demoSignature);
       const doctorMatch = path.match(
-        /^\/doctors\/(\d+|me)(?:\/(approve|reject|invites|reset-password|reinvite-reapply|purge))?$/,
+        /^\/doctors\/(\d+|me)(?:\/(approve|reject|invites|reset-password|reset-institution-sign-in|reinvite-reapply|purge))?$/,
       );
       if (doctorMatch) {
         const id = doctorMatch[1] === "me" ? 1 : Number(doctorMatch[1]);
@@ -460,6 +493,8 @@ export function createHandlers(options: ScenarioOptions = {}) {
         }
         if (["invites", "reset-password"].includes(action ?? "") && method === "POST")
           return json(setupCode(doctor.email, (await body()).emailSetupCode));
+        if (action === "reset-institution-sign-in" && method === "POST")
+          return json(institutionSignInReset(doctorAccount?.institution?.id));
         if (action === "reinvite-reapply" && method === "POST")
           return new HttpResponse(null, { status: 204 });
         if (method === "DELETE") {
@@ -801,7 +836,7 @@ export function createHandlers(options: ScenarioOptions = {}) {
         return json({ ...entry, setup });
       }
       const accountMatch = path.match(
-        /^\/accounts\/([^/]+)(?:\/(disable|enable|reset-password))?$/,
+        /^\/accounts\/([^/]+)(?:\/(disable|enable|reset-password|reset-institution-sign-in))?$/,
       );
       if (accountMatch) {
         const entry = state.accounts.find(
@@ -820,6 +855,8 @@ export function createHandlers(options: ScenarioOptions = {}) {
         }
         if (method === "POST" && accountMatch[2] === "reset-password")
           return json(setupCode(entry.email, (await body()).emailSetupCode));
+        if (method === "POST" && accountMatch[2] === "reset-institution-sign-in")
+          return json(institutionSignInReset(entry.institution?.id));
         if (method === "POST") {
           entry.disabledAt = accountMatch[2] === "disable" ? new Date().toISOString() : null;
           return json(entry);

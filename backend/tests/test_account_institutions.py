@@ -437,7 +437,7 @@ def test_the_sysadmin_gets_no_institution_from_its_email(client, seeded_setup_to
     assert _institution_id_of("ops") is None
 
 
-def test_no_path_gives_the_sysadmin_an_institution(sysadmin):
+def test_no_path_gives_the_sysadmin_an_institution(sysadmin, identity):
     db = SessionLocal()
     try:
         lgh = db.get(Institution, uuid.UUID(sysadmin.lgh["id"]))
@@ -447,7 +447,9 @@ def test_no_path_gives_the_sysadmin_an_institution(sysadmin):
             )
         assert caught.value.detail["error"] == "institution_not_for_sysadmin"
         with pytest.raises(HTTPException) as caught:
-            institutions.set_account_institution(db, db.get(Account, "ops"), lgh, actor="test")
+            institutions.set_account_institution(
+                db, identity, db.get(Account, "ops"), lgh, actor="test",
+            )
         assert caught.value.detail["error"] == "institution_not_for_sysadmin"
     finally:
         db.rollback()

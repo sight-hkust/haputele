@@ -34,6 +34,7 @@ from .routers import (
     queue,
     resend_webhook,
     setup,
+    sso,
     summary,
     sysadmin,
 )
@@ -254,6 +255,7 @@ def create_app() -> FastAPI:
     app.include_router(accounts.router)
     app.include_router(institutions.router)
     app.include_router(auth.router)
+    app.include_router(sso.router)
     app.include_router(kratos_session.router)
     app.include_router(doctors.router)
     app.include_router(patients.router)

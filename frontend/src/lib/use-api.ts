@@ -65,6 +65,9 @@ import type {
   SessionConsentRequest,
   SessionConsentResponse,
   SetupStatusResponse,
+  InstitutionSignInReset,
+  SsoDiscovery,
+  SsoInstitution,
   SysAdminSetupResponse,
   MeetingTokenResponse,
   StartMeetingResponse,
@@ -1353,6 +1356,34 @@ export function useResetAccountPassword() {
   });
 }
 
+// "Reset institution sign-in" (#262): removes the institution accounts
+// linked to the person's sign-in, so the next one they link is accepted.
+export function useResetAccountInstitutionSignIn() {
+  return useMutation<InstitutionSignInReset, ApiError, { username: string }>({
+    mutationFn: async ({ username }) => {
+      const { data } =
+        await ApiClients.resetInstitutionSignInAccountsUsernameResetInstitutionSignInPost({
+          client: generatedApiClient,
+          path: { username },
+        });
+      return data;
+    },
+  });
+}
+
+export function useResetDoctorInstitutionSignIn() {
+  return useMutation<InstitutionSignInReset, ApiError, { id: number }>({
+    mutationFn: async ({ id }) => {
+      const { data } =
+        await ApiClients.resetDoctorInstitutionSignInDoctorsDoctorIdResetInstitutionSignInPost({
+          client: generatedApiClient,
+          path: { doctor_id: id },
+        });
+      return data;
+    },
+  });
+}
+
 // Soft-disable / re-enable. Disable blocks login while preserving every
 // record the account created; both are idempotent server-side.
 export function useDisableAccount() {
@@ -1454,6 +1485,57 @@ export function useDeleteInstitution() {
       });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["institutions"] }),
+  });
+}
+
+// ── Signing in with an institution (#262) ────────────────────────────
+// Public: the login page asks before anyone is signed in. A failure (a 422
+// for something that isn't a domain, the API down) just offers nothing; the
+// password form is always there.
+
+/** The part of an email after its last `@`, lowercased. */
+export function emailDomain(email: string): string {
+  const at = email.lastIndexOf("@");
+  // No "@", no domain: never send what was typed as if it were one.
+  return at < 0
+    ? ""
+    : email
+        .slice(at + 1)
+        .trim()
+        .toLowerCase();
+}
+
+/**
+ * The institution for an email's domain, once `email` is one. Keyed by the
+ * domain, the only part sent and the only part the answer depends on, so
+ * typing the rest of the address doesn't ask again.
+ */
+export function useSsoDiscovery(email: string | null) {
+  // Only the domain is ever sent, never the address (it would sit in
+  // access logs).
+  const domain = email ? emailDomain(email) : "";
+  const generated = ApiQueries.discoverAuthSsoDiscoverGetQueryOptions(
+    { query: { domain } },
+    { client: generatedApiClient },
+  );
+  return useGeneratedQuery<SsoDiscovery>(generated, {
+    queryKey: ["sso", "discover", domain],
+    enabled: domain !== "",
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** Every institution someone can sign in with, by name. */
+export function useSsoInstitutions(opts?: { enabled?: boolean }) {
+  const generated = ApiQueries.listSignInInstitutionsAuthSsoInstitutionsGetQueryOptions({
+    client: generatedApiClient,
+  });
+  return useGeneratedQuery<SsoInstitution[]>(generated, {
+    queryKey: ["sso", "institutions"],
+    enabled: opts?.enabled ?? true,
+    staleTime: 60_000,
+    retry: false,
   });
 }
 

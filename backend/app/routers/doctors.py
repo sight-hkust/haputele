@@ -24,6 +24,7 @@ from ..schemas import (
     DoctorSelfUpdate,
     DoctorSummaryOut,
     DoctorUpdate,
+    InstitutionSignInResetOut,
     ReissueSetupCodeIn,
     SetupCodeIn,
     SetupCodeOut,
@@ -262,6 +263,23 @@ def reset_doctor_password(
     return _issue_rotation(
         db, idp, doctor, payload.emailSetupCode, reset=True, actor=user.username,
     )
+
+
+@router.post("/{doctor_id}/reset-institution-sign-in", response_model=InstitutionSignInResetOut)
+def reset_doctor_institution_sign_in(
+    doctor_id: int,
+    db: Session = Depends(db_dep),
+    user: CurrentUser = Depends(require_role("admin", "sys-admin")),
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> InstitutionSignInResetOut:
+    """A doctor's "Reset institution sign-in", as for an operating account
+    (`POST /accounts/{username}/reset-institution-sign-in`)."""
+    doctor = db.get(Doctor, doctor_id)
+    account = db.get(Account, doctor.username) if doctor is not None else None
+    if account is None:
+        raise not_found("doctor_not_found")
+    removed = institutions.reset_sign_in(db, idp, account, actor=user.username)
+    return InstitutionSignInResetOut(removedProviders=removed)
 
 
 def _issue_rotation(
@@ -533,7 +551,10 @@ def reject_doctor(
         account.kratos_identity_id = None
         # A tombstone belongs to no institution, so it never keeps one from
         # being deleted (#261). A reapply starts from the email's domain.
-        institutions.set_account_institution(db, account, None, actor=user.username)
+        # With no identity left to ask, nothing calls Kratos: the identity's
+        # links go with it, below, and the accepted ones are forgotten here.
+        institutions.set_account_institution(db, idp, account, None, actor=user.username)
+        account.sso_links = []
     auth_events.record(
         db, auth_events.DOCTOR_REJECTED, username=doctor.username, identity_id=identity_id,
         actor=user.username, detail={"doctor_id": doctor_id},
@@ -940,7 +961,7 @@ def update_doctor(
                     setattr(doctor, col, v)
             if institution_change and account is not None:
                 institutions.set_account_institution(
-                    db, account, institution, actor=user.username,
+                    db, idp, account, institution, actor=user.username,
                 )
             commit(db)
     except EmailTaken:

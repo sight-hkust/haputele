@@ -323,6 +323,58 @@ export const signInConfirm = login(
   },
 );
 
+// Signing in with an institution (#262). Kratos lists a button per provider it
+// has, before the email; the login page shows the institution instead. The
+// providers match the scenario's institutions (stories/fixtures.ts).
+export const INSTITUTION_EMAIL = "kamala.silva@example.test";
+const providerButton = (id: string, label: string) =>
+  node(
+    "oidc",
+    { name: "provider", type: "submit", value: id },
+    info(1010002, `Sign in with ${label}`, { provider: label }),
+  );
+const institutionButtons = [
+  providerButton("demo-general", "Demo General"),
+  providerButton("demo-kandy", "Demo Kandy"),
+  providerButton("demo-galle", "Demo Galle"),
+  providerButton("demo-jaffna", "Demo Jaffna"),
+];
+export const signInWithInstitutions = login("storybook-sign-in-sso", [
+  csrf,
+  ...institutionButtons,
+  identifierInput(),
+  currentPassword,
+  signInButton,
+]);
+/** The same flow after a wrong password: Kratos's 4000006, the email kept. */
+export const signInWithInstitutionsWrongPassword = login(
+  "storybook-sign-in-sso",
+  [csrf, ...institutionButtons, identifierInput(EMAIL), currentPassword, signInButton],
+  {
+    messages: [
+      error(
+        4000006,
+        "The provided credentials are invalid, check for spelling mistakes in your password or username, email address, or phone number.",
+      ),
+    ],
+  },
+);
+/**
+ * Back from an institution's sign-in that nobody has linked to an account: a
+ * new flow, with Kratos's 4000001 [verified-live, SSO-1a]. Nothing was created.
+ */
+export const signInNotLinked = login(
+  "storybook-sign-in-not-linked",
+  [csrf, ...institutionButtons, identifierInput(), currentPassword, signInButton],
+  {
+    messages: [
+      error(4000001, "Registration is not allowed because it was disabled.", {
+        reason: "Registration is not allowed because it was disabled.",
+      }),
+    ],
+  },
+);
+
 /**
  * A login flow with institution buttons (§9), as dev's `dev-clinic` provider
  * produces (#264), to show FlowForm's `oidc` seam, and 4000006.

@@ -93,6 +93,12 @@ class InstitutionRef(BaseModel):
     name: str
 
 
+class InstitutionSignInResetOut(BaseModel):
+    """What "Reset institution sign-in" removed (#262): the providers whose
+    links the identity held. Empty if it held none."""
+    removedProviders: list[str]
+
+
 # ── Doctors ───────────────────────────────────────────────────────────
 
 class DoctorBase(BaseModel):
@@ -220,7 +226,8 @@ class DoctorUpdate(BaseModel):
     clearDefaultSignature: bool = False
     active: Optional[bool] = None
     # The doctor's institution (#261); null for none. A rejected doctor
-    # can't be given one (409 `doctor_rejected`).
+    # can't be given one (409 `doctor_rejected`). A change unlinks their
+    # institution sign-in, as for an operating account (#262).
     institutionId: Optional[uuid.UUID] = None
 
 

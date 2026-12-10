@@ -78,6 +78,10 @@ INSTITUTION_CREATED = "institution_created"
 INSTITUTION_UPDATED = "institution_updated"
 INSTITUTION_DELETED = "institution_deleted"
 ACCOUNT_INSTITUTION_CHANGED = "account_institution_changed"
+# Institution sign-in (#262): the first link an account signed in with
+# was accepted as its own, and an admin reset them (§9.3).
+SSO_LINK_ACCEPTED = "sso_link_accepted"
+SSO_LINKS_RESET = "sso_links_reset"
 
 
 def record(

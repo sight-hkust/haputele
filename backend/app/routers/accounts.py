@@ -59,7 +59,7 @@ from ..models import (
     Institution,
     QueueEntry,
 )
-from ..schemas import InstitutionRef, SetupCodeIn, SetupCodeOut
+from ..schemas import InstitutionRef, InstitutionSignInResetOut, SetupCodeIn, SetupCodeOut
 from ..services import auth_events, institutions, setup_codes
 from ..services.accounts import (
     FROM_EMAIL,
@@ -392,7 +392,10 @@ class AccountUpdateIn(BaseModel):
     # change the institution.
     email: NewEmail | None = None
     # The account's institution (#261); null for none. The sys-admin's own
-    # account can't have one (422 `institution_not_for_sysadmin`).
+    # account can't have one (422 `institution_not_for_sysadmin`). A change
+    # unlinks its institution sign-in (#262; Kratos down: 503, nothing
+    # changed), and moving it into an institution that requires its own
+    # sign-in signs it out.
     institutionId: uuid.UUID | None = None
 
 
@@ -434,7 +437,7 @@ def update_account(
                 account.contact = _clean(payload.contact)
             if "institutionId" in fields:
                 institutions.set_account_institution(
-                    db, account, institution, actor=user.username,
+                    db, idp, account, institution, actor=user.username,
                 )
             commit(db)
     except EmailTaken:
@@ -518,6 +521,25 @@ def _set_identity_active(idp: IdentityProvider, account: Account, active: bool) 
             f"set {account.username} {'active' if active else 'inactive'}",
             lambda: idp.set_active(identity_id, active),
         )
+
+
+@router.post("/{username}/reset-institution-sign-in", response_model=InstitutionSignInResetOut)
+def reset_institution_sign_in(
+    username: str,
+    db: Session = Depends(db_dep),
+    user: CurrentUser = Depends(admin_or_sysadmin),
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> InstitutionSignInResetOut:
+    """Unlink an operating account's institution sign-in (plan §9.3): the
+    institution accounts linked to its identity are removed, the app
+    forgets the one it accepted, so the next one it links and signs in
+    with is accepted afresh, and every session ends (one may have come
+    through a link that wasn't theirs). Its password is untouched.
+    Kratos not answering is a 503 `identity_unavailable`, with the person
+    already signed out of the app; retrying is safe."""
+    account = _manageable_account(db, username, user)
+    removed = institutions.reset_sign_in(db, idp, account, actor=user.username)
+    return InstitutionSignInResetOut(removedProviders=removed)
 
 
 def _account_is_referenced(db: Session, username: str) -> bool:

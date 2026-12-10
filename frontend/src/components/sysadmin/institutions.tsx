@@ -348,6 +348,14 @@ function InstitutionForm({
             </span>
           </span>
         </label>
+        {institution && !institution.ssoRequired && ssoRequired ? (
+          // Saving ends their sessions (#262), so a password sign-in from
+          // before can't outlast the requirement.
+          <Warning>
+            Everyone at {name.trim() || institution.name} will be signed out and must sign in with{" "}
+            {name.trim() || institution.name}.
+          </Warning>
+        ) : null}
         {ssoRequired && notOnServer.length > 0 ? (
           <Warning>
             {notOnServer.join(", ")} {notOnServer.length === 1 ? "isn't" : "aren't"} confirmed on

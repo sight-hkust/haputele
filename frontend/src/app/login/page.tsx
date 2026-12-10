@@ -1,8 +1,14 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { LoginFlow, UpdateLoginFlowBody } from "@ory/client-fetch";
+import type {
+  LoginFlow,
+  UiContainer,
+  UiText,
+  UpdateLoginFlowBody,
+  UpdateLoginFlowWithOidcMethod,
+} from "@ory/client-fetch";
 import { motion } from "framer-motion";
 import { ArrowRight, RotateCw } from "lucide-react";
 
@@ -10,6 +16,13 @@ import { BrandLogo } from "@/components/brand/brand-logo";
 import { LoginHeroGraphic } from "@/components/marketing/login-hero-graphic";
 import { FlowForm, type FlowFormValues } from "@/components/ory/flow-form";
 import { IdentityLoading, QuietLink } from "@/components/ory/identity-screen";
+import {
+  InstitutionSignIn,
+  oidcProviders,
+  rememberInstitution,
+  useRememberedInstitution,
+  useSettledEmail,
+} from "@/components/ory/institution-sign-in";
 import { Button } from "@/components/primitives/button";
 import { ErrorBanner } from "@/components/primitives/error-banner";
 import { SectionLabel } from "@/components/primitives/section-label";
@@ -29,7 +42,7 @@ import {
   submitFlowId,
   submitFailureMessage,
 } from "@/lib/ory";
-import { useSetupStatus } from "@/lib/use-api";
+import { useSetupStatus, useSsoInstitutions } from "@/lib/use-api";
 
 // Sign-in through Ory (docs/ory-auth-migration.md §2.2, §5.3). The app never
 // sees a password: Kratos checks it, Hydra hands the app an ID token, and the
@@ -40,8 +53,11 @@ import { useSetupStatus } from "@/lib/use-api";
 //                         browser already has a Kratos session, straight on
 //                         to Hydra without a form.
 //   - ?flow=            : render Kratos's flow (email and password) and post it
-//                         to Kratos. A 422 says where to go next: Hydra.
-//   - ?error=           : the callback refused (pending approval, disabled…).
+//                         to Kratos. A 422 says where to go next: Hydra, or an
+//                         institution's sign-in page (§9.4: "Continue with
+//                         <institution>" once the email finds one).
+//   - ?error=           : the callback refused (pending approval, disabled, an
+//                         institution that requires its own sign-in…).
 //   - otherwise         : start a sign-in at the API, which sends the browser
 //                         to Hydra. Always, even with an app session already
 //                         here: the callback then mints the cookie for whoever
@@ -112,10 +128,11 @@ function Login() {
   const flowId = search.get("flow");
   const error = search.get("error");
   const next = search.get("next");
+  const institution = search.get("institution");
 
   if (challenge) return <OpenKratosLogin challenge={challenge} />;
   if (flowId) return <KratosLogin flowId={flowId} />;
-  if (error) return <SignInRefused code={error} next={next} />;
+  if (error) return <SignInRefused code={error} next={next} institution={institution} />;
   return <StartSignIn next={next} />;
 }
 
@@ -164,6 +181,9 @@ function KratosLogin({ flowId }: { flowId: string }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The id of the flow on screen, so writing it into the URL doesn't refetch it.
   const held = useRef<string | null>(null);
+  // Read here, once: SignInForm remounts after each wrong password, and the
+  // institution should still be offered then.
+  const preselect = useRememberedInstitution();
 
   const show = useCallback(
     (flow: LoginFlow) => {
@@ -212,7 +232,8 @@ function KratosLogin({ flowId }: { flowId: string }) {
     };
   }, [flowId, restart, show]);
 
-  const submit = async (values: FlowFormValues) => {
+  // The password form's values, or an institution's sign-in (§9.4).
+  const submit = async (values: FlowFormValues | UpdateLoginFlowWithOidcMethod) => {
     if (state.kind !== "flow") return;
     const { flow } = state;
     setSubmitError(null);
@@ -234,6 +255,7 @@ function KratosLogin({ flowId }: { flowId: string }) {
       const { status, body } = await kratosFailure(err);
       const redirect = kratosRedirect(body);
       // The right password for a Hydra challenge: on to Hydra, then the app.
+      // An institution's sign-in: on to its sign-in page [verified-live, SSO-1a].
       if (status === 422 && redirect) return followKratosRedirect(redirect);
       // Wrong email or password, or a field missing: the flow, with messages.
       if (status === 400 && isKratosFlow(body)) return show(body as LoginFlow);
@@ -318,19 +340,114 @@ function KratosLogin({ flowId }: { flowId: string }) {
       }
     >
       {submitError && <ErrorBanner>{submitError}</ErrorBanner>}
-      <FlowForm
+      <SignInForm
         key={`${flow.id}-${state.version}`}
-        // Kratos's "Please confirm this action by verifying that it is you"
-        // repeats the description.
-        ui={{ ...flow.ui, messages: flow.ui.messages?.filter((m) => m.id !== CONFIRM_IT_IS_YOU) }}
+        ui={flow.ui}
         onSubmit={submit}
+        preselect={preselect}
       />
     </LoginLayout>
   );
 }
 
+/**
+ * The flow's form (email and password), and under it the institution to sign in
+ * with, if the flow offers any (§9.4). Kratos's own provider buttons aren't
+ * shown: the institution the email finds, or one chosen from the list, is.
+ */
+function SignInForm({
+  ui,
+  onSubmit,
+  preselect,
+}: {
+  ui: UiContainer;
+  onSubmit: (values: FlowFormValues | UpdateLoginFlowWithOidcMethod) => Promise<void>;
+  // The institution an "SSO required" refusal left to offer at once.
+  preselect: string | null;
+}) {
+  const providers = useMemo(() => oidcProviders(ui), [ui]);
+  const sso = providers.size > 0;
+  // Kratos fills the email back in after a wrong password, and a refresh fixes it.
+  const { email, onFieldChange } = useSettledEmail(nodeValue(ui, "identifier"));
+  // One submission of the flow at a time, whichever way: the password, or an
+  // institution's provider. A second click while one runs is ignored. The ref
+  // holds it between a click and the re-render that disables the other way.
+  const [pending, setPending] = useState<string | null>(null);
+  const pendingRef = useRef<string | null>(null);
+  const once = async (what: string, values: FlowFormValues | UpdateLoginFlowWithOidcMethod) => {
+    if (pendingRef.current !== null) return;
+    pendingRef.current = what;
+    setPending(what);
+    try {
+      await onSubmit(values);
+    } finally {
+      pendingRef.current = null;
+      setPending(null);
+    }
+  };
+
+  const continueWith = (provider: string, loginHint?: string) =>
+    once(provider, {
+      method: "oidc",
+      provider,
+      csrf_token: nodeValue(ui, "csrf_token"),
+      ...(loginHint ? { upstream_parameters: { login_hint: loginHint } } : {}),
+    });
+
+  return (
+    <>
+      <FlowForm
+        ui={{ ...ui, messages: signInMessages(ui.messages) }}
+        onSubmit={(values) => once(PASSWORD, values)}
+        busy={pending !== null && pending !== PASSWORD}
+        renderOidc={() => null}
+        onFieldChange={sso ? onFieldChange : undefined}
+      />
+      {sso && (
+        <InstitutionSignIn
+          providers={providers}
+          email={email}
+          preselect={preselect}
+          pending={pending}
+          onContinue={continueWith}
+        />
+      )}
+    </>
+  );
+}
+
+// What `pending` holds while the password form submits; a provider ID otherwise
+// (which has no colon).
+const PASSWORD = "method:password";
+
+/** The value of the flow's input `name` (the email, the CSRF token), or "". */
+function nodeValue(ui: UiContainer, name: string): string {
+  for (const node of ui.nodes) {
+    const attrs = node.attributes as { name?: unknown; value?: unknown };
+    if (attrs.name === name && typeof attrs.value === "string") return attrs.value;
+  }
+  return "";
+}
+
 // Kratos's info message on a refresh flow [verified-live].
 const CONFIRM_IT_IS_YOU = 1010003;
+// Kratos's generic error, 4000001. After an institution sign-in nobody has
+// linked, it says "Registration is not allowed because it was disabled"
+// [verified-live, SSO-1a]. Other failures of an institution's sign-in (one
+// cancelled at the institution, say) come with the same id and their own
+// reason, so only that one is replaced.
+const GENERIC_ERROR = 4000001;
+const REGISTRATION_DISABLED = /registration is not allowed/i;
+
+function signInMessages(messages: UiText[] | undefined): UiText[] | undefined {
+  return messages
+    ?.filter((m) => m.id !== CONFIRM_IT_IS_YOU) // repeats the description
+    .map((m) =>
+      m.id === GENERIC_ERROR && REGISTRATION_DISABLED.test(m.text)
+        ? { ...m, text: explainError("sso_not_linked") }
+        : m,
+    );
+}
 
 /** The email a refresh flow is fixed to: a hidden `identifier` node. */
 function hiddenIdentifier(flow: LoginFlow): string | null {
@@ -385,10 +502,24 @@ const REFUSALS: Record<string, Refusal> = {
   sign_in_expired: { title: "Sign-in expired" },
   sign_in_failed: { title: "Sign-in didn't finish" },
   identity_unavailable: { title: "Couldn't reach the sign-in service", retry: "Try again" },
+  // Its own screen, SsoRequired.
+  sso_required: { title: "Sign in with your institution" },
+  // The identity holds an institution link the app didn't accept as the
+  // account's (§9.3): only an admin's reset helps.
+  sso_link_unrecognised: { title: "Institution sign-in changed" },
 };
 
-function SignInRefused({ code, next }: { code: string; next: string | null }) {
+function SignInRefused({
+  code,
+  next,
+  institution,
+}: {
+  code: string;
+  next: string | null;
+  institution: string | null;
+}) {
   const known = Object.hasOwn(REFUSALS, code) ? code : "sign_in_failed";
+  if (known === "sso_required") return <SsoRequired slug={institution} next={next} />;
   const refusal = REFUSALS[known];
   return (
     <LoginLayout
@@ -402,6 +533,29 @@ function SignInRefused({ code, next }: { code: string; next: string | null }) {
       }
     >
       <SignInButton next={next} label={refusal.retry} />
+    </LoginLayout>
+  );
+}
+
+/**
+ * The account's institution requires its own sign-in (§9.3), and this one
+ * wasn't: a password, most likely. The callback names the institution by its
+ * slug, so the page can name it, and the next login form offers it at once.
+ */
+function SsoRequired({ slug, next }: { slug: string | null; next: string | null }) {
+  const institutions = useSsoInstitutions({ enabled: slug !== null });
+  const name = slug ? institutions.data?.find((i) => i.slug === slug)?.name : undefined;
+  return (
+    <LoginLayout
+      eyebrow="Sign in"
+      title={REFUSALS.sso_required.title}
+      description={
+        name
+          ? `${name} asks you to sign in with your ${name} account, not your HapuTele password. Sign in again and choose “Continue with ${name}”. If it keeps happening, ask your administrator.`
+          : explainError("sso_required")
+      }
+    >
+      <SignInButton next={next} onStart={slug ? () => rememberInstitution(slug) : undefined} />
     </LoginLayout>
   );
 }
@@ -429,7 +583,15 @@ function SignInProblem({ problem, next }: { problem: Problem; next: string | nul
   );
 }
 
-function SignInButton({ next, label = "Sign in again" }: { next: string | null; label?: string }) {
+function SignInButton({
+  next,
+  label = "Sign in again",
+  onStart,
+}: {
+  next: string | null;
+  label?: string;
+  onStart?: () => void;
+}) {
   const [leaving, setLeaving] = useState(false);
   return (
     <Button
@@ -438,6 +600,7 @@ function SignInButton({ next, label = "Sign in again" }: { next: string | null; 
       className="w-full sm:w-fit"
       onClick={() => {
         setLeaving(true);
+        onStart?.();
         startSignIn(next, { force: true });
       }}
     >

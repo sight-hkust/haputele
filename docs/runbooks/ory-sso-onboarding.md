@@ -7,7 +7,6 @@ Nothing here creates accounts. Staff keep the accounts an admin made, and their 
 **Pending** marks a step that depends on work not merged yet:
 - **#251**: Caddy serving Kratos under `/.ory/kratos/public/`. Without it, no browser reaches Kratos in production at all.
 - **#261** (SSO-1b): the Institutions screen and its "Require sign-in with the institution" setting.
-- **#262** (SSO-1c): the institution's button on `/login`, and refusing a password where SSO is required.
 - **#263** (SSO-1d): linking an institution account from Account security.
 
 ## Before you start
@@ -18,7 +17,7 @@ Nothing here creates accounts. Staff keep the accounts an admin made, and their 
   ```
   It must print a line with `ignore_changes = [user_data]`. If it prints nothing, stop.
 - You can edit `secrets.yaml` with [sops](https://github.com/getsops/sops): you hold the age key for the recipient in its `sops:` block.
-- **Pending (#251, #261, #262, #263):** all four are merged and deployed.
+- **Pending (#251, #261, #263):** all three are merged and deployed.
 
 ## 1. Choose the provider id
 
@@ -124,19 +123,33 @@ Any other OIDC IdP:
 
 As the sys-admin, on the **Institutions** screen: the name, the email domains its staff use, and the provider id from step 1 under its Kratos providers. Leave **Require sign-in with the institution** off.
 
-Then move its staff's accounts to the institution.
+`/login` offers the institution to anyone who types an email at one of those domains, and lists it under "Sign in with your institution", once Kratos lists the provider (step 6).
+
+Then move its staff's accounts to the institution, before they link (step 8): moving an account unlinks its institution sign-in.
 
 ## 8. Staff link their accounts (pending #263)
 
-Ask each person to sign in as usual, with email and password, open **Account security**, and link their institution account ("Link <label>"). They sign in at the institution, and come back to Account security. From then on, "Sign in with <label>" on `/login` (pending #262) signs them in.
+Ask each person to sign in as usual, with email and password, open **Account security**, and link their institution account ("Link <label>"). They sign in at the institution, and come back to Account security. From then on, "Continue with <institution>" on `/login` signs them in. It appears once they've typed their email, or they find the institution under "Sign in with your institution".
 
-An unlinked institution account can't sign in: Kratos refuses it with message 4000001 and creates nothing, and `/login` says it isn't linked yet (pending #262).
+An unlinked institution account can't sign in: Kratos refuses it with message 4000001 and creates nothing, and `/login` says it isn't linked yet.
 
-## 9. Require sign-in with the institution (pending #261, #262)
+Then have each person **sign in once with "Continue with <institution>"**. That first institution sign-in is what makes the link theirs in HapuTele (`sso_link_accepted` in `auth_events`; plan §9.3). Until it happens, whoever links first is trusted, so someone who knows the password could link their own institution account in the owner's place. To see who hasn't yet: `sso_link_accepted` events, or `accounts.sso_links` empty.
 
-**Only once everyone at the institution has linked**: from then on, its accounts can't sign in with a password, and an account with no link can't sign in at all. On the Institutions screen, turn on **Require sign-in with the institution**.
+## 9. Require sign-in with the institution (pending #261)
 
-An account then signs in only through SSO, and only while every link it holds is to its own institution's providers (plan §9.3). Its password stays, unused, for when the setting is turned off again (D16).
+**Only once everyone at the institution has linked and signed in with the institution once** (step 8): from then on, its accounts can't sign in with a password, and an account with no link can't sign in at all. On the Institutions screen, turn on **Require sign-in with the institution**. The form warns before saving that everyone at the institution will be signed out: saving ends their sessions, so a password sign-in from before doesn't carry on.
+
+An account then signs in only through SSO, only while every link it holds is to its own institution's providers, and only with links HapuTele accepted as theirs (plan §9.3). Its password stays, unused, for when the setting is turned off again (D16). A password sign-in ends on a page asking them to use "Continue with <institution>", and is recorded in `auth_events` as `sign_in_refused`, reason `sso_required`. A link HapuTele hasn't accepted (another person's, or a changed one) ends on "Your institution sign-in has changed. Ask your administrator to reset it.", reason `sso_link_unrecognised`. Either refusal ends only that sign-in, not the person's other sessions. If Kratos doesn't answer, these accounts can't sign in until it does. The sys-admin never belongs to an institution, so is never affected.
+
+### Resetting someone's institution sign-in
+
+When a person's institution account changed (a new account at the IdP), or a link isn't theirs: on their account panel (Accounts, or the doctor's page), **Reset institution sign-in**. It signs them out everywhere, removes every institution account linked to their sign-in and forgets the accepted one (`sso_links_reset` in `auth_events`); their password doesn't change. The next link they make is accepted on their first institution sign-in.
+
+**If the link wasn't theirs**, someone else knew their password (that's how a link is added). Reset their password too (**Reset password** on the same panel), and the setup code goes to them.
+
+Moving someone to another institution, or to none, unlinks their institution sign-in the same way (the form says so before saving): they link the new institution's account and sign in with it once. Moving them into an institution that requires its own sign-in also signs them out; see the next paragraph for how they link then.
+
+While the institution requires sign-in with it, a reset person can't link again on their own: linking needs a recent sign-in, and their password no longer signs them in. Turn the requirement off for long enough for them to sign in with their password, link (step 8) and sign in once with the institution, then turn it on again (which signs everyone out). Linking from the account panel is #263.
 
 ## Removing an institution
 
