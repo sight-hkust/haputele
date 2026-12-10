@@ -25,6 +25,7 @@ import {
   kratosReplacementFlowId,
   submitFlowId,
   withValue,
+  submitFailureMessage,
 } from "@/lib/ory";
 import { stashedSetupCode } from "@/lib/setup-code-handoff";
 
@@ -150,7 +151,7 @@ function Recovery() {
       if (status === 403) return begin();
       // A disabled identity can't redeem a code [verified-live].
       if (status === 401) return setState({ kind: "problem", problem: "disabled" });
-      setSubmitError(status === 0 ? explainError("network_error") : explainError("request_failed"));
+      setSubmitError(submitFailureMessage(status));
     }
   };
 

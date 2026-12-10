@@ -24,11 +24,12 @@ from ..schemas import (
     DoctorSelfUpdate,
     DoctorSummaryOut,
     DoctorUpdate,
+    InstitutionSignInResetOut,
     ReissueSetupCodeIn,
     SetupCodeIn,
     SetupCodeOut,
 )
-from ..services import auth_events
+from ..services import auth_events, institutions
 from ..services import doctor_invites as invites
 from ..services import setup_codes
 from ..services.accounts import (
@@ -262,6 +263,23 @@ def reset_doctor_password(
     return _issue_rotation(
         db, idp, doctor, payload.emailSetupCode, reset=True, actor=user.username,
     )
+
+
+@router.post("/{doctor_id}/reset-institution-sign-in", response_model=InstitutionSignInResetOut)
+def reset_doctor_institution_sign_in(
+    doctor_id: int,
+    db: Session = Depends(db_dep),
+    user: CurrentUser = Depends(require_role("admin", "sys-admin")),
+    idp: IdentityProvider = Depends(get_identity_provider),
+) -> InstitutionSignInResetOut:
+    """A doctor's "Reset institution sign-in", as for an operating account
+    (`POST /accounts/{username}/reset-institution-sign-in`)."""
+    doctor = db.get(Doctor, doctor_id)
+    account = db.get(Account, doctor.username) if doctor is not None else None
+    if account is None:
+        raise not_found("doctor_not_found")
+    removed = institutions.reset_sign_in(db, idp, account, actor=user.username)
+    return InstitutionSignInResetOut(removedProviders=removed)
 
 
 def _issue_rotation(
@@ -531,6 +549,12 @@ def reject_doctor(
     if account is not None:
         account.email = None
         account.kratos_identity_id = None
+        # A tombstone belongs to no institution, so it never keeps one from
+        # being deleted (#261). A reapply starts from the email's domain.
+        # With no identity left to ask, nothing calls Kratos: the identity's
+        # links go with it, below, and the accepted ones are forgotten here.
+        institutions.set_account_institution(db, idp, account, None, actor=user.username)
+        account.sso_links = []
     auth_events.record(
         db, auth_events.DOCTOR_REJECTED, username=doctor.username, identity_id=identity_id,
         actor=user.username, detail={"doctor_id": doctor_id},
@@ -830,6 +854,8 @@ def get_doctor(doctor_id: int, db: Session = Depends(db_dep)) -> DoctorDetailOut
         raise not_found("doctor_not_found")
     out = DoctorDetailOut.model_validate(doctor)
     out.rubberStampImage = _encode_stamp(get_bytes(doctor.rubber_stamp_key))
+    account = db.get(Account, doctor.username)
+    out.institution = institutions.ref(db, account.institution_id if account else None)
     has_live = doctor.doctor_id in _doctors_with_live_invite(db, [doctor.doctor_id])
     return _attach_status(out, doctor, has_live_invite=has_live)
 
@@ -845,6 +871,16 @@ def update_doctor(
     doctor = db.get(Doctor, doctor_id)
     if not doctor:
         raise not_found("doctor_not_found")
+    account = db.get(Account, doctor.username)
+    data = payload.model_dump(exclude_unset=True)
+
+    # The doctor's institution (#261), looked up before anything is
+    # uploaded or written to Kratos, so a refusal leaves nothing behind.
+    institution_change = "institutionId" in data
+    institution = institutions.for_account(db, data.pop("institutionId", None))
+    if institution is not None and (doctor.rejected_at is not None or account is None):
+        # A tombstone holds no login: it belongs to no institution.
+        raise conflict("doctor_rejected")
 
     field_map = {
         "givenName": "given_name",
@@ -857,7 +893,6 @@ def update_doctor(
         "instituteContact": "institute_contact",
         "active": "active",
     }
-    data = payload.model_dump(exclude_unset=True)
 
     superseded: list[str] = []
     if "rubberStampImage" in data and data["rubberStampImage"] is not None:
@@ -871,7 +906,6 @@ def update_doctor(
     else:
         data.pop("rubberStampImage", None)
 
-    account = db.get(Account, doctor.username)
     email_change = nullcontext()
     if "email" in data:
         email = data.pop("email")
@@ -925,6 +959,10 @@ def update_doctor(
                 col = field_map.get(k)
                 if col is not None:
                     setattr(doctor, col, v)
+            if institution_change and account is not None:
+                institutions.set_account_institution(
+                    db, idp, account, institution, actor=user.username,
+                )
             commit(db)
     except EmailTaken:
         raise conflict("email_already_used")

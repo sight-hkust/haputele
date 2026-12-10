@@ -3,6 +3,8 @@
 * Do not edit manually.
 */
 
+import type { InstitutionRef } from './InstitutionRef'
+
 export const doctorDetailOutOnboardingStatusEnum = {
   awaiting_setup: 'awaiting_setup',
   awaiting_approval: 'awaiting_approval',
@@ -50,4 +52,5 @@ export type DoctorDetailOut = {
   rejectedBy?: (string | null) | undefined;
   previousDoctorId?: (number | null) | undefined;
   rubberStampImage?: (string | null) | undefined;
+  institution?: (InstitutionRef | null) | undefined;
 }
