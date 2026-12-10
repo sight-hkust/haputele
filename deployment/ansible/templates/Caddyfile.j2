@@ -137,6 +137,11 @@
 		path /.ory/kratos/public/self-service/recovery/browser /.ory/kratos/public/self-service/recovery/flows /.ory/kratos/public/self-service/recovery
 		path /.ory/kratos/public/self-service/settings/browser /.ory/kratos/public/self-service/settings/flows /.ory/kratos/public/self-service/settings
 		path /.ory/kratos/public/self-service/errors
+		# Where an institution's IdP sends the browser back (plan §9.3, #264):
+		# a cross-site GET, which the expression lets through. A provider
+		# using response_mode=form_post would POST cross-site and be refused;
+		# generic and microsoft providers use the default query mode.
+		path /.ory/kratos/public/self-service/methods/oidc/callback/*
 		expression `{method} in ["GET", "HEAD"] || ({{ same_origin }})`
 	}
 	handle @kratos {

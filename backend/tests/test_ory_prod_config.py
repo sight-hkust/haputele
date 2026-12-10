@@ -322,6 +322,11 @@ def _zones(text: str) -> dict[str, dict[str, str]]:
     }
 
 
+# Kratos's OIDC callback, `<public base>/self-service/methods/oidc/callback/<id>`
+# [verified-live, SSO-1a], under production's /.ory/kratos/public.
+SSO_CALLBACK = "/.ory/kratos/public/self-service/methods/oidc/callback/*"
+
+
 def test_caddy_serves_ory_on_the_allowlist_phase_0_verified(caddy):
     """Production's Caddyfile (#239) proxies the paths, with the cross-site
     check, that probe.py and smoke.py verified on the spike's in Phase 0
@@ -331,7 +336,10 @@ def test_caddy_serves_ory_on_the_allowlist_phase_0_verified(caddy):
     for name in ("kratos", "hydra"):
         prod_paths, prod_check = _matcher(prod, name)
         spike_paths, spike_check = _matcher(spike, name)
-        assert prod_paths == spike_paths, name
+        # Production adds institutional SSO's callback, which Phase 0's
+        # spike predates (plan §9, #264); everything else is as verified.
+        assert prod_paths - spike_paths == ({SSO_CALLBACK} if name == "kratos" else set()), name
+        assert spike_paths <= prod_paths, name
         assert prod_check == spike_check.replace("http://localhost:8080", APP), name
         assert prod_check == f'{{method}} in ["GET", "HEAD"] || ({SAME_ORIGIN})', name
     assert "handle /.ory/* {\n\t\trespond 404" in prod
