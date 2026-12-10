@@ -226,7 +226,8 @@ class DoctorUpdate(BaseModel):
     clearDefaultSignature: bool = False
     active: Optional[bool] = None
     # The doctor's institution (#261); null for none. A rejected doctor
-    # can't be given one (409 `doctor_rejected`).
+    # can't be given one (409 `doctor_rejected`). A change unlinks their
+    # institution sign-in, as for an operating account (#262).
     institutionId: Optional[uuid.UUID] = None
 
 

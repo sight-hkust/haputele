@@ -551,7 +551,10 @@ def reject_doctor(
         account.kratos_identity_id = None
         # A tombstone belongs to no institution, so it never keeps one from
         # being deleted (#261). A reapply starts from the email's domain.
-        institutions.set_account_institution(db, account, None, actor=user.username)
+        # With no identity left to ask, nothing calls Kratos: the identity's
+        # links go with it, below, and the accepted ones are forgotten here.
+        institutions.set_account_institution(db, idp, account, None, actor=user.username)
+        account.sso_links = []
     auth_events.record(
         db, auth_events.DOCTOR_REJECTED, username=doctor.username, identity_id=identity_id,
         actor=user.username, detail={"doctor_id": doctor_id},
@@ -958,7 +961,7 @@ def update_doctor(
                     setattr(doctor, col, v)
             if institution_change and account is not None:
                 institutions.set_account_institution(
-                    db, account, institution, actor=user.username,
+                    db, idp, account, institution, actor=user.username,
                 )
             commit(db)
     except EmailTaken:

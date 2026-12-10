@@ -35,8 +35,10 @@ belongs to (`discover`) or lists them (`sign_in_choices`), offering only
 providers Kratos has. The callback accepts an account's first institution
 link, and refuses an account whose institution requires SSO unless the
 sign-in came through links it accepted (`check_sign_in`); an admin can
-reset them (`reset_sign_in`). Turning "SSO required" on ends the
-institution's accounts' sessions, so everyone signs in again (`update`).
+reset them (`reset_sign_in`), and moving an account to another
+institution resets them too (`set_account_institution`). Turning "SSO
+required" on, or moving an account into an institution that requires it,
+ends the sessions concerned, so they sign in again.
 """
 from __future__ import annotations
 
@@ -367,21 +369,38 @@ def delete(db: Session, institution_id: uuid.UUID, *, actor: str) -> None:
 
 
 def set_account_institution(
-    db: Session, account: Account, institution: Institution | None, *, actor: str,
+    db: Session, idp: IdentityProvider, account: Account, institution: Institution | None,
+    *, actor: str,
 ) -> None:
     """Move an account to `institution` (or none), recording the change.
-    The caller commits. The sys-admin can't be given one."""
+    The caller commits. The sys-admin can't be given one.
+
+    A change resets the account's institution sign-in (#262): its links
+    were to the old institution's provider and mean nothing at the new
+    one, and an accepted link kept would stop the new one being accepted.
+    Kratos's links are removed first: if Kratos doesn't answer
+    (`IdentityError`), nothing in the app has changed yet and the caller's
+    change fails whole. Moving into an institution that requires its own
+    sign-in, from one that doesn't (or none), ends the account's sessions,
+    as turning the requirement on does (`update`)."""
     if institution is not None:
         check_may_belong(account)
     new_id = institution.id if institution is not None else None
     if account.institution_id == new_id:
         return
     old = db.get(Institution, account.institution_id) if account.institution_id else None
+    _reset_links(db, idp, account, actor=actor, reason=auth_events.ACCOUNT_INSTITUTION_CHANGED)
     account.institution_id = new_id
     auth_events.record(
         db, auth_events.ACCOUNT_INSTITUTION_CHANGED, account=account, actor=actor,
         detail={"from": _ref(old), "to": _ref(institution)},
     )
+    if (
+        institution is not None
+        and institution.sso_required
+        and not (old is not None and old.sso_required)
+    ):
+        revoke_sessions(account, reason=SSO_REQUIRED, actor=actor)
 
 
 # ── Kratos's providers ───────────────────────────────────────────────
@@ -582,25 +601,47 @@ def reset_sign_in(
     db: Session, idp: IdentityProvider, account: Account, *, actor: str,
 ) -> list[str]:
     """An admin's "Reset institution sign-in": forget the account's
-    accepted links and remove every institution link its identity holds,
-    so the next one it links is accepted afresh. Returns the providers
+    accepted links, remove every institution link its identity holds, so
+    the next one it links is accepted afresh, and end its sessions: one
+    may have come through a link that wasn't theirs. Returns the providers
     whose links were removed. Recorded in `auth_events`, and committed.
 
-    Kratos first: if it doesn't answer (`IdentityError`), the app forgets
-    nothing, and retrying is safe."""
+    The app's sessions end first, with a commit, as a password reset's do
+    (`setup_codes.reset_credentials`), so Kratos failing part way
+    (`IdentityError`) leaves the person signed out of the app. The links,
+    Kratos's sessions and the accepted links follow; retrying is safe."""
+    revoke_sessions(account, reason=auth_events.SSO_LINKS_RESET, actor=actor)
+    db.commit()
+    removed = _reset_links(db, idp, account, actor=actor, always=True)
+    if account.kratos_identity_id is not None:
+        idp.revoke_sessions(account.kratos_identity_id)  # Kratos's, and Hydra's
+    db.commit()
+    return removed
+
+
+def _reset_links(
+    db: Session, idp: IdentityProvider, account: Account, *, actor: str,
+    reason: str | None = None, always: bool = False,
+) -> list[str]:
+    """Remove the identity's institution links in Kratos, then forget the
+    account's accepted ones, recording `sso_links_reset` (always, or when
+    there was something to reset). Kratos first: if it doesn't answer,
+    `IdentityError` before the app changes anything. Returns the providers
+    whose links were removed. The caller commits."""
     removed: list[str] = []
     if account.kratos_identity_id is not None:
         for link in idp.oidc_links(account.kratos_identity_id):
             idp.remove_oidc_link(account.kratos_identity_id, link)
             removed.append(link.partition(":")[0])
+    providers = sorted(set(removed))
     forgotten = len(account.sso_links)
     account.sso_links = []
-    auth_events.record(
-        db, auth_events.SSO_LINKS_RESET, account=account, actor=actor,
-        detail={"removed": sorted(set(removed)), "accepted_forgotten": forgotten},
-    )
-    db.commit()
-    return sorted(set(removed))
+    if always or removed or forgotten:
+        auth_events.record(
+            db, auth_events.SSO_LINKS_RESET, account=account, actor=actor, reason=reason,
+            detail={"removed": providers, "accepted_forgotten": forgotten},
+        )
+    return providers
 
 
 # ── helpers ──────────────────────────────────────────────────────────

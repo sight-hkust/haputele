@@ -15,7 +15,9 @@ The callback (routers/auth.py, services/institutions.check_sign_in):
 - ends only that sign-in's sessions when it refuses so.
 
 Resetting: POST /accounts/{username}/reset-institution-sign-in and its
-doctor twin remove the identity's links and forget the accepted ones.
+doctor twin remove the identity's links, forget the accepted ones and end
+every session. Moving an account to another institution (or none) resets
+its links too, and moving it into one that requires SSO signs it out.
 
 Kratos's links come from the fake identity provider; the ID token from the
 fake Hydra (tests/fake_hydra.py).
@@ -32,6 +34,7 @@ from app.models import Account, AuthEvent, Doctor, Institution
 from app.services.identity import SESSION_COOKIE, FakeIdentity
 from tests.cookies import TEST_COOKIE_DOMAIN
 from tests.cookies import sign_in as signed_in_as
+from tests.cookies import use_cookies
 from tests.fake_hydra import query_of, sign_in
 
 
@@ -577,6 +580,8 @@ def test_an_admin_resets_an_accounts_institution_sign_in(client, identity, fake_
         identity, "someone", institution=clinic,
         links=["dev-clinic:owner", "dev-clinic:intruder"], accepted=["dev-clinic:owner"],
     )
+    # A session that may have come through the intruder's link.
+    theirs = signed_in_as(client, "someone")
     _seed("adm", "admin")
     signed_in_as(client, "adm")
 
@@ -592,6 +597,12 @@ def test_an_admin_resets_an_accounts_institution_sign_in(client, identity, fake_
     [reset] = _events(identity_id, "sso_links_reset")
     assert reset.actor == "adm"
     assert reset.detail == {"removed": ["dev-clinic"], "accepted_forgotten": 1}
+    # Every session ends: the app's, and Kratos's and Hydra's.
+    [revoked] = _events(identity_id, "sessions_revoked")
+    assert (revoked.reason, revoked.actor) == ("sso_links_reset", "adm")
+    assert _calls(identity, "revoke_sessions") == [identity_id]
+    use_cookies(client, theirs)
+    assert client.get("/auth/me").status_code == 401
 
     # The next link they sign in with is accepted afresh.
     identity.identities[identity_id].oidc_links = ["dev-clinic:owner"]
@@ -601,18 +612,34 @@ def test_an_admin_resets_an_accounts_institution_sign_in(client, identity, fake_
     assert _accepted("someone") == ["dev-clinic:owner"]
 
 
-def test_a_reset_with_kratos_down_forgets_nothing(client, identity, clinic):
+@pytest.mark.parametrize("failing", ["oidc_links", "remove_oidc_link", "revoke_sessions"])
+def test_a_reset_with_kratos_down_signs_them_out_and_forgets_nothing(
+    client, identity, clinic, failing,
+):
     identity_id = _account(
         identity, "someone", institution=clinic,
         links=["dev-clinic:owner"], accepted=["dev-clinic:owner"],
     )
-    identity.fail.add("remove_oidc_link")
+    theirs = signed_in_as(client, "someone")
+    identity.fail.add(failing)
     _seed("adm", "admin")
     signed_in_as(client, "adm")
     r = client.post("/accounts/someone/reset-institution-sign-in", headers=_csrf(client))
     assert (r.status_code, r.json()["detail"]["error"]) == (503, "identity_unavailable")
+    # The app's sessions ended first; the accepted link is kept for the retry.
     assert _accepted("someone") == ["dev-clinic:owner"]
     assert _events(identity_id, "sso_links_reset") == []
+    assert len(_events(identity_id, "sessions_revoked")) == 1
+    use_cookies(client, theirs)
+    assert client.get("/auth/me").status_code == 401
+
+    # Retrying, with Kratos back, finishes it.
+    identity.fail.clear()
+    signed_in_as(client, "adm")
+    r = client.post("/accounts/someone/reset-institution-sign-in", headers=_csrf(client))
+    assert r.status_code == 200, r.text
+    assert identity.identities[identity_id].oidc_links == []
+    assert _accepted("someone") == []
 
 
 def test_a_reset_of_an_account_with_nothing_linked(client, identity, clinic):
@@ -654,3 +681,211 @@ def test_a_doctors_institution_sign_in_is_reset_on_the_doctor(client, identity, 
     # A doctor's account isn't reset on /accounts.
     r = client.post("/accounts/dr_perera/reset-institution-sign-in", headers=_csrf(client))
     assert r.status_code == 403, r.text
+
+
+# ── moving an account to another institution ─────────────────────────
+
+
+@pytest.fixture
+def other_clinic(clinic) -> Institution:
+    """Other Clinic: provider `other-clinic`, without "SSO required"."""
+    return _institution("Other Clinic", domains=["other.example"], providers=["other-clinic"])
+
+
+def _session_version(username: str) -> int:
+    db = SessionLocal()
+    try:
+        return db.get(Account, username).session_version
+    finally:
+        db.close()
+
+
+def _institution_of(username: str) -> uuid.UUID | None:
+    db = SessionLocal()
+    try:
+        return db.get(Account, username).institution_id
+    finally:
+        db.close()
+
+
+def _identity_of(username: str) -> uuid.UUID:
+    db = SessionLocal()
+    try:
+        return db.get(Account, username).kratos_identity_id
+    finally:
+        db.close()
+
+
+def _move(client, username: str, institution: Institution | None, **more):
+    _seed("adm", "admin")
+    signed_in_as(client, "adm")
+    return client.patch(
+        f"/accounts/{username}", headers=_csrf(client),
+        json={"institutionId": str(institution.id) if institution else None, **more},
+    )
+
+
+def test_moving_an_account_resets_its_institution_sign_in(
+    client, identity, fake_hydra, open_clinic,
+):
+    """The old institution's link means nothing at the new one, and an
+    accepted one kept would stop the new one ever being accepted."""
+    other = _institution("Other Clinic", domains=["other.example"], providers=["other-clinic"])
+    identity_id = _account(
+        identity, "someone", institution=open_clinic,
+        links=["dev-clinic:owner"], accepted=["dev-clinic:owner"],
+    )
+    before = _session_version("someone")
+
+    r = _move(client, "someone", other)
+
+    assert r.status_code == 200, r.text
+    assert identity.identities[identity_id].oidc_links == []
+    assert _accepted("someone") == []
+    [reset] = _events(identity_id, "sso_links_reset")
+    assert (reset.reason, reset.actor) == ("account_institution_changed", "adm")
+    assert reset.detail == {"removed": ["dev-clinic"], "accepted_forgotten": 1}
+    # Other Clinic doesn't require its sign-in: nobody is signed out.
+    assert _session_version("someone") == before
+
+    # The new institution's link is accepted on first use.
+    identity.identities[identity_id].oidc_links = ["other-clinic:owner"]
+    client.cookies.clear()
+    _sso(fake_hydra)
+    _signed_in(sign_in(client, fake_hydra, str(identity_id)), client, "someone")
+    assert _accepted("someone") == ["other-clinic:owner"]
+
+
+def test_clearing_an_accounts_institution_resets_it_too(client, identity, clinic):
+    identity_id = _account(
+        identity, "someone", institution=clinic,
+        links=["dev-clinic:owner"], accepted=["dev-clinic:owner"],
+    )
+    before = _session_version("someone")
+    r = _move(client, "someone", None)
+    assert r.status_code == 200, r.text
+    assert _institution_of("someone") is None
+    assert identity.identities[identity_id].oidc_links == []
+    assert _accepted("someone") == []
+    assert _session_version("someone") == before
+
+
+def test_an_unchanged_institution_resets_nothing(client, identity, clinic):
+    identity_id = _account(
+        identity, "someone", institution=clinic,
+        links=["dev-clinic:owner"], accepted=["dev-clinic:owner"],
+    )
+    r = _move(client, "someone", clinic)
+    assert r.status_code == 200, r.text
+    assert _calls(identity, "oidc_links") == []
+    assert identity.identities[identity_id].oidc_links == ["dev-clinic:owner"]
+    assert _accepted("someone") == ["dev-clinic:owner"]
+
+
+def test_a_move_with_nothing_linked_records_no_reset(client, identity, other_clinic):
+    identity_id = _account(identity, "someone", institution=other_clinic)
+    r = _move(client, "someone", None)
+    assert r.status_code == 200, r.text
+    assert _events(identity_id, "sso_links_reset") == []
+    assert len(_events(identity_id, "account_institution_changed")) == 1
+
+
+@pytest.mark.parametrize("failing", ["oidc_links", "remove_oidc_link"])
+def test_with_kratos_down_the_move_fails_whole(client, identity, clinic, other_clinic, failing):
+    identity_id = _account(
+        identity, "someone", institution=clinic,
+        links=["dev-clinic:owner"], accepted=["dev-clinic:owner"],
+    )
+    identity.fail.add(failing)
+    r = _move(client, "someone", other_clinic, email="moved@other.example", fullName="Moved")
+
+    assert (r.status_code, r.json()["detail"]["error"]) == (503, "identity_unavailable")
+    assert _institution_of("someone") == clinic.id
+    assert _accepted("someone") == ["dev-clinic:owner"]
+    assert identity.identities[identity_id].oidc_links == ["dev-clinic:owner"]
+    db = SessionLocal()
+    try:
+        account = db.get(Account, "someone")
+        assert (account.email, account.full_name) == ("someone@clinic.example", None)
+    finally:
+        db.close()
+    # Kratos's copy of the email went back too.
+    assert identity.identities[identity_id].email == "someone@clinic.example"
+    assert _events(identity_id, "sso_links_reset") == []
+    assert _events(identity_id, "account_institution_changed") == []
+
+
+@pytest.mark.parametrize("before, after, signed_out", [
+    (None, "requires", True),
+    ("open", "requires", True),
+    ("requires", "also-requires", False),
+    ("requires", "open", False),
+    ("open", None, False),
+])
+def test_moving_into_an_institution_that_requires_its_sign_in_signs_them_out(
+    client, identity, initialized_system, before, after, signed_out,
+):
+    """A password session from before mustn't outlast the requirement, as
+    when an institution turns it on."""
+    identity.oidc_providers = {"a", "b", "c"}
+    places = {
+        "open": _institution("Open", domains=["open.example"], providers=["a"]),
+        "requires": _institution(
+            "Requires", domains=["requires.example"], providers=["b"], sso_required=True,
+        ),
+        "also-requires": _institution(
+            "Also Requires", domains=["also.example"], providers=["c"], sso_required=True,
+        ),
+    }
+    identity_id = _account(identity, "someone", institution=places.get(before))
+    theirs = signed_in_as(client, "someone")
+
+    r = _move(client, "someone", places.get(after))
+
+    assert r.status_code == 200, r.text
+    revoked = _events(identity_id, "sessions_revoked")
+    use_cookies(client, theirs)
+    if signed_out:
+        assert [(e.reason, e.actor) for e in revoked] == [("sso_required", "adm")]
+        assert client.get("/auth/me").status_code == 401
+    else:
+        assert revoked == []
+        assert client.get("/auth/me").status_code == 200
+
+
+def test_moving_a_doctor_resets_their_institution_sign_in(client, identity, clinic, other_clinic):
+    doctor_id = _seed_doctor(identity, "dr_perera", clinic, ["dev-clinic:dr"])
+    identity_id = _identity_of("dr_perera")
+    _seed("adm", "admin")
+    signed_in_as(client, "adm")
+
+    r = client.patch(
+        f"/doctors/{doctor_id}", headers=_csrf(client),
+        json={"institutionId": str(other_clinic.id)},
+    )
+
+    assert r.status_code == 200, r.text
+    assert identity.identities[identity_id].oidc_links == []
+    assert _accepted("dr_perera") == []
+    [reset] = _events(identity_id, "sso_links_reset")
+    assert reset.reason == "account_institution_changed"
+
+
+def test_a_rejected_doctor_forgets_their_accepted_links(client, identity, clinic):
+    doctor_id = _seed_doctor(identity, "dr_perera", clinic, ["dev-clinic:dr"])
+    db = SessionLocal()
+    try:
+        db.get(Doctor, doctor_id).approved_at = None
+        db.commit()
+    finally:
+        db.close()
+    _seed("adm", "admin")
+    signed_in_as(client, "adm")
+
+    r = client.post(f"/doctors/{doctor_id}/reject", headers=_csrf(client), json={"reason": "x"})
+
+    assert r.status_code == 200, r.text
+    assert _accepted("dr_perera") == []
+    assert _institution_of("dr_perera") is None
+    # The identity is deleted, links and all: Kratos isn't asked to unlink.
+    assert _calls(identity, "remove_oidc_link") == []
