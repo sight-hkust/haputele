@@ -37,14 +37,14 @@ They send back the **client id** and the **client secret**, and for a generic Id
 
 **Which claim is the subject.** Kratos links an account to the subject the IdP returns, so it must never change for a person, and never be given to someone else:
 - **Generic OIDC** (Okta, Keycloak, Google Workspace, AD FS, …): the ID token's `sub`. Check with IT that it's stable and not reassigned, unlike an email address.
-- **Entra ID** (`provider: microsoft`): the ID token's `oid`, the person's object id in the tenant (the template sets `subject_source: oid`, which needs the `profile` scope). Unlike Entra's `sub`, it's the same for every app registered in the tenant, so registering HapuTele again doesn't orphan the links.
+- **Entra ID** (`provider: microsoft`): the ID token's `oid`, the person's object id in the tenant (the template sets `subject_source: oid`, which needs the `profile` scope). Unlike Entra's `sub`, it's the same for every app registered in the tenant, so registering HapuTele again doesn't orphan the links. It can't change after the first link: Kratos stores `<id>:<oid>`, so switching to `sub` would leave every linked account unable to sign in with SSO. Don't edit `subject_source` in the template.
 
 **Entra ID** specifically (Microsoft Entra admin center, App registrations → New registration):
 - Supported account types: **Accounts in this organizational directory only** (single tenant).
 - Redirect URI: platform **Web**, the URI above.
 - From Overview: the **Application (client) ID** is `client_id`; the **Directory (tenant) ID**, a GUID, is `microsoft_tenant`.
 - Certificates & secrets → New client secret: the value is the client secret. It expires (24 months at most): note the date, and rotate it before then (after step 6).
-- The issuer is the tenant's own, `https://login.microsoftonline.com/<tenant id>/v2.0`; Kratos derives it from `microsoft_tenant`. Never `organizations`, `common` or `consumers` (D20): those let any tenant's accounts in, or personal ones, and the app can't tell them apart. The template refuses them.
+- The issuer is the tenant's own, `https://login.microsoftonline.com/<tenant id>/v2.0`; Kratos derives it from `microsoft_tenant`. Never `organizations`, `common` or `consumers`, nor `9188040d-6c67-4c5b-b112-36a304b66dad`, the tenant id of `consumers` (D20): those let any tenant's accounts in, or personal ones, and the app can't tell them apart. The template refuses them.
 
 **Generic:** `issuer_url` is the `issuer` in the IdP's `/.well-known/openid-configuration`, character for character, and must be `https://`.
 

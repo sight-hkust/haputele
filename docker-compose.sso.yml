@@ -7,8 +7,8 @@
 #
 # Turns on Kratos's OIDC method, whose one provider, `dev-clinic` ("Dev
 # Clinic", ory/kratos/kratos.yml), is the mock IdP below. Signing in with it
-# works for an account that has linked it under Account security; an
-# unlinked one gets message 4000001, and nothing is created.
+# works for an account that has linked it (Account security, from #263 on);
+# an unlinked one gets message 4000001, and nothing is created.
 services:
   kratos:
     environment:

@@ -78,7 +78,8 @@ ory_migrate_upgrade: false
 #   provider:         generic, or microsoft for Entra ID.
 #   issuer_url:       generic only: the IdP's issuer, https.
 #   microsoft_tenant: microsoft only: the institution's own tenant id, a
-#                     GUID; never organizations, common or consumers (D20).
+#                     GUID; never organizations, common or consumers, nor
+#                     consumers' GUID 9188040d-6c67-... (D20).
 #   client_id:        the app's client id at the IdP.
 #   scope:            e.g. [openid, email]; microsoft needs profile too.
 # The client secret is in secrets.yaml as kratos_oidc.<id>.client_secret
