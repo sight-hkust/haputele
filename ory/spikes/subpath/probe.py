@@ -53,11 +53,15 @@ RECOVERY_GLOBAL = int(os.environ.get("RECOVERY_GLOBAL_EVENTS", "5"))
 # Check 5 cuts the second client off by the global cap before its own limit.
 assert RECOVERY_LIMIT < RECOVERY_GLOBAL < 2 * RECOVERY_LIMIT, "need RECOVERY_EVENTS < RECOVERY_GLOBAL_EVENTS < 2 × RECOVERY_EVENTS"
 # A container on another client address, and the origin as it reaches it:
-# by default Caddy's own container, on its plain-HTTP listener.
+# by default Caddy's own container, on its plain-HTTP listener. An https
+# ORIGIN (production's Caddyfile) serves only its own site name, so the
+# second client reaches the same origin.
 SECOND_CLIENT = os.environ.get(
     "SECOND_CLIENT", f"{os.environ.get('COMPOSE_PROJECT_NAME', 'haputele-spike')}-caddy-1"
 )
-SECOND_ORIGIN = os.environ.get("SECOND_ORIGIN", f"http://127.0.0.1:{PORT}")
+SECOND_ORIGIN = os.environ.get(
+    "SECOND_ORIGIN", ORIGIN if ORIGIN.startswith("https://") else f"http://127.0.0.1:{PORT}"
+)
 failures = 0
 
 
