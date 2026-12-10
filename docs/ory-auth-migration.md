@@ -827,7 +827,7 @@ After cutover, failed logins never reach the app: Kratos handles them. So the re
 - **Kratos OIDC providers are static config entries** under `selfservice.methods.oidc.config.providers[]`.
   - Fields include `id`, `provider` (`generic`, `microsoft` with `microsoft_tenant`, `google`, …), `issuer_url`, `client_id`/`client_secret`, `mapper_url`, `claims_source` and `pkce` [src].
   - The callback is `<public base_url>/self-service/methods/oidc/callback/<provider-id>`.
-  - Whether a new provider takes effect without a restart is **unverified**.
+  - A provider added to `kratos.yml` takes effect without a restart: Kratos watches its config, and a new `kratos.yml` renamed into place, as Ansible writes it, was offered by the next login flow within seconds [verified-live, SSO-1a]. Production recreates Kratos on any config change anyway (its checksum label, #237).
 - **Organizations don't work in OSS.** `organization_id` on a provider and automatic account linking by email (`account_linking_mode: automatic`) are "only effective in the Ory Network" [src]. Organizations need Ory Network or the OEL ([docs](https://www.ory.com/docs/kratos/organizations), [OEL](https://www.ory.com/docs/oel/getting-started)).
 - **Kratos OSS has no SAML.** Its `saml` package contains only API model types [src].
 
@@ -837,25 +837,29 @@ SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
 - An institution whose identity provider speaks only SAML can't use SSO. Its staff sign in with email and password like everyone else.
 - Entra ID, Google Workspace, Okta and AD FS all offer OIDC [inferred]. Academic federations such as eduGAIN are SAML-based, so institutions that only federate that way are out.
 - Ruled out with SAML: Ory Polis as a SAML bridge, the Ory Enterprise License, and Ory Network organizations.
-- **Onboarding an institution:** register an app in its IdP, add a provider entry and secret to `kratos.yml`, redeploy, and add an app `institutions` row. Multi-tenant `microsoft` (`microsoft_tenant: organizations`) and `google` providers can serve many tenants without per-institution Kratos changes [inferred] (D20).
+- **Onboarding an institution:** register an app in its IdP, add a provider entry and its secret (deployed into `kratos.yml`), deploy, and add an app `institutions` row.
+- **One provider per institution (D20).** Its issuer is the institution's own tenant: for Entra, `microsoft` with `microsoft_tenant: <tenant id>`, not `organizations` or `common`. A multi-tenant provider would accept anyone with an account at any tenant, and `amr` can't tell them apart (§9.3). Google has no per-tenant issuer, so a personal Google account could be linked to a Workspace institution's provider; `sso_required` means less there unless the Workspace domain (the `hd` claim) is checked, which isn't verified for Kratos OSS.
 - **Cost:** no licence and no extra containers. Effort 5–8 person-days (SSO-1).
 
 ### 9.3 Linking and provisioning
 
-- **With registration disabled, an unlinked SSO login fails** with `ErrRegistrationDisabled` and lands on the error page [src]. The page must explain: "Your institution account isn't linked yet. Sign in with your email and password, then link it under Account security, or ask your administrator."
+- **With registration disabled, an unlinked SSO login fails.** Kratos sends the browser back to the login page with a new flow carrying message 4000001, "Registration is not allowed because it was disabled", and creates nothing [verified-live, SSO-1a]. The login page must explain: "Your institution account isn't linked yet. Sign in with your email and password, then link it under Account security, or ask your administrator."
 - **Ways to link:**
   - **(recommended, D17)** the user links from the settings flow, which needs a privileged session;
-  - an admin pre-sets `credentials.oidc.config.providers[{provider, subject}]`, which works only when the subject is predictable (for Entra, use `oid`);
+  - an admin pre-sets `credentials.oidc.config.providers[{provider, subject}]`, which works only when the subject is predictable (for Entra, use `oid`). The admin API accepts it and the subject then signs in [verified-live, SSO-1a];
   - automatic linking by email is **not available in OSS** (§9.1).
 - **No just-in-time provisioning.** It would create new identities instead of linking the admin-created ones, and bypass the profile and approval flow.
 - **Passwords:** keep one as break-glass by default. Per-institution SSO-only accounts are D16.
-- **Enforcement:** the ID token's `amr` carries `password` or `oidc`. Enforce `institutions.sso_required` in the callback.
+- **Enforcement:** the ID token's `amr` is `["oidc"]` after an SSO sign-in and `["password"]` after a password one [verified-live, SSO-1a]. Neither the ID token nor Hydra's consent request says which provider signed in [verified-live]. And Kratos's settings flow will link any configured provider, not only the account's institution's. So for an account whose institution has `sso_required`, the callback lets the sign-in through only when:
+  - `amr` includes `oidc`;
+  - the identity holds at least one link, and every link it holds (`credentials.oidc` identifiers, `<provider>:<subject>`) is to one of the institution's `kratos_provider_ids`.
+  - With only its own institution's providers linked, an SSO sign-in can only have come through one of them. A link to another institution's provider is refused until it's removed. `/settings` offers only the institution's providers.
 - **Roles stay in the app.** Institutional IdP claims, such as Entra groups, are never trusted for HapuTele authorization.
 
 ### 9.4 Plan changes for SSO
 
 - **Identity schema:** unchanged.
-- **App DB:** a new `institutions` table (`id, name, slug, email_domains, kratos_provider_ids, sso_required`) and `accounts.institution_id`, in Alembic `0021`.
+- **App DB:** a new `institutions` table (`id, name, slug, email_domains, kratos_provider_ids, sso_required`) and `accounts.institution_id`, in the next Alembic revision (`0025` as of SSO-1).
 - **Discovery:**
   - `GET /auth/sso/discover?email=`;
   - `/login` shows "Continue with <institution>", which submits `method=oidc`, `provider=<id>` and `upstream_parameters.login_hint`;
@@ -901,7 +905,7 @@ SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
 | D16 | Per-institution SSO-only accounts, or keep a password as break-glass | Keep a password |
 | D17 | User links SSO in settings, or an admin pre-sets the subject | User links |
 | D18 | Hydra consent and logout go straight to backend endpoints, or through frontend pages | Backend endpoints |
-| D20 | Multi-tenant Entra/Google providers gated by the institution allowlist, or per-institution registrations | Decide in SSO-1 |
+| D20 | Multi-tenant Entra/Google providers gated by the institution allowlist, or per-institution registrations | Per-institution registrations. `amr` says only `oidc` (SSO-1a), so with a multi-tenant provider a personal account, or another tenant's, could satisfy `sso_required` |
 | D22 | Keep `doctor.email` as the profile and audit copy, written together with `accounts.email`, or merge it away | Keep, in lockstep; rejected doctors' tombstones need it |
 | D23 | Derive new usernames from the email, or keep asking for one | Derive |
 | D25 | Setup codes: lifetime, and which accounts' codes may be emailed | 24h; never emailed for admin accounts, which get theirs in person |
@@ -1008,3 +1012,25 @@ Files:
 - `ory/spikes/admin-network/`: the `ory_admin` override and `check.sh`.
 - `ory/spikes/webhook/`: receiver, synchronous and asynchronous hook configs, driver.
 - `ory/smoke.py`'s public and back-channel URLs can be overridden; it fetches flows by ID and gives an invitee and a placeholder-address user their first password with setup codes.
+
+## Appendix D. SSO spike (SSO-1a, #258)
+
+On Kratos and Hydra v26.2.0 with `navikt/mock-oauth2-server` 8.0.1 as the institution's IdP, 2026-12-10. Everything runs on its own network with nothing published, in-memory, so it can't clash with a dev stack. Kratos reads a copy of the config from a volume, so the hot-reload check never touches the repo's files:
+
+```sh
+S="docker compose -p haputele-sso-spike -f ory/spikes/sso/compose.yml"
+$S run --rm driver      # ory/spikes/sso/spike.py; PASS/FAIL lines, exits 1 on a failure
+$S down -v
+```
+
+Every one of the following is a check, and all pass:
+- **The login form** lists every configured provider as an `oidc` node (`provider=clinic-a`, label "Sign in with Clinic A"). The page chooses which to show; submitting `method=oidc` and `provider=<id>` works without one.
+- **Starting an SSO sign-in** answers 422 with the IdP's authorize URL. Kratos adds PKCE (S256), the configured scopes, and `login_hint` from `upstream_parameters`. The IdP's redirect URI is `<public base_url>/self-service/methods/oidc/callback/<provider id>`.
+- **An unlinked SSO login** returns to the login page with a new flow and message 4000001 ("Registration is not allowed because it was disabled"). No identity is created, the existing account doesn't get the subject, and there's no session (§9.3).
+- **Linking from settings:** the settings flow offers `link=clinic-a`. Submitting it goes to the IdP and back to `/settings` with state `success` and message 1050001. The identity gains the identifier `clinic-a:<subject>`, and its traits stay as they were, though the IdP's email claim differed. Once linked, the flow offers `unlink=clinic-a`, which works while the password remains.
+- **Through Hydra:** an SSO sign-in reaches the app as the linked account, with `amr: ["oidc"]` in the consent request and the ID token; a password sign-in has `amr: ["password"]`. Neither has an `acr`, and neither the consent request (its `context` is empty) nor the ID token names the provider (§9.3).
+- **An admin preset subject** (`credentials.oidc.config.providers[{provider, subject}]`) is accepted by the admin API, and that subject then signs in as the identity.
+- **A disabled identity's SSO login** ends on the error page: 401 "identity is disabled", no session.
+- **A new provider** in a new `kratos.yml` renamed into place, as Ansible writes it, appeared in a new login flow within a few seconds, without a restart.
+
+Files: `ory/spikes/sso/compose.yml`, `kratos/kratos.yml` (the dev config's shape plus the OIDC method), `kratos/oidc.jsonnet`, `hydra.yml` and `spike.py`.

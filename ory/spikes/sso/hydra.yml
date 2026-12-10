@@ -1,0 +1,21 @@
+# Spike only. The "app" is the driver: it has no server, so these URLs are
+# where the driver stops following redirects and answers itself.
+urls:
+  self:
+    issuer: http://hydra:4444/
+    public: http://hydra:4444/
+  login: http://app.test/login
+  consent: http://app.test/api/auth/consent
+  logout: http://app.test/api/auth/logout/challenge
+  error: http://app.test/error
+  identity_provider:
+    url: http://kratos:4434/admin
+    publicUrl: http://kratos:4433/
+
+secrets:
+  system:
+    - spike-only-hydra-system-secret-0001
+
+oidc:
+  dynamic_client_registration:
+    enabled: false
