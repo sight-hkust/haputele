@@ -683,6 +683,8 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 
 **Hard cutover (decided 2026-11-25).** No accounts, passwords or sessions carry over, and nothing is imported into Kratos. There is no dual-write, no auth flag and no fallback to the old login: the release that switches to Ory deletes it.
 
+**Runbooks (#255):** [the cutover](runbooks/ory-cutover.md), with its checks and rollback, and [what people are told](runbooks/ory-cutover-comms.md).
+
 ### 7.1 Starting up
 
 - **Production must be empty at cutover, and the runbook checks it.** It is pre-launch today (#121), but cutover is weeks away. If real rows exist by then:
@@ -696,11 +698,11 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
 ### 7.2 Building and releasing it
 
 - **Phase 1 ships to production on its own.** It doesn't touch Ory.
-- **Phase 2 lands on an integration branch** (`feature/issue-218-ory-auth`), with one PR per issue targeting it. CI runs the same checks on PRs into it as on PRs into `main`. It merges to `main` only once Phase 3 is live and the Phase 4 runbook is ready: the merge itself ships nothing, but every deploy after it is the cutover.
+- **Phase 2 lands on an integration branch** (`feature/issue-218-ory-auth`), with one PR per issue targeting it. CI runs the same checks on PRs into it as on PRs into `main`. It merges to `main` once the Phase 3 work that targets `main` is live (#243, #245) and the Phase 4 runbook is ready: the merge itself ships nothing, but every deploy after it is the cutover. The rest of Phase 3 is on the integration branch (#237–#240), and `deploy.yml` applies only from `main`, so it goes live with the cutover deploy ([runbook](runbooks/ory-cutover.md) §1.1).
   - `main` then stays deployable for hotfixes in the meantime.
   - Deploys are manual (`deploy.yml` is `workflow_dispatch`), so nothing ships by accident either way.
 - **Cutover day:**
-  1. §3.7's throttling and the Phase 3 infrastructure are live.
+  1. #243 and #245 are live. §3.7's throttling and the rest of Phase 3 go live with the cutover deploy and are checked right after it ([runbook](runbooks/ory-cutover.md) §2.5).
   2. Deploy in a maintenance window.
   3. Claim the system with the setup token (§3.8). The sys-admin signs in through Kratos and works through the getting-started checklist.
   4. Admins recreate accounts. Users were told beforehand that they'll get a new account and sign in with an email.
@@ -725,7 +727,8 @@ Switching to UUIDs or emails would rewrite 7 columns on clinical tables and abou
 ### 7.4 Rollback
 
 - **Restore all three databases** from the pre-cutover backups: the app DB, and `kratos` and `hydra` (empty then, so dropping and recreating them also works). Restoring only the app DB leaves identities in Kratos, and a second cutover attempt fails with `email_taken`.
-- **Then redeploy the previous image** (the `image_tag` input of `.github/workflows/deploy.yml`). Its entrypoint runs `alembic upgrade head`, so it only starts on a database at a revision it knows: restore first, or run `alembic downgrade` from the new image. This holds for every release with a migration, Phase 1's `0019` included.
+- **Then put `main` back on the previous release:** revert the cutover's merge and image pin, and deploy from `main`. Redeploying the previous image alone (the `image_tag` input of `.github/workflows/deploy.yml`) isn't enough after the merge: the new playbook still runs Ory's jobs, and the old image lacks their scripts. A retry first reverts that revert ([runbook](runbooks/ory-cutover.md) §3).
+- **Restore before redeploying.** The previous image's entrypoint runs `alembic upgrade head`, so it only starts on a database at a revision it knows. This holds for every release with a migration, Phase 1's `0019` included. `alembic downgrade` is no way back past `0024_drop_account_password`, which drops the old password hashes.
 - Anything created after cutover is lost, so decide within the maintenance window.
 
 ---
@@ -777,7 +780,7 @@ As in `docker-compose.yml`, with exact tags pinned:
 
 ### 8.4 Backups
 
-- Dump the app DB, then `kratos`, then `hydra`, and restore them together.
+- Dump the app DB, then `kratos`, then `hydra`, and restore them together. An Ory upgrade's rollback is the exception: it restores `kratos` and `hydra` only, keeps the app's clinical data, and resets the accounts that changed since ([runbook](runbooks/ory-upgrade.md) §7).
 - **A dump is only useful with the secrets it was made under.** Hydra encrypts its signing keys and client secrets with `secrets.system`, and Kratos encrypts with `secrets.cipher`. Keep the secrets in the vault for as long as the dumps, and rotate them only the documented way, keeping the old secret as a fallback.
 - Restore-test on a scratch VM before cutover and after every Ory upgrade.
 
@@ -794,7 +797,7 @@ As in `docker-compose.yml`, with exact tags pinned:
     - **Shared computers (#220):** Kratos won't start a recovery while any Kratos session is alive in the browser [verified-live]. `/recovery` starts its flow by fetch on the allowlisted `/self-service/recovery/browser`, so a live session comes back as 400 `session_already_available` instead of a redirect, and the page offers to sign it out. `api` does that (`POST /api/auth/kratos/sign-out`): it looks the cookie's session up with `whoami` on the internal network and deletes that one session through the admin API [verified-live]. The list above stays as it is; the browser never calls `whoami` or Kratos's logout.
   - **Watch for advisories.** Someone named watches releases and security advisories on `ory/kratos` and `ory/hydra`, and runs the upgrade runbook when a release lands.
   - **Revisit D1** if an advisory for an exposed endpoint has no OSS fix, or an institution's contract requires patch timelines. Buying the licence or moving to Ory Network (§8.6) keeps the BFF design [inferred].
-- **Upgrade runbook:** back up, pull, migrate, restart. Rehearse on a restored dump, since there's no staging environment.
+- **Upgrade runbook:** back up, pull, migrate, restart. Rehearse on a restored dump, since there's no staging environment. The steps are in [`runbooks/ory-upgrade.md`](runbooks/ory-upgrade.md) (#255).
 - **VM size:** `small_3_1` is probably 2 GB RAM [inferred]. Expect tens to low hundreds of MB per Ory service. Don't switch to argon2, which uses 128 MB per hash by default.
 - **Rate limiting:** none in self-hosted Kratos; see §3.7 for the required design.
 
