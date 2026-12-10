@@ -346,6 +346,19 @@ export const signInWithInstitutions = login("storybook-sign-in-sso", [
   currentPassword,
   signInButton,
 ]);
+/** The same flow after a wrong password: Kratos's 4000006, the email kept. */
+export const signInWithInstitutionsWrongPassword = login(
+  "storybook-sign-in-sso",
+  [csrf, ...institutionButtons, identifierInput(EMAIL), currentPassword, signInButton],
+  {
+    messages: [
+      error(
+        4000006,
+        "The provided credentials are invalid, check for spelling mistakes in your password or username, email address, or phone number.",
+      ),
+    ],
+  },
+);
 /**
  * Back from an institution's sign-in that nobody has linked to an account: a
  * new flow, with Kratos's 4000001 [verified-live, SSO-1a]. Nothing was created.

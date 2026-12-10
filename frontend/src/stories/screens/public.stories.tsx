@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { LoginFlowToJSON, type LoginFlow } from "@ory/client-fetch";
 import { delay, http, HttpResponse, type RequestHandler } from "msw";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+import { rememberInstitution } from "@/components/ory/institution-sign-in";
 import * as flows from "../ory/flows";
 import { Screen } from "../screen";
 import { scenario } from "../scenario";
@@ -246,6 +247,32 @@ export const InstitutionSignInRequired: Story = {
       /^Demo General Hospital asks you to sign in with your Demo General Hospital account/,
     );
     await canvas.findByRole("button", { name: /Sign in again/ });
+  },
+};
+// After that refusal's "Sign in again", the form offers the institution at
+// once, and still does after a wrong password (the form remounts then).
+export const InstitutionStillOfferedAfterAWrongPassword: Story = {
+  args: { path: `/login?flow=${flows.signInWithInstitutions.id}` },
+  parameters: signInScreen("/login", [
+    loginFlow(flows.signInWithInstitutions),
+    http.post(`${K}/self-service/login`, () =>
+      HttpResponse.json(LoginFlowToJSON(flows.signInWithInstitutionsWrongPassword), {
+        status: 400,
+      }),
+    ),
+  ]),
+  beforeEach: () => {
+    rememberInstitution("demo-general-hospital");
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const offered = { name: "Continue with Demo General Hospital" };
+    await canvas.findByRole("button", offered);
+    await userEvent.type(canvas.getByLabelText("Email"), flows.EMAIL);
+    await userEvent.type(canvas.getByLabelText("Password", { exact: true }), "not-my-password");
+    await userEvent.click(canvas.getByRole("button", { name: /^Sign in$/ }));
+    await canvas.findByText("Incorrect email or password. Try again.");
+    await canvas.findByRole("button", offered);
   },
 };
 // The callback refused an institution link the app never accepted as the

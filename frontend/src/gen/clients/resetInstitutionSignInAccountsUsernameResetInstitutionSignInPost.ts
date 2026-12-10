@@ -22,11 +22,12 @@ type ResetInstitutionSignInAccountsUsernameResetInstitutionSignInPostResponses =
 /**
  * `POST /accounts/{username}/reset-institution-sign-in`
  * @description Unlink an operating account's institution sign-in (plan §9.3): the
- * institution accounts linked to its identity are removed, and the app
+ * institution accounts linked to its identity are removed, the app
  * forgets the one it accepted, so the next one it links and signs in
- * with is accepted afresh. Its password and sessions are untouched.
- * Kratos not answering is a 503 `identity_unavailable`, before anything
- * is forgotten; retrying is safe.
+ * with is accepted afresh, and every session ends (one may have come
+ * through a link that wasn't theirs). Its password is untouched.
+ * Kratos not answering is a 503 `identity_unavailable`, with the person
+ * already signed out of the app; retrying is safe.
  * @summary Reset Institution Sign In
  */
 export function resetInstitutionSignInAccountsUsernameResetInstitutionSignInPost<ThrowOnError extends boolean = true>(options: Options<({

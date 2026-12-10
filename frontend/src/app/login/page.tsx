@@ -181,6 +181,9 @@ function KratosLogin({ flowId }: { flowId: string }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The id of the flow on screen, so writing it into the URL doesn't refetch it.
   const held = useRef<string | null>(null);
+  // Read here, once: SignInForm remounts after each wrong password, and the
+  // institution should still be offered then.
+  const preselect = useRememberedInstitution();
 
   const show = useCallback(
     (flow: LoginFlow) => {
@@ -337,7 +340,12 @@ function KratosLogin({ flowId }: { flowId: string }) {
       }
     >
       {submitError && <ErrorBanner>{submitError}</ErrorBanner>}
-      <SignInForm key={`${flow.id}-${state.version}`} ui={flow.ui} onSubmit={submit} />
+      <SignInForm
+        key={`${flow.id}-${state.version}`}
+        ui={flow.ui}
+        onSubmit={submit}
+        preselect={preselect}
+      />
     </LoginLayout>
   );
 }
@@ -350,15 +358,17 @@ function KratosLogin({ flowId }: { flowId: string }) {
 function SignInForm({
   ui,
   onSubmit,
+  preselect,
 }: {
   ui: UiContainer;
   onSubmit: (values: FlowFormValues | UpdateLoginFlowWithOidcMethod) => Promise<void>;
+  // The institution an "SSO required" refusal left to offer at once.
+  preselect: string | null;
 }) {
   const providers = useMemo(() => oidcProviders(ui), [ui]);
   const sso = providers.size > 0;
   // Kratos fills the email back in after a wrong password, and a refresh fixes it.
   const { email, onFieldChange } = useSettledEmail(nodeValue(ui, "identifier"));
-  const preselect = useRememberedInstitution();
   // One submission of the flow at a time, whichever way: the password, or an
   // institution's provider. A second click while one runs is ignored. The ref
   // holds it between a click and the re-render that disables the other way.

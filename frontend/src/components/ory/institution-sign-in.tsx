@@ -88,7 +88,11 @@ function rememberedInstitution(): string | null {
   }
 }
 
-/** The institution `rememberInstitution` left for this form, which then forgets it. */
+/**
+ * The institution `rememberInstitution` left, read once and then forgotten in
+ * storage. Call it where it outlives the form's remounts (KratosLogin), so a
+ * wrong password doesn't lose it.
+ */
 export function useRememberedInstitution(): string | null {
   const [slug] = useState(rememberedInstitution);
   useEffect(() => {

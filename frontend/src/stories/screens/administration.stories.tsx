@@ -42,10 +42,28 @@ export const ResetInstitutionSignIn: Story = {
     const canvas = within(canvasElement);
     await canvas.findByRole("heading", { name: "Institution sign-in" });
     await userEvent.click(canvas.getByRole("button", { name: "Reset institution sign-in" }));
-    await canvas.findByText(/^Unlink their Demo General Hospital sign-in\?/);
+    await canvas.findByText(
+      /^Unlink their Demo General Hospital sign-in and sign them out everywhere\?/,
+    );
     const confirm = canvas.getAllByRole("button", { name: "Reset institution sign-in" });
     await userEvent.click(confirm[confirm.length - 1]);
-    await canvas.findByText(/^Reset\. Their Demo General Hospital sign-in is unlinked\./);
+    await canvas.findByText(
+      /^Reset\. Their Demo General Hospital sign-in is unlinked and they're signed out\./,
+    );
+  },
+};
+// Choosing another institution says, before saving, that it unlinks their
+// institution sign-in (#262).
+export const ChangeDoctorInstitution: Story = {
+  args: { path: "/admin/doctors/1" },
+  parameters: scenario({ role: "admin" }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const select = await canvas.findByRole("combobox", { name: "Institution" });
+    await canvas.findByRole("option", { name: "Demo Teaching Hospital" });
+    expect(canvas.queryByText(/^Saving unlinks their institution sign-in/)).toBeNull();
+    await userEvent.selectOptions(select, "Demo Teaching Hospital");
+    await canvas.findByText("Saving unlinks their institution sign-in, if they linked one.");
   },
 };
 export const AwaitingApproval: Story = {
