@@ -10,7 +10,9 @@
 # stock Caddy refuses `rate_limit`.
 {#
   What every log hides (#240, #239's review). Caddy already leaves out
-  cookies and Authorization. URLs carry secrets and health data too: OAuth2
+  cookies and Authorization; the app's CSRF token, Resend's webhook
+  signature and Kratos's webhook secret go too. URLs carry secrets and
+  health data as well: OAuth2
   codes and verifiers, LiveKit's access_token, patient searches, and the
   capture and doctor-onboarding links' tokens, which are in the path. They
   reach the log in the request's URL, in its Referer (the page it came
@@ -26,6 +28,9 @@
 			request>headers>Referer regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
 			request>headers>Next-Url regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
 			request>headers>Next-Router-State-Tree delete
+			request>headers>X-Csrf-Token delete
+			request>headers>Svix-Signature delete
+			request>headers>X-Kratos-Webhook-Secret delete
 			resp_headers>Location regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
 		}
 {%- endset %}

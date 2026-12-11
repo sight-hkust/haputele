@@ -671,7 +671,10 @@ def test_caddy_logs_hide_secrets_in_urls(caddy):
     fields = [
         f'{field} regexp "{pattern}" "${{1}}${{2}}${{3}}REDACTED"'
         for field in ("request>uri", "request>headers>Referer", "request>headers>Next-Url", "resp_headers>Location")
-    ] + ["request>headers>Next-Router-State-Tree delete"]
+    ] + [
+        f"request>headers>{header} delete"
+        for header in ("Next-Router-State-Tree", "X-Csrf-Token", "Svix-Signature", "X-Kratos-Webhook-Secret")
+    ]
     default_log = prod[prod.index("\tlog default {") : prod.index("\n\t}", prod.index("\tlog default {"))]
     access_log = prod[prod.index("\tlog {") : prod.index("\n\t}", prod.index("\tlog {"))]
     for name, block in (("default", default_log), ("access", access_log)):
@@ -714,3 +717,31 @@ def test_caddy_logs_hide_secrets_in_urls(caddy):
     for path in paths:
         sample = re.sub(r"\{(\w+)\}", lambda m: "S3CRET" if secret.search(m.group(1)) else "1", path)
         assert "S3CRET" not in logged(sample), path
+
+
+def _tasks(items):
+    """Every task in a play's tasks, blocks flattened, in order."""
+    for item in items:
+        if "block" in item:
+            yield from _tasks(item["block"])
+        else:
+            yield item
+
+
+def test_caddy_is_checked_with_its_image_on_every_deploy():
+    """The template's validate runs only when the Caddyfile changes, so an
+    unchanged Caddyfile is checked with the image on its own (#239's
+    review): a new docker_image_caddy, or one without the rate-limit
+    module, stops the deploy before `up` recreates Caddy with it."""
+    play = yaml.safe_load((DEPLOY / "ansible/playbook.yml").read_text())[0]
+    tasks = list(_tasks(play["tasks"]))
+    names = [task.get("name") for task in tasks]
+    render = tasks[names.index("Render Caddyfile")]
+    check = tasks[names.index("Check the unchanged Caddyfile with the Caddy image")]
+    validate = render["ansible.builtin.template"]["validate"]
+    assert "{{ docker_image_caddy }}" in validate
+    assert check["ansible.builtin.command"]["cmd"] == validate.replace("%s", "{{ app_dir }}/Caddyfile")
+    assert check["when"] == "not caddyfile.changed"
+    assert check["changed_when"] is False
+    assert names.index("Render Caddyfile") < names.index("Check the unchanged Caddyfile with the Caddy image")
+    assert names.index("Check the unchanged Caddyfile with the Caddy image") < names.index("Bring the stack up")
