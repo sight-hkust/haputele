@@ -13,6 +13,7 @@ secrets and settings the templates use.
 Reads files outside backend/, so it skips where only backend/ is present
 (the image).
 """
+import ast
 import re
 from pathlib import Path
 
@@ -682,15 +683,16 @@ def test_caddy_logs_keep_no_header_and_no_secret_in_urls(caddy):
     assert len(filters) == 2  # Caddy's own log, then the access log
     for body in filters:
         assert {line.strip() for line in body.splitlines() if line.strip()} == expected
-    appended = dict(re.findall(r"^\tlog_append (\w+) (\S+)$", prod, re.M))
-    assert appended == {
-        "user_agent": "{http.request.header.User-Agent}",
-        "origin": "{http.request.header.Origin}",
-        "sec_fetch_site": "{http.request.header.Sec-Fetch-Site}",
-        "request_id": "{http.response.header.X-Request-Id}",
-        "retry_after": "{http.response.header.Retry-After}",
-        "location": "{http.response.header.Location}",
-    }
+    # Every log_append, at any depth and with any matcher, is one of these.
+    appended = [line.strip() for line in prod.splitlines() if "log_append" in line]
+    assert sorted(appended) == sorted([
+        "log_append <user_agent {http.request.header.User-Agent}",
+        "log_append <origin {http.request.header.Origin}",
+        "log_append <sec_fetch_site {http.request.header.Sec-Fetch-Site}",
+        "log_append request_id {http.response.header.X-Request-Id}",
+        "log_append retry_after {http.response.header.Retry-After}",
+        "log_append location {http.response.header.Location}",
+    ])  # fmt: skip
 
     redact = re.compile(pattern)
 
@@ -710,22 +712,39 @@ def test_caddy_logs_keep_no_header_and_no_secret_in_urls(caddy):
     assert logged("/api/patients/42") == "/api/patients/42"
 
     # Every path, in the api or the app, that takes a secret in a segment
-    # (named like token, code, secret, key or password) comes out hidden:
-    # the api's routes as its OpenAPI schema lists them (Caddy serves it
-    # under /api), and the app's pages and route handlers, catch-all
-    # segments included. A route left out of the schema takes no path
-    # parameter, so it can't carry one.
+    # (named like token, code, secret, key or password) comes out hidden.
+    # The api's (Caddy serves it under /api): its OpenAPI schema, and its
+    # source, for what the schema leaves out (WebSockets, hidden routes).
+    # Then the app's pages and route handlers, catch-all segments included.
     from app.main import app as api
 
     secret = re.compile(r"token|code|secret|key|password", re.IGNORECASE)
-    paths = [
-        "/api" + path
-        for path in api.openapi()["paths"]
-        if any(secret.search(param) for param in re.findall(r"\{(\w+)", path))
-    ]
+
+    def takes_secret(path: str) -> bool:
+        return any(secret.search(param) for param in re.findall(r"\{(\w+)", path))
+
+    paths = ["/api" + path for path in api.openapi()["paths"] if takes_secret(path)]
+    declares = {"get", "post", "put", "patch", "delete", "head", "options", "api_route", "websocket",
+                "add_api_route", "add_api_websocket_route"}  # fmt: skip
     for module in (ROOT / "backend/app").rglob("*.py"):
-        for path in re.findall(r'@\w+\.\w+\(\s*"([^"]*)"[^)]*include_in_schema=False', module.read_text()):
-            assert "{" not in path, (module.name, path)
+        tree = ast.parse(module.read_text())
+        prefixes = {
+            target.id: keyword.value.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+            and getattr(node.value.func, "id", getattr(node.value.func, "attr", "")) == "APIRouter"
+            for keyword in node.value.keywords
+            if keyword.arg == "prefix" and isinstance(keyword.value, ast.Constant)
+            for target in node.targets
+            if isinstance(target, ast.Name)
+        }  # fmt: skip
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in declares and isinstance(node.func.value, ast.Name)):
+                continue  # fmt: skip
+            path = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "path"), None)
+            if isinstance(path, ast.Constant) and isinstance(path.value, str) and takes_secret(path.value):
+                paths.append("/api" + prefixes.get(node.func.value.id, "") + path.value)
     app = ROOT / "frontend/src/app"
     for page in app.rglob("*"):
         if page.stem not in ("page", "route") or page.suffix not in (".tsx", ".ts", ".jsx", ".js", ".mdx"):

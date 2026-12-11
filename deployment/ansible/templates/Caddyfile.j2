@@ -52,9 +52,12 @@
 		output stdout
 {{ log_filter }}
 	}
-	log_append user_agent {http.request.header.User-Agent}
-	log_append origin {http.request.header.Origin}
-	log_append sec_fetch_site {http.request.header.Sec-Fetch-Site}
+	# `<` takes a request's field before it's handled, so it's kept even
+	# when the response is cut off (a cancelled download); the response's
+	# fields are lost then.
+	log_append <user_agent {http.request.header.User-Agent}
+	log_append <origin {http.request.header.Origin}
+	log_append <sec_fetch_site {http.request.header.Sec-Fetch-Site}
 	log_append request_id {http.response.header.X-Request-Id}
 	log_append retry_after {http.response.header.Retry-After}
 	log_append location {http.response.header.Location}
