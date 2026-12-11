@@ -8,29 +8,48 @@
 #
 # Needs the Caddy build with the rate-limit module (deployment/caddy/, #235);
 # stock Caddy refuses `rate_limit`.
+{#
+  What every log hides (#240, #239's review). Caddy already leaves out
+  cookies and Authorization. URLs carry secrets and health data too: OAuth2
+  codes and verifiers, LiveKit's access_token, patient searches, and the
+  capture and doctor-onboarding links' tokens, which are in the path. They
+  reach the log in the request's URL, in its Referer (the page it came
+  from), in Next.js's Next-Url and Next-Router-State-Tree, and in a
+  redirect's Location. So every query value is replaced (the keys stay, for
+  debugging), and so are those two paths' tokens (caddy_log_redact). Verified
+  on Caddy v2.11.9, header arrays included.
+#}
+{% set log_filter %}
+		format filter {
+			wrap json
+			request>uri regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
+			request>headers>Referer regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
+			request>headers>Next-Url regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
+			request>headers>Next-Router-State-Tree delete
+			resp_headers>Location regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
+		}
+{%- endset %}
 {
 	# Nothing reloads Caddy through its API: the playbook recreates the
 	# container when this file changes.
 	admin off
 	order rate_limit before handle
+	# Caddy's own log, to the journal through stderr. It writes a request
+	# that failed (an upstream down, say) whole, so it gets the access
+	# log's filter.
+	log default {
+		output stderr
+{{ log_filter }}
+	}
 }
 
 {{ domain }} {
 	# JSON access logs, to the host's journal (#240): every request, so a
-	# 429 and the client it refused are on record (plan §8.7). Caddy already
-	# leaves out cookies and Authorization. URLs carry secrets and health
-	# data too: OAuth2 codes and verifiers, LiveKit's access_token, patient
-	# searches, and the capture and doctor-onboarding links' tokens, which
-	# are in the path. So every query value is replaced (the keys stay, for
-	# debugging), and so are those two paths' tokens, in the request and in
-	# redirects. Verified on Caddy v2.11.9, Location's array included.
+	# 429 and the client it refused are on record (plan §8.7). What they
+	# hide is above, with the filter.
 	log {
 		output stdout
-		format filter {
-			wrap json
-			request>uri regexp "{{ caddy_log_redact }}" "${1}${2}REDACTED"
-			resp_headers>Location regexp "{{ caddy_log_redact }}" "${1}${2}REDACTED"
-		}
+{{ log_filter }}
 	}
 
 	# Kratos and Hydra are served on this origin, under /.ory/ (plan §2.7),
