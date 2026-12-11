@@ -236,18 +236,6 @@
               caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           register: caddyfile
 
-        # The template's check runs only when the Caddyfile changes. A new
-        # image with the same Caddyfile (a new docker_image_caddy, or one
-        # without the module) is checked here, before `up` recreates Caddy
-        # with it.
-        - name: Check the unchanged Caddyfile with the Caddy image
-          ansible.builtin.command:
-            cmd: >-
-              docker run --rm --network none -v {{ app_dir }}/Caddyfile:/etc/caddy/Caddyfile:ro {{ docker_image_caddy }}
-              caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-          when: not caddyfile.changed
-          changed_when: false
-
         # The checksums become labels on the kratos, hydra and caddy
         # containers, so `up` recreates one exactly when its config changed:
         # it notices a change in a container's definition, not in a file it
@@ -283,6 +271,20 @@
             chdir: "{{ app_dir }}"
           register: compose_pull
           changed_when: "'Pulled' in compose_pull.stderr or 'Downloaded' in compose_pull.stderr"
+
+        # The template checks a new Caddyfile with whatever image is cached
+        # under docker_image_caddy, and only when the Caddyfile changes. The
+        # image `up` will run is the one just pulled (a tag CI moves, or a
+        # new docker_image_caddy, or one without the module), so the pair
+        # is checked again here, on every deploy, before `up` recreates
+        # Caddy. If it fails, the deploy stops and the running Caddy keeps
+        # the config it loaded.
+        - name: Check the Caddyfile with the pulled Caddy image
+          ansible.builtin.command:
+            cmd: >-
+              docker run --rm --network none -v {{ app_dir }}/Caddyfile:/etc/caddy/Caddyfile:ro {{ docker_image_caddy }}
+              caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          changed_when: false
 
         - name: Start the database
           ansible.builtin.command:
