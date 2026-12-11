@@ -411,34 +411,38 @@ def test_caddy_is_recreated_when_its_config_changes(compose):
     }
 
 
-def test_caddy_logs_hide_secrets_in_urls(caddy):
+def test_caddy_logs_keep_no_header_and_no_secret_in_urls(caddy):
     """Both of Caddy's logs, the access log and its own (which writes a
-    failed request whole), hide every query value and the capture and
-    doctor-onboarding links' path tokens: in the URL, the Referer, Next.js's
-    Next-Url, and a redirect's Location (#239's review). OAuth2 codes,
-    LiveKit's access_token and patient searches would otherwise sit in the
-    journal for 90 days."""
+    failed request whole), drop every request and response header, and the
+    access log adds back a few by name (#239's reviews: a list of headers
+    to hide missed one after another). Every query value and the capture
+    and doctor-onboarding links' path tokens are hidden in the URL and the
+    Location kept: OAuth2 codes, LiveKit's access_token and patient searches
+    would otherwise sit in the journal for 90 days."""
     prod, _, group_vars = caddy
     pattern = group_vars["caddy_log_redact"]
-    fields = [
-        f'{field} regexp "{pattern}" "${{1}}${{2}}${{3}}REDACTED"'
-        for field in (
-            "request>uri",
-            "request>headers>Referer",
-            "request>headers>Next-Url",
-            "resp_headers>Location",
-            "resp_headers>Refresh",
-        )
-    ] + [
-        f"request>headers>{header} delete"
-        for header in ("Next-Router-State-Tree", "X-Csrf-Token", "Svix-Signature", "X-Kratos-Webhook-Secret")
-    ] + ["resp_headers>Content-Disposition delete"]
-    default_log = prod[prod.index("\tlog default {") : prod.index("\n\t}", prod.index("\tlog default {"))]
-    access_log = prod[prod.index("\tlog {") : prod.index("\n\t}", prod.index("\tlog {"))]
-    for name, block in (("default", default_log), ("access", access_log)):
-        assert "wrap json" in block, name
-        for field in fields:
-            assert field in block, (name, field)
+    redacted = f'regexp "{pattern}" "${{1}}${{2}}${{3}}REDACTED"'
+    expected = {
+        "wrap json",
+        f"request>uri {redacted}",
+        "request>headers delete",
+        "resp_headers delete",
+        f"location {redacted}",
+    }
+
+    filters = re.findall(r"^\t\tformat filter \{\n(.*?)\n\t\t\}", prod, re.S | re.M)
+    assert len(filters) == 2  # Caddy's own log, then the access log
+    for body in filters:
+        assert {line.strip() for line in body.splitlines() if line.strip()} == expected
+    appended = dict(re.findall(r"^\tlog_append (\w+) (\S+)$", prod, re.M))
+    assert appended == {
+        "user_agent": "{http.request.header.User-Agent}",
+        "origin": "{http.request.header.Origin}",
+        "sec_fetch_site": "{http.request.header.Sec-Fetch-Site}",
+        "request_id": "{http.response.header.X-Request-Id}",
+        "retry_after": "{http.response.header.Retry-After}",
+        "location": "{http.response.header.Location}",
+    }
 
     redact = re.compile(pattern)
 
@@ -453,29 +457,31 @@ def test_caddy_logs_hide_secrets_in_urls(caddy):
     assert logged("/livekit/rtc?eyJ.a.b&x=1") == "/livekit/rtc?REDACTED&x=REDACTED"
     assert logged("/x?=v&tok") == "/x?=REDACTED&REDACTED"
     assert logged("https://h.example/capture/tok-1?search=K") == "https://h.example/capture/REDACTED?search=REDACTED"
-    # Refresh, as Next.js sends it with a 308.
-    assert logged("0;url=/capture/tok-1") == "0;url=/capture/REDACTED"
-    assert logged("0;url=/login?next=%2Fcapture%2Ftok-1") == "0;url=/login?next=REDACTED"
     for path in ("/capture/", "/api/capture/", "/doctor-onboarding/", "/api/doctor-onboarding/"):
         assert logged(f"{path}tok-123") == f"{path}REDACTED", path
     assert logged("/api/patients/42") == "/api/patients/42"
 
     # Every path, in the api or the app, that takes a secret in a segment
     # (named like token, code, secret, key or password) comes out hidden:
-    # any router in the api, and the app's pages and route handlers,
-    # catch-all segments included.
+    # the api's routes as its OpenAPI schema lists them (Caddy serves it
+    # under /api), and the app's pages and route handlers, catch-all
+    # segments included. A route left out of the schema takes no path
+    # parameter, so it can't carry one.
+    from app.main import app as api
+
     secret = re.compile(r"token|code|secret|key|password", re.IGNORECASE)
-    paths = []
-    for module in (ROOT / "backend/app/routers").glob("*.py"):
-        text = module.read_text()
-        prefixes = dict(re.findall(r'(\w+)\s*=\s*APIRouter\([^)]*?prefix="([^"]*)"', text, re.S))
-        routes = re.findall(r'@(\w+)\.(?:get|post|put|patch|delete|api_route|websocket)\(\s*"([^"]*)"', text)
-        assert routes or not prefixes, module.name
-        for router, route in routes:
-            if any(secret.search(param) for param in re.findall(r"\{(\w+)", route)):
-                paths.append("/api" + prefixes[router] + route)
+    paths = [
+        "/api" + path
+        for path in api.openapi()["paths"]
+        if any(secret.search(param) for param in re.findall(r"\{(\w+)", path))
+    ]
+    for module in (ROOT / "backend/app").rglob("*.py"):
+        for path in re.findall(r'@\w+\.\w+\(\s*"([^"]*)"[^)]*include_in_schema=False', module.read_text()):
+            assert "{" not in path, (module.name, path)
     app = ROOT / "frontend/src/app"
-    for page in [*app.rglob("page.tsx"), *app.rglob("route.ts")]:
+    for page in app.rglob("*"):
+        if page.stem not in ("page", "route") or page.suffix not in (".tsx", ".ts", ".jsx", ".js", ".mdx"):
+            continue
         segments = [
             re.sub(r"^\[+(?:\.\.\.)?(\w+)\]+$", r"{\1}", s)
             for s in page.parent.relative_to(app).parts
