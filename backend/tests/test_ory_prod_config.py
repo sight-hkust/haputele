@@ -670,11 +670,17 @@ def test_caddy_logs_hide_secrets_in_urls(caddy):
     pattern = group_vars["caddy_log_redact"]
     fields = [
         f'{field} regexp "{pattern}" "${{1}}${{2}}${{3}}REDACTED"'
-        for field in ("request>uri", "request>headers>Referer", "request>headers>Next-Url", "resp_headers>Location")
+        for field in (
+            "request>uri",
+            "request>headers>Referer",
+            "request>headers>Next-Url",
+            "resp_headers>Location",
+            "resp_headers>Refresh",
+        )
     ] + [
         f"request>headers>{header} delete"
         for header in ("Next-Router-State-Tree", "X-Csrf-Token", "Svix-Signature", "X-Kratos-Webhook-Secret")
-    ]
+    ] + ["resp_headers>Content-Disposition delete"]
     default_log = prod[prod.index("\tlog default {") : prod.index("\n\t}", prod.index("\tlog default {"))]
     access_log = prod[prod.index("\tlog {") : prod.index("\n\t}", prod.index("\tlog {"))]
     for name, block in (("default", default_log), ("access", access_log)):
@@ -695,24 +701,36 @@ def test_caddy_logs_hide_secrets_in_urls(caddy):
     assert logged("/livekit/rtc?eyJ.a.b&x=1") == "/livekit/rtc?REDACTED&x=REDACTED"
     assert logged("/x?=v&tok") == "/x?=REDACTED&REDACTED"
     assert logged("https://h.example/capture/tok-1?search=K") == "https://h.example/capture/REDACTED?search=REDACTED"
+    # Refresh, as Next.js sends it with a 308.
+    assert logged("0;url=/capture/tok-1") == "0;url=/capture/REDACTED"
+    assert logged("0;url=/login?next=%2Fcapture%2Ftok-1") == "0;url=/login?next=REDACTED"
     for path in ("/capture/", "/api/capture/", "/doctor-onboarding/", "/api/doctor-onboarding/"):
         assert logged(f"{path}tok-123") == f"{path}REDACTED", path
     assert logged("/api/patients/42") == "/api/patients/42"
 
     # Every path, in the api or the app, that takes a secret in a segment
-    # (named like token, code, secret, key or password) comes out hidden.
+    # (named like token, code, secret, key or password) comes out hidden:
+    # any router in the api, and the app's pages and route handlers,
+    # catch-all segments included.
     secret = re.compile(r"token|code|secret|key|password", re.IGNORECASE)
     paths = []
-    for router in (ROOT / "backend/app/routers").glob("*.py"):
-        text = router.read_text()
-        prefix = re.search(r'APIRouter\([^)]*prefix="([^"]*)"', text)
-        for route in re.findall(r'@router\.\w+\(\s*"([^"]*)"', text):
-            if any(secret.search(p) for p in re.findall(r"\{(\w+)", route)):
-                paths.append("/api" + (prefix.group(1) if prefix else "") + route)
-    for page in (ROOT / "frontend/src/app").rglob("page.tsx"):
-        segments = [s for s in page.parent.relative_to(ROOT / "frontend/src/app").parts if not s.startswith("(")]
-        if any(s.startswith("[") and secret.search(s) for s in segments):
-            paths.append("/" + "/".join(segments).replace("[", "{").replace("]", "}"))
+    for module in (ROOT / "backend/app/routers").glob("*.py"):
+        text = module.read_text()
+        prefixes = dict(re.findall(r'(\w+)\s*=\s*APIRouter\([^)]*?prefix="([^"]*)"', text, re.S))
+        routes = re.findall(r'@(\w+)\.(?:get|post|put|patch|delete|api_route|websocket)\(\s*"([^"]*)"', text)
+        assert routes or not prefixes, module.name
+        for router, route in routes:
+            if any(secret.search(param) for param in re.findall(r"\{(\w+)", route)):
+                paths.append("/api" + prefixes[router] + route)
+    app = ROOT / "frontend/src/app"
+    for page in [*app.rglob("page.tsx"), *app.rglob("route.ts")]:
+        segments = [
+            re.sub(r"^\[+(?:\.\.\.)?(\w+)\]+$", r"{\1}", s)
+            for s in page.parent.relative_to(app).parts
+            if not s.startswith(("(", "@"))
+        ]
+        if any(secret.search(param) for s in segments for param in re.findall(r"^\{(\w+)\}$", s)):
+            paths.append("/" + "/".join(segments))
     assert len(paths) >= 4, paths
     for path in paths:
         sample = re.sub(r"\{(\w+)\}", lambda m: "S3CRET" if secret.search(m.group(1)) else "1", path)
@@ -729,19 +747,24 @@ def _tasks(items):
 
 
 def test_caddy_is_checked_with_its_image_on_every_deploy():
-    """The template's validate runs only when the Caddyfile changes, so an
-    unchanged Caddyfile is checked with the image on its own (#239's
-    review): a new docker_image_caddy, or one without the rate-limit
-    module, stops the deploy before `up` recreates Caddy with it."""
+    """The template's validate runs only when the Caddyfile changes, and
+    with the image cached before the pull. So the Caddyfile is checked
+    again with the image just pulled, on every deploy, before `up`
+    recreates Caddy (#239's reviews): a new docker_image_caddy, a tag CI
+    moved, or an image without the rate-limit module stops the deploy."""
     play = yaml.safe_load((DEPLOY / "ansible/playbook.yml").read_text())[0]
     tasks = list(_tasks(play["tasks"]))
     names = [task.get("name") for task in tasks]
     render = tasks[names.index("Render Caddyfile")]
-    check = tasks[names.index("Check the unchanged Caddyfile with the Caddy image")]
+    check_name = "Check the Caddyfile with the pulled Caddy image"
+    check = tasks[names.index(check_name)]
     validate = render["ansible.builtin.template"]["validate"]
     assert "{{ docker_image_caddy }}" in validate
     assert check["ansible.builtin.command"]["cmd"] == validate.replace("%s", "{{ app_dir }}/Caddyfile")
-    assert check["when"] == "not caddyfile.changed"
+    assert "when" not in check
     assert check["changed_when"] is False
-    assert names.index("Render Caddyfile") < names.index("Check the unchanged Caddyfile with the Caddy image")
-    assert names.index("Check the unchanged Caddyfile with the Caddy image") < names.index("Bring the stack up")
+    order = [names.index(n) for n in ("Render Caddyfile", "Pull latest images", check_name, "Bring the stack up")]
+    assert order == sorted(order)
+    # Nothing between the pull and the check starts Caddy.
+    between = tasks[names.index("Pull latest images") + 1 : names.index(check_name)]
+    assert between == []
