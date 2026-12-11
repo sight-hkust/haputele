@@ -224,10 +224,13 @@
             - oidc.jsonnet
           register: kratos_files
 
-        # Checked with the image that will serve it before it replaces the
-        # live file: stock Caddy lacks the rate-limit module (#235), and a
-        # Caddyfile it refuses would take the site down when `up` recreates
-        # Caddy. The deploy stops here instead, with the old Caddy serving.
+        # Checked before it replaces the live file, with the image cached
+        # under docker_image_caddy: stock Caddy lacks the rate-limit module
+        # (#235), and a Caddyfile it refuses would take the site down when
+        # `up` recreates Caddy. The deploy stops here instead, with the old
+        # Caddy serving. The image `up` runs is checked after the pull. (A
+        # tag CI moves can stop the deploy here until the host pulls it, so
+        # pin a sha- tag.)
         - name: Render Caddyfile
           ansible.builtin.template:
             src: Caddyfile.j2

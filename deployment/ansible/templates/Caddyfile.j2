@@ -9,33 +9,25 @@
 # Needs the Caddy build with the rate-limit module (deployment/caddy/, #235);
 # stock Caddy refuses `rate_limit`.
 {#
-  What every log hides (#240, #239's review). Caddy already leaves out
-  cookies and Authorization; the app's CSRF token, Resend's webhook
-  signature and Kratos's webhook secret go too, and so does a download's
-  Content-Disposition, which carries the uploaded file's own name. URLs carry secrets and
-  health data as well: OAuth2
-  codes and verifiers, LiveKit's access_token, patient searches, and the
-  capture and doctor-onboarding links' tokens, which are in the path. They
-  reach the log in the request's URL, in its Referer (the page it came
-  from), in Next.js's Next-Url and Next-Router-State-Tree, and in a
-  redirect's Location and Refresh (Next.js sends `0;url=<path>` with its
-  308s). So every query value is replaced (the keys stay, for
-  debugging), and so are those two paths' tokens (caddy_log_redact). Verified
-  on Caddy v2.11.9, header arrays included.
+  What the logs keep (#240, #239's reviews). Headers carry secrets and
+  health data: the CSRF token, webhook signatures, Next.js's copies of the
+  page URL (Referer, Next-Url, Next-Router-State-Tree, Refresh), a
+  download's file name (Content-Disposition). A list of headers to hide
+  missed one after another, so both logs drop every header, and the access
+  log adds back the few it needs, by name (log_append, in the site). URLs
+  carry OAuth2 codes and verifiers, LiveKit's access_token, patient
+  searches, and the capture and doctor-onboarding links' tokens, in the
+  path: so every query value is replaced (the keys stay, for debugging),
+  and so are those two paths' tokens (caddy_log_redact), in the URL and in
+  the Location kept. Verified on Caddy v2.11.9.
 #}
 {% set log_filter %}
 		format filter {
 			wrap json
 			request>uri regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
-			request>headers>Referer regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
-			request>headers>Next-Url regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
-			request>headers>Next-Router-State-Tree delete
-			request>headers>X-Csrf-Token delete
-			request>headers>Svix-Signature delete
-			request>headers>X-Kratos-Webhook-Secret delete
-			resp_headers>Location regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
-			resp_headers>Refresh regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
-			resp_headers>Content-Disposition delete
+			request>headers delete
+			resp_headers delete
+			location regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
 		}
 {%- endset %}
 {
@@ -55,11 +47,17 @@
 {{ domain }} {
 	# JSON access logs, to the host's journal (#240): every request, so a
 	# 429 and the client it refused are on record (plan §8.7). What they
-	# hide is above, with the filter.
+	# keep is above, with the filter; these are the headers they keep.
 	log {
 		output stdout
 {{ log_filter }}
 	}
+	log_append user_agent {http.request.header.User-Agent}
+	log_append origin {http.request.header.Origin}
+	log_append sec_fetch_site {http.request.header.Sec-Fetch-Site}
+	log_append request_id {http.response.header.X-Request-Id}
+	log_append retry_after {http.response.header.Retry-After}
+	log_append location {http.response.header.Location}
 
 	# Kratos and Hydra are served on this origin, under /.ory/ (plan §2.7),
 	# as Phase 0 verified (ory/spikes/subpath/). Kratos has no rate limits
