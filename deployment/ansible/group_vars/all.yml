@@ -64,11 +64,12 @@ AUTH_EVENTS_RETENTION_DAYS: "365"
 journald_max_retention: 90day
 journald_max_use: 2G
 
-# What Caddy's access log hides in each URL (Caddyfile.j2): group 1 is a
-# query key, so its value goes; group 2 is the capture or doctor-onboarding
-# path before its token, so the token goes. Keep in step with any new route
-# that takes a token in its path.
-caddy_log_redact: '([?&][^=&]+=)[^&]*|(/(?:api/)?(?:capture|doctor-onboarding)/)[^/?]+'
+# What Caddy's logs hide in a URL (Caddyfile.j2), and keep:
+#   1: a query key and its `=`; its value goes;
+#   2: the capture or doctor-onboarding path before its token; the token goes;
+#   3: the `?` or `&` before a query item with no `=`; the item goes.
+# test_ory_prod_config.py checks every route whose path takes a secret.
+caddy_log_redact: '([?&][^=&]*=)[^&]*|(/(?:api/)?(?:capture|doctor-onboarding)/)[^/?]+|([?&])[^=&]+'
 
 # Caddy's limits on Kratos's POSTs, per minute (Caddyfile.j2, plan §3.7,
 # #239). Per client address, except recovery_all, which caps recovery

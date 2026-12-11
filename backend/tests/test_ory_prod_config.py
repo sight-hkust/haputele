@@ -13,7 +13,6 @@ secrets and settings the templates use.
 Reads files outside backend/, so it skips where only backend/ is present
 (the image).
 """
-import os
 import re
 from pathlib import Path
 
@@ -660,33 +659,58 @@ def test_dev_sso_is_opt_in_and_never_registers(compose):
     assert provider["issuer_url"].startswith(f"http://localhost:{port}/")
 
 
-def test_caddy_access_log_hides_secrets_in_urls(caddy):
-    """Every query value, and the capture and doctor-onboarding links'
-    path tokens, are replaced in the access log, in the request and in
-    redirects (#239's review): OAuth2 codes, LiveKit's access_token and
-    patient searches would otherwise sit in the journal for 90 days."""
+def test_caddy_logs_hide_secrets_in_urls(caddy):
+    """Both of Caddy's logs, the access log and its own (which writes a
+    failed request whole), hide every query value and the capture and
+    doctor-onboarding links' path tokens: in the URL, the Referer, Next.js's
+    Next-Url, and a redirect's Location (#239's review). OAuth2 codes,
+    LiveKit's access_token and patient searches would otherwise sit in the
+    journal for 90 days."""
     prod, _, group_vars = caddy
     pattern = group_vars["caddy_log_redact"]
-    for field in ("request>uri", "resp_headers>Location"):
-        assert f'{field} regexp "{pattern}" "${{1}}${{2}}REDACTED"' in prod, field
+    fields = [
+        f'{field} regexp "{pattern}" "${{1}}${{2}}${{3}}REDACTED"'
+        for field in ("request>uri", "request>headers>Referer", "request>headers>Next-Url", "resp_headers>Location")
+    ] + ["request>headers>Next-Router-State-Tree delete"]
+    default_log = prod[prod.index("\tlog default {") : prod.index("\n\t}", prod.index("\tlog default {"))]
+    access_log = prod[prod.index("\tlog {") : prod.index("\n\t}", prod.index("\tlog {"))]
+    for name, block in (("default", default_log), ("access", access_log)):
+        assert "wrap json" in block, name
+        for field in fields:
+            assert field in block, (name, field)
+
     redact = re.compile(pattern)
 
     def logged(uri: str) -> str:
-        return redact.sub(lambda m: (m.group(1) or "") + (m.group(2) or "") + "REDACTED", uri)
+        return redact.sub(lambda m: "".join(g or "" for g in m.groups()) + "REDACTED", uri)
 
     assert logged("/livekit/rtc?access_token=eyJ.a.b&auto_subscribe=1") == (
         "/livekit/rtc?access_token=REDACTED&auto_subscribe=REDACTED"
     )
     assert logged("/api/patients?search=Kamala%20Silva") == "/api/patients?search=REDACTED"
     assert logged("/api/auth/callback?code=c&state=s") == "/api/auth/callback?code=REDACTED&state=REDACTED"
+    assert logged("/livekit/rtc?eyJ.a.b&x=1") == "/livekit/rtc?REDACTED&x=REDACTED"
+    assert logged("/x?=v&tok") == "/x?=REDACTED&REDACTED"
+    assert logged("https://h.example/capture/tok-1?search=K") == "https://h.example/capture/REDACTED?search=REDACTED"
     for path in ("/capture/", "/api/capture/", "/doctor-onboarding/", "/api/doctor-onboarding/"):
         assert logged(f"{path}tok-123") == f"{path}REDACTED", path
     assert logged("/api/patients/42") == "/api/patients/42"
-    # Every route that takes a token in its path is covered.
-    routers = ROOT / "backend/app/routers"
-    tokened = {
-        re.search(r'prefix="(/[^"]+)"', (routers / f).read_text()).group(1)
-        for f in os.listdir(routers)
-        if f.endswith(".py") and re.search(r'@router\.\w+\("/\{token\}', (routers / f).read_text())
-    }
-    assert tokened == {"/capture", "/doctor-onboarding"}
+
+    # Every path, in the api or the app, that takes a secret in a segment
+    # (named like token, code, secret, key or password) comes out hidden.
+    secret = re.compile(r"token|code|secret|key|password", re.IGNORECASE)
+    paths = []
+    for router in (ROOT / "backend/app/routers").glob("*.py"):
+        text = router.read_text()
+        prefix = re.search(r'APIRouter\([^)]*prefix="([^"]*)"', text)
+        for route in re.findall(r'@router\.\w+\(\s*"([^"]*)"', text):
+            if any(secret.search(p) for p in re.findall(r"\{(\w+)", route)):
+                paths.append("/api" + (prefix.group(1) if prefix else "") + route)
+    for page in (ROOT / "frontend/src/app").rglob("page.tsx"):
+        segments = [s for s in page.parent.relative_to(ROOT / "frontend/src/app").parts if not s.startswith("(")]
+        if any(s.startswith("[") and secret.search(s) for s in segments):
+            paths.append("/" + "/".join(segments).replace("[", "{").replace("]", "}"))
+    assert len(paths) >= 4, paths
+    for path in paths:
+        sample = re.sub(r"\{(\w+)\}", lambda m: "S3CRET" if secret.search(m.group(1)) else "1", path)
+        assert "S3CRET" not in logged(sample), path
