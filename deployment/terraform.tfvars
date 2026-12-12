@@ -22,5 +22,4 @@ docker_image_frontend = "ghcr.io/sight-hkust/haputele-frontend:2611.0.0"
 # :sha-<commit> of the build that landed a change there. Before the first pin:
 # the VM pulls without logging in, and GHCR creates a new package private, so
 # make ghcr.io/sight-hkust/haputele-caddy public (package settings) and check
-# the tag is listed. Unset, it runs stock caddy:2-alpine (variables.tf), which
-# lacks the rate-limit module.
+# the tag is listed. The Ory deployment requires this pin at plan time.

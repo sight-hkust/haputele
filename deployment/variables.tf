@@ -11,9 +11,14 @@ variable "docker_image_frontend" {
 }
 
 variable "docker_image_caddy" {
-  description = "Docker image for Caddy. Pin a ghcr.io/sight-hkust/haputele-caddy tag (deployment/caddy/, built by CI) once one exists: it adds the rate-limit module the Ory routes need (#235). Until then the default is the stock image, floating within Caddy 2 so patches still arrive; it lacks the module."
+  description = "Pin the published Caddy build with the rate-limit module in terraform.tfvars before Ory cutover."
   type        = string
-  default     = "caddy:2-alpine"
+  default     = ""
+
+  validation {
+    condition     = can(regex("^ghcr[.]io/sight-hkust/haputele-caddy(:sha-[0-9a-f]{7,40}|:[0-9]+[.][0-9]+[.][0-9]+|@sha256:[0-9a-f]{64})$", var.docker_image_caddy))
+    error_message = "Pin a published haputele-caddy SHA tag, release or digest in terraform.tfvars. See docs/runbooks/ory-cutover.md section 1.1."
+  }
 }
 
 variable "postgres_db" {

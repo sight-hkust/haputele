@@ -698,9 +698,12 @@ def test_caddy_logs_keep_no_header_and_no_secret_in_urls(caddy):
     assert logged("/api/auth/callback?code=c&state=s") == "/api/auth/callback?code=REDACTED&state=REDACTED"
     assert logged("/livekit/rtc?eyJ.a.b&x=1") == "/livekit/rtc?REDACTED&x=REDACTED"
     assert logged("/x?=v&tok") == "/x?=REDACTED&REDACTED"
-    assert logged("https://h.example/capture/tok-1?search=K") == "https://h.example/capture/REDACTED?search=REDACTED"
+    assert logged("https://h.example/capture/tok-1?search=K") == "REDACTED?search=REDACTED"
     for path in ("/capture/", "/api/capture/", "/doctor-onboarding/", "/api/doctor-onboarding/"):
         assert logged(f"{path}tok-123") == f"{path}REDACTED", path
+        for raw in (path + "/tok-123", path.replace("c", "%63") + "tok-123",
+                    path + "./tok-123", path + "unused/../tok-123", path + "%2Ftok-123"):
+            assert logged(raw + "?code=secret") == "REDACTED?code=REDACTED", raw
     assert logged("/api/patients/42") == "/api/patients/42"
 
     # Every path, in the api or the app, that takes a secret in a segment
@@ -785,3 +788,18 @@ def test_caddy_is_checked_with_its_image_on_every_deploy():
     # Nothing between the pull and the check starts Caddy.
     between = tasks[names.index("Pull latest images") + 1 : names.index(check_name)]
     assert between == []
+
+
+def test_caddy_uses_the_same_image_for_validation_and_compose(compose):
+    _, prod = compose
+    assert prod["services"]["caddy"]["image"] == "${DOCKER_IMAGE_CADDY}"
+    assert "DOCKER_IMAGE_CADDY={{ docker_image_caddy }}" in (TEMPLATES / "env.j2").read_text()
+    assert re.search(r"docker_image_caddy\s*= var.docker_image_caddy", (DEPLOY / "locals.tf").read_text())
+
+
+def test_postgres_password_is_synced_before_ory_initialization():
+    play = yaml.safe_load((DEPLOY / "ansible/playbook.yml").read_text())[0]
+    names = [task["name"] for task in _tasks(play["tasks"])]
+    assert (names.index("Start the database")
+            < names.index("Keep the database password in step with .env")
+            < names.index("Create the app, kratos and hydra roles and databases"))
