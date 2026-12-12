@@ -48,7 +48,7 @@
     "@kubb/plugin-ts": "^6.0.8",
     "@storybook/addon-a11y": "10.6.7",
     "@storybook/addon-docs": "10.6.7",
-    "@storybook/nextjs-vite": "10.6.7",
+    "@storybook/nextjs-vite": "11.0.3",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
