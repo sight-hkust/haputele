@@ -101,9 +101,11 @@ def test_recovery_by_email_ends_other_sessions(healthworker, browsers, mail):
     and in the app (§2.3)."""
     elsewhere = signed_in(browsers, healthworker)
     assert elsewhere.me().status_code == 200
+    assert elsewhere.kratos_session_alive()
     new = password()
     browsers().recover(healthworker.email, new, mail)
     assert eventually(lambda: elsewhere.me().status_code == 401)
+    assert eventually(lambda: not elsewhere.kratos_session_alive())
     assert browsers().sign_in(healthworker.email, healthworker.password).kratos_status == 400
     again = browsers()
     assert again.sign_in(healthworker.email, new).error is None
@@ -125,7 +127,10 @@ def test_disabling_an_account_ends_its_session(admin, healthworker, browsers):
     assert refused.kratos_status == 401 or refused.error == "account_disabled", refused
     r = manager.api("POST", f"/accounts/{healthworker.username}/enable")
     assert r.status_code == 200, r.text
-    assert browsers().sign_in(healthworker.email, healthworker.password).error is None
+    restored = signed_in(browsers, healthworker)
+    me = restored.me()
+    assert me.status_code == 200, me.text
+    assert me.json() == {"username": healthworker.username, "role": "healthworker"}
 
 
 def test_sign_out_ends_the_kratos_session(healthworker, browsers):

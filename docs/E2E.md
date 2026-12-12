@@ -66,7 +66,7 @@ pytest contract   # or: pytest browser, or pytest for both
   `contract/`'s `test_first_run_setup` checks that.
 - **They won't take over your dev sys-admin.** The emergency command
   replaces the sys-admin's password and email, so the suite does it only to
-  a sys-admin an earlier run made (an `@e2e.example` address), and stops
+  a generated `sysadmin+<six hex digits>-<number>@e2e.example` address, and stops
   otherwise. Set `E2E_RESET_SYSADMIN=1` to allow it on a throwaway stack.
 - **Name a new test file differently from every file in the other
   suite**: pytest imports them by name, so `pytest` with both suites stops
