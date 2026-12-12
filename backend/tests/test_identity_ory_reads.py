@@ -3,8 +3,10 @@
 The webhook reads an identity back rather than trusting the payload, and
 the reconcile job lists every identity with its password's `updated_at`.
 The shapes were confirmed against Kratos v26.2.0 [verified-live, #222]:
-the list needs `include_credential=password` to carry credentials at all,
-and pages through the `Link` header (keyset pagination). No database.
+the list carries credentials only when `include_credential` names a type,
+and pages through the `Link` header (keyset pagination). Naming `password`
+would also return every password hash, so it names `code` (#276). No
+database.
 """
 import uuid
 from datetime import datetime, timezone
@@ -89,19 +91,20 @@ def test_get_reports_kratos_trouble_as_unavailable(response):
 # ── list_all ─────────────────────────────────────────────────────────
 
 
-def test_list_all_asks_for_password_credentials():
+def test_list_all_asks_for_credentials_but_never_password_hashes():
     rec = Recorder(httpx.Response(200, json=[_identity(password_at="2026-12-02T09:30:00Z")]))
     [record] = list(provider(rec).list_all())
     url = rec.requests[0].url
     assert url.path == "/admin/identities"
-    assert url.params["include_credential"] == "password"
+    # `password` would bring every hashed_password with it (#276).
+    assert url.params.get_list("include_credential") == ["code"]
     assert int(url.params["page_size"]) > 0
     assert record.password_updated_at == datetime(2026, 12, 2, 9, 30, tzinfo=timezone.utc)
 
 
 def test_list_all_follows_the_link_header_to_the_last_page():
     a, b, c = (uuid.uuid4() for _ in range(3))
-    next_page = f"{KRATOS}/admin/identities?include_credential=password&page_size=2&page_token=abc"
+    next_page = f"{KRATOS}/admin/identities?include_credential=code&page_size=2&page_token=abc"
     rec = Recorder(
         httpx.Response(
             200, json=[_identity(a), _identity(b)],
@@ -158,3 +161,17 @@ def test_an_identity_without_a_password_credential_has_no_timestamp():
 def test_list_all_reports_kratos_trouble_as_unavailable(response):
     with pytest.raises(IdentityUnavailable):
         list(provider(Recorder(response)).list_all())
+
+
+# ── find_by_email ────────────────────────────────────────────────────
+
+
+def test_find_by_email_never_asks_for_password_hashes():
+    rec = Recorder(httpx.Response(200, json=[_identity(password_at="2026-12-02T09:30:00Z")]))
+    record = provider(rec).find_by_email("nimal@example.org")
+    url = rec.requests[0].url
+    assert url.params["credentials_identifier"] == "nimal@example.org"
+    # `password` would bring the hashed_password with it (#276).
+    assert url.params.get_list("include_credential") == ["code"]
+    assert record is not None
+    assert record.password_updated_at == datetime(2026, 12, 2, 9, 30, tzinfo=timezone.utc)

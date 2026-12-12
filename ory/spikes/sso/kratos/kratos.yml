@@ -1,0 +1,77 @@
+# SSO-1 spike only (plan §9). The dev config's shape, plus the OIDC method
+# with one institution, `clinic-a`, served by the mock IdP.
+serve:
+  public:
+    base_url: http://kratos:4433/
+  admin:
+    base_url: http://kratos:4434/
+
+oauth2_provider:
+  url: http://hydra:4445
+  override_return_to: true
+
+identity:
+  default_schema_id: staff
+  schemas:
+    - id: staff
+      url: file:///etc/config/kratos/identity.schema.json
+
+selfservice:
+  default_browser_return_url: http://app.test/
+  allowed_return_urls:
+    - http://app.test
+    - http://hydra:4444
+  methods:
+    password:
+      enabled: true
+    code:
+      enabled: true
+    profile:
+      enabled: false
+    link:
+      enabled: false
+    oidc:
+      enabled: true
+      config:
+        providers:
+          - id: clinic-a
+            provider: generic
+            label: Clinic A
+            client_id: haputele
+            client_secret: spike-only-client-secret
+            issuer_url: http://idp:8080/clinic-a
+            mapper_url: file:///etc/config/kratos/oidc.jsonnet
+            scope: [openid, email]
+            # PROVIDERS-B (the hot-reload check adds a provider here)
+  flows:
+    login:
+      ui_url: http://app.test/login
+    registration:
+      enabled: false
+    settings:
+      ui_url: http://app.test/settings
+      privileged_session_max_age: 5m
+    recovery:
+      enabled: true
+      use: code
+      ui_url: http://app.test/recovery
+    verification:
+      enabled: false
+    error:
+      ui_url: http://app.test/error
+
+session:
+  lifespan: 8h
+
+secrets:
+  cookie: [spike-only-kratos-cookie-secret-01]
+  cipher: [spike-only-32-char-cipher-secret]
+  default: [spike-only-kratos-default-secret-1]
+
+courier:
+  smtp:
+    connection_uri: smtp://localhost:1025/?disable_starttls=true
+
+log:
+  level: info
+  format: text

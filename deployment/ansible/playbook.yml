@@ -210,7 +210,8 @@
           register: ory_config
 
         # The same files dev mounts, from ory/kratos/ at the repo root.
-        - name: Copy Kratos's identity schema and mail template
+        # oidc.jsonnet is the SSO providers' mapper (kratos.yml.j2, #264).
+        - name: Copy Kratos's identity schema, mail template and SSO mapper
           ansible.builtin.copy:
             src: "{{ playbook_dir }}/../../ory/kratos/{{ item }}"
             dest: "{{ app_dir }}/ory/kratos/{{ item }}"
@@ -220,6 +221,7 @@
           loop:
             - identity.schema.json
             - courier.jsonnet
+            - oidc.jsonnet
           register: kratos_files
 
         # Checked before it replaces the live file, with the image cached

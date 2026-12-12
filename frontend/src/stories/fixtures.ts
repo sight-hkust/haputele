@@ -9,6 +9,7 @@ import type {
   Consent,
   Consultation,
   Doctor,
+  Institution,
   Patient,
   PatientHistory,
   Preconsult,
@@ -200,6 +201,33 @@ export const systemConfig: SystemConfig = {
   exportTimezone: "Asia/Colombo",
   masterConsentVersion: "demo-v1",
 };
+// Institutions (#261): one whose provider the server has, one whose it
+// doesn't yet.
+export const institutions: Institution[] = [
+  {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    name: "Demo General Hospital",
+    slug: "demo-general-hospital",
+    emailDomains: ["example.test"],
+    kratosProviders: [{ id: "demo-general", status: "configured" }],
+    ssoRequired: false,
+    accountCount: 2,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  },
+  {
+    id: "00000000-0000-4000-8000-0000000000a2",
+    name: "Demo Teaching Hospital",
+    slug: "demo-teaching-hospital",
+    emailDomains: ["teaching.example.test"],
+    kratosProviders: [{ id: "demo-teaching", status: "not_configured" }],
+    ssoRequired: false,
+    accountCount: 0,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  },
+];
+const demoGeneral = { id: institutions[0].id, name: institutions[0].name };
 export const accounts: AccountRosterEntry[] = [
   {
     username: "demo.admin",
@@ -211,6 +239,7 @@ export const accounts: AccountRosterEntry[] = [
     manageable: true,
     doctorActive: null,
     doctorId: null,
+    institution: demoGeneral,
   },
   {
     username: "demo.healthworker",
@@ -223,6 +252,7 @@ export const accounts: AccountRosterEntry[] = [
     manageable: true,
     doctorActive: null,
     doctorId: null,
+    institution: null,
   },
   {
     username: "demo.doctor",
@@ -234,6 +264,7 @@ export const accounts: AccountRosterEntry[] = [
     manageable: false,
     doctorActive: true,
     doctorId: 1,
+    institution: demoGeneral,
   },
 ];
 export const demoImage = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400"><rect width="640" height="400" fill="#f1f5f9"/><text x="32" y="64" font-family="sans-serif" font-size="24" fill="#0f172a">HapuTele synthetic report</text><text x="32" y="112" font-family="sans-serif" font-size="18" fill="#475569">Storybook illustration only. No patient data.</text></svg>`;

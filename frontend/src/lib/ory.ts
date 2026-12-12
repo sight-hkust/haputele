@@ -82,6 +82,17 @@ export async function kratosFailure(err: unknown): Promise<KratosFailure> {
   return { status: 0, body: null };
 }
 
+/**
+ * What to say when a submit to Kratos failed without a flow or error Kratos
+ * explains: no answer at all, Caddy's rate limit (429, plan §3.7), or
+ * anything else.
+ */
+export function submitFailureMessage(status: number): string {
+  if (status === 0) return explainError("network_error");
+  if (status === 429) return explainError("too_many_attempts");
+  return explainError("request_failed");
+}
+
 type KratosErrorBody = {
   error?: { id?: string; reason?: string; message?: string };
   redirect_browser_to?: string;
@@ -135,6 +146,15 @@ export function hasNode(ui: UiContainer, name: string): boolean {
   return ui.nodes.some(
     (node) => (node.attributes as { name?: unknown }).name === name && node.type === "input",
   );
+}
+
+/** The value of the flow's input `name` (the email, the CSRF token), or "". */
+export function nodeValue(ui: UiContainer, name: string): string {
+  for (const node of ui.nodes) {
+    const attrs = node.attributes as { name?: unknown; value?: unknown };
+    if (attrs.name === name && typeof attrs.value === "string") return attrs.value;
+  }
+  return "";
 }
 
 /** `ui` with the empty input `name` filled in with `value`. */

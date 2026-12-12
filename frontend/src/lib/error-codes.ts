@@ -106,6 +106,25 @@ const MESSAGES: Record<string, string> = {
   // The identity service (Kratos, #220) didn't answer. Nothing was changed.
   identity_unavailable:
     "The sign-in service isn't responding, so nothing was changed. Try again in a moment.",
+  // Signing in with an institution (#262). The callback refuses with
+  // sso_required (and the institution's slug, when the page can name it).
+  sso_required:
+    "Your institution asks you to sign in with your institution account, not your HapuTele password. Sign in again and choose your institution. If it keeps happening, ask your administrator.",
+  // Kratos's 4000001 after an institution sign-in nobody has linked yet.
+  sso_not_linked:
+    "Your institution account isn't linked yet. Sign in with your email and password, then link it under Account security, or ask your administrator.",
+  sso_institutions_unavailable: "Couldn't load the institutions. Try again in a moment.",
+  // The callback: an institution link the app hasn't accepted (#262).
+  sso_link_unrecognised:
+    "Your institution sign-in has changed. Ask your administrator to reset it.",
+  // The callback: the institution requires its own sign-in, and the account
+  // hasn't linked its institution account yet (#263). The page names the
+  // institution when it can.
+  sso_link_needed:
+    "Your institution asks you to sign in with your institution account, and yours isn't linked yet. To link it, enter your password once more, then sign in with your institution account.",
+  // Account security couldn't find out the account's institution (#263).
+  sso_institution_unavailable:
+    "Couldn't load your institution sign-in. Reload the page to try again.",
   doctor_already_approved:
     "This doctor is already approved. Use deactivate instead if you want to disable them.",
   doctor_not_rejected: "This action only applies to rejected doctors.",
@@ -123,8 +142,35 @@ const MESSAGES: Record<string, string> = {
     "Only admin and healthworker accounts can be managed here. Doctors are managed from the admin console.",
   account_in_use:
     "This account has records attached to it and can't be deleted. Disable it instead to block sign-in while keeping its history.",
+  // Institutions (#261, backend/app/services/institutions.py). The ones that
+  // name a domain, a provider or another institution are filled in by
+  // institutionErrorText in components/sysadmin/institutions.tsx.
+  institution_not_found: "That institution no longer exists. Reload the page and try again.",
+  institution_name_required: "Enter the institution's name.",
+  institution_name_too_long: "That name is too long. Use at most 200 characters.",
+  institution_name_taken: "Another institution already has that name.",
+  institution_slug_invalid:
+    "The short name can only use lowercase letters and numbers, with hyphens between them.",
+  institution_slug_taken: "Another institution already uses that short name.",
+  institution_domain_invalid: "One of the email domains isn't valid. Use a domain like clinic.lk.",
+  institution_domain_taken: "One of these email domains already belongs to another institution.",
+  institution_provider_invalid:
+    "One of the sign-in provider IDs isn't valid. Use lowercase letters and numbers, with hyphens between them, as in the server's settings.",
+  institution_provider_taken:
+    "One of these sign-in providers already belongs to another institution.",
+  institution_sso_needs_provider:
+    "Add a sign-in provider before requiring sign-in with the institution.",
+  institution_in_use:
+    "Accounts still belong to this institution, so it can't be deleted. Move them to another institution, or to none, first.",
+  institution_not_for_sysadmin:
+    "The sys-admin account can't belong to an institution. It always signs in with its password.",
   network_error: "Couldn't reach the server. Check your connection and try again.",
   request_failed: "Something went wrong. Try again.",
+  // Caddy's rate limits on sign-in, recovery and password changes (plan §3.7).
+  // Not "you": a clinic shares one address, and recovery also has a limit
+  // across everyone, so the attempts may not be this person's.
+  too_many_attempts:
+    "Too many attempts right now. Wait a minute, then try again. If it keeps happening, tell your administrator.",
   // Generic server-side errors — shown when the backend doesn't return a
   // recognisable domain code (e.g. unhandled exception or schema mismatch).
   internal_error: "Something went wrong on the server. Try again in a moment.",
