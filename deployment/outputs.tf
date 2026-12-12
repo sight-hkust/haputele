@@ -19,3 +19,13 @@ output "ssh_private_key" {
 output "ansible_extra_vars" {
   value = jsonencode(local.ansible_extra_vars)
 }
+
+# The secrets, as ansible-vault ciphertext (vault.tf). CI writes it out with
+# `terraform output -raw vault_ciphertext > vault.yml` and the playbook
+# decrypts it on the runner with the vault password (#234). This is how
+# secrets reach the VM; they no longer go through user_data, so a new or
+# rotated secret doesn't replace the VM.
+output "vault_ciphertext" {
+  value     = data.external.vault.result.ciphertext
+  sensitive = true
+}

@@ -9,7 +9,8 @@
 #
 # Encryption is deterministic: ANSIBLE_VAULT_ENCRYPT_SALT pins the salt, so the
 # same plaintext + password always yields byte-identical ciphertext. That keeps
-# the Lightsail user_data stable across `terraform plan/apply` (no VM churn).
+# the vault_ciphertext output stable across `terraform plan/apply`, so a plan
+# shows a change only when a secret really changed.
 #
 # Secrets arrive on stdin and are written only to mode-0600 temp files that are
 # removed on exit — they never appear on the command line / process table.
@@ -18,7 +19,7 @@ set -euo pipefail
 # Fixed salt for reproducible output. A single file encrypted with a strong,
 # unique password does not benefit from a random per-run salt (its purpose is to
 # decorrelate identical plaintexts across many files), and randomness here would
-# force a VM rebuild on every apply. Must stay constant.
+# make every plan report a changed secret. Keep it constant.
 export ANSIBLE_VAULT_ENCRYPT_SALT="haputele-deploy-vault-salt-v1"
 
 for bin in jq ansible-vault; do

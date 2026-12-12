@@ -13,6 +13,7 @@ secrets and settings the templates use.
 Reads files outside backend/, so it skips where only backend/ is present
 (the image).
 """
+import ast
 import re
 from pathlib import Path
 
@@ -319,6 +320,131 @@ def test_every_production_container_logs_to_the_journal(compose):
     assert reconcile["AUTH_EVENTS_RETENTION_DAYS"] == "${AUTH_EVENTS_RETENTION_DAYS:-365}"
 
 
+def _caddy_directives(text: str) -> str:
+    """The Caddyfile without its comments."""
+    return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+
+
+@pytest.fixture(scope="module")
+def caddy():
+    """(production's rendered Caddyfile, the Phase 0 spike's, group_vars)."""
+    group_vars = yaml.safe_load((DEPLOY / "ansible/group_vars/all.yml").read_text())
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
+    prod = env.from_string((TEMPLATES / "Caddyfile.j2").read_text()).render(
+        domain="haputele.example",
+        caddy_rate_limits=group_vars["caddy_rate_limits"],
+        caddy_log_redact=group_vars["caddy_log_redact"],
+    )
+    spike = (ROOT / "ory/spikes/subpath/Caddyfile").read_text()
+    return _caddy_directives(prod), _caddy_directives(spike), group_vars
+
+
+SAME_ORIGIN = '{header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "%s"]' % APP
+
+
+def _matcher(text: str, name: str) -> tuple[set[str], str]:
+    """A named matcher's paths and expression."""
+    block = text[text.index(f"@{name} {{") : text.index("\n\t}", text.index(f"@{name} {{"))]
+    paths = {p for line in block.splitlines() if line.strip().startswith("path ") for p in line.split()[1:]}
+    return paths, re.search(r"expression `(.*)`", block).group(1)
+
+
+def _zones(text: str) -> dict[str, dict[str, str]]:
+    """zone name -> its path, key, events and expression."""
+    fields = r"(path|key|events|expression) `?(.*?)`?$"
+    return {
+        name: {m.group(1): m.group(2) for m in re.finditer(fields, body, re.M)}
+        for name, body in re.findall(r"zone (\w+) \{(.*?)\n\t\t\}", text, re.S)
+    }
+
+
+def test_caddy_serves_ory_on_the_allowlist_phase_0_verified(caddy):
+    """Production's Caddyfile (#239) proxies the paths, with the cross-site
+    check, that probe.py and smoke.py verified on the spike's in Phase 0
+    (ory/spikes/subpath/Caddyfile, plan §8.5); writes only from the app's
+    own origin (plan §2.5)."""
+    prod, spike, _ = caddy
+    for name in ("kratos", "hydra"):
+        prod_paths, prod_check = _matcher(prod, name)
+        spike_paths, spike_check = _matcher(spike, name)
+        assert prod_paths == spike_paths, name
+        assert prod_check == spike_check.replace("http://localhost:8080", APP), name
+        assert prod_check == f'{{method}} in ["GET", "HEAD"] || ({SAME_ORIGIN})', name
+    assert "handle /.ory/* {\n\t\trespond 404" in prod
+    assert "wrap json" in prod
+    # The api's internal listener (Kratos's webhook and courier) stays
+    # unreachable from outside.
+    assert "8001" not in prod
+
+
+def test_caddy_limits_same_origin_writes_per_client_then_globally(caddy):
+    """Only writes the allowlist lets through count (a cross-site POST
+    can't use up a clinic's limit), and each client's own limit comes
+    first, in its own block, so its refusals take no global slot (plan
+    §3.7). In one block caddy-ratelimit checks the most permissive zone
+    first."""
+    prod, spike, group_vars = caddy
+    limits = group_vars["caddy_rate_limits"]
+    blocks = re.findall(r"^\trate_limit \{\n(.*?)^\t\}", prod, re.S | re.M)
+    assert len(blocks) == 2
+    per_client, everyone = map(_zones, blocks)
+    path = {name: zone["path"] for name, zone in _zones(spike).items()}
+
+    def zone(name, key, events):
+        return {"path": path[name], "key": key, "events": str(events), "expression": SAME_ORIGIN}
+
+    assert per_client == {
+        "kratos_login": zone("kratos_login", "{rate_limit_client}", limits["login"]),
+        "kratos_recovery_ip": zone("kratos_recovery_ip", "{rate_limit_client}", limits["recovery"]),
+        "kratos_settings": zone("kratos_settings", "{rate_limit_client}", limits["settings"]),
+    }
+    assert everyone == {"kratos_recovery_all": zone("kratos_recovery_all", "recovery", limits["recovery_all"])}
+    # A clinic's limit sits under everyone's. (probe.py's check 5 needs
+    # more, RECOVERY_EVENTS < RECOVERY_GLOBAL_EVENTS < 2 × RECOVERY_EVENTS,
+    # so it runs with its own low limits, not these.)
+    assert limits["recovery"] < limits["recovery_all"]
+
+
+def test_caddy_keys_an_ipv6_client_by_its_64(caddy):
+    """One host usually holds a whole IPv6 /64, so the per-client limits
+    key on it, not on each address. Caddy gives {remote_host} in RFC 5952
+    form, as ipaddress writes it."""
+    import ipaddress
+    import random
+
+    prod, _, _ = caddy
+    block = re.search(r"map \{remote_host\} \{rate_limit_client\} \{\n(.*?)\n\t\}", prod, re.S).group(1)
+    rules = [(re.compile(m.group(1)), m.group(2)) for m in re.finditer(r'^\t\t~(\S+) "([^"]+)"$', block, re.M)]
+    assert "default {remote_host}" in block and len(rules) == 8
+
+    def key(address: str) -> str:
+        hits = [(rule, out) for rule, out in rules if rule.search(address)]
+        assert len(hits) <= 1, address
+        if not hits:
+            return address
+        rule, out = hits[0]
+        return re.sub(r"\$\{(\d)\}", lambda g: rule.search(address).group(int(g.group(1))), out)
+
+    rng = random.Random(239)
+    for _ in range(20000):
+        groups = [rng.choice([0, 0, rng.randrange(1, 16), rng.randrange(1, 0x10000)]) for _ in range(8)]
+        address = ipaddress.IPv6Address(b"".join(g.to_bytes(2, "big") for g in groups))
+        if address.ipv4_mapped:
+            continue
+        prefix = ":".join(format(g, "x") for g in groups[:4])
+        assert key(address.compressed) == f"{prefix}::/64", address.compressed
+    assert key("2001:db8:1:2::1") == key("2001:db8:1:2:ffff:ffff:ffff:ffff") == "2001:db8:1:2::/64"
+    assert key("2001:db8:1:3::1") != key("2001:db8:1:2::1")
+    assert key("203.0.113.9") == "203.0.113.9"
+
+
+def test_caddy_is_recreated_when_its_config_changes(compose):
+    _, prod = compose
+    assert prod["services"]["caddy"]["labels"] == {
+        "haputele.config-checksum": "${CADDY_CONFIG_CHECKSUM}"
+    }
+
+
 # ── Institutional SSO (plan §9, #264) ──────────────────────────────────
 
 # Kratos v26.2.0's config schema (embedx/config.schema.json), the parts a
@@ -524,3 +650,156 @@ def test_dev_sso_is_opt_in_and_never_registers(compose):
     port = idp["environment"]["SERVER_PORT"]
     assert port == "8090"
     assert provider["issuer_url"].startswith(f"http://localhost:{port}/")
+
+
+def test_caddy_logs_keep_no_header_and_no_secret_in_urls(caddy):
+    """Both of Caddy's logs, the access log and its own (which writes a
+    failed request whole), drop every request and response header, and the
+    access log adds back a few by name (#239's reviews: a list of headers
+    to hide missed one after another). Every query value and the capture
+    and doctor-onboarding links' path tokens are hidden in the URL and the
+    Location kept: OAuth2 codes, LiveKit's access_token and patient searches
+    would otherwise sit in the journal for 90 days."""
+    prod, _, group_vars = caddy
+    pattern = group_vars["caddy_log_redact"]
+    redacted = f'regexp "{pattern}" "${{1}}${{2}}${{3}}REDACTED"'
+    expected = {
+        "wrap json",
+        f"request>uri {redacted}",
+        "request>headers delete",
+        "resp_headers delete",
+        f"location {redacted}",
+    }
+
+    filters = re.findall(r"^\t\tformat filter \{\n(.*?)\n\t\t\}", prod, re.S | re.M)
+    assert len(filters) == 2  # Caddy's own log, then the access log
+    for body in filters:
+        assert {line.strip() for line in body.splitlines() if line.strip()} == expected
+    # Every log_append, at any depth and with any matcher, is one of these.
+    appended = [line.strip() for line in prod.splitlines() if "log_append" in line]
+    assert sorted(appended) == sorted([
+        "log_append <user_agent {http.request.header.User-Agent}",
+        "log_append <origin {http.request.header.Origin}",
+        "log_append <sec_fetch_site {http.request.header.Sec-Fetch-Site}",
+        "log_append request_id {http.response.header.X-Request-Id}",
+        "log_append retry_after {http.response.header.Retry-After}",
+        "log_append location {http.response.header.Location}",
+    ])  # fmt: skip
+
+    redact = re.compile(pattern)
+
+    def logged(uri: str) -> str:
+        return redact.sub(lambda m: "".join(g or "" for g in m.groups()) + "REDACTED", uri)
+
+    assert logged("/livekit/rtc?access_token=eyJ.a.b&auto_subscribe=1") == (
+        "/livekit/rtc?access_token=REDACTED&auto_subscribe=REDACTED"
+    )
+    assert logged("/api/patients?search=Kamala%20Silva") == "/api/patients?search=REDACTED"
+    assert logged("/api/auth/callback?code=c&state=s") == "/api/auth/callback?code=REDACTED&state=REDACTED"
+    assert logged("/livekit/rtc?eyJ.a.b&x=1") == "/livekit/rtc?REDACTED&x=REDACTED"
+    assert logged("/x?=v&tok") == "/x?=REDACTED&REDACTED"
+    assert logged("https://h.example/capture/tok-1?search=K") == "REDACTED?search=REDACTED"
+    for path in ("/capture/", "/api/capture/", "/doctor-onboarding/", "/api/doctor-onboarding/"):
+        assert logged(f"{path}tok-123") == f"{path}REDACTED", path
+        for raw in (path + "/tok-123", path.replace("c", "%63") + "tok-123",
+                    path + "./tok-123", path + "unused/../tok-123", path + "%2Ftok-123"):
+            assert logged(raw + "?code=secret") == "REDACTED?code=REDACTED", raw
+    assert logged("/api/patients/42") == "/api/patients/42"
+
+    # Every path, in the api or the app, that takes a secret in a segment
+    # (named like token, code, secret, key or password) comes out hidden.
+    # The api's (Caddy serves it under /api): its OpenAPI schema, and its
+    # source, for what the schema leaves out (WebSockets, hidden routes).
+    # Then the app's pages and route handlers, catch-all segments included.
+    from app.main import app as api
+
+    secret = re.compile(r"token|code|secret|key|password", re.IGNORECASE)
+
+    def takes_secret(path: str) -> bool:
+        return any(secret.search(param) for param in re.findall(r"\{(\w+)", path))
+
+    paths = ["/api" + path for path in api.openapi()["paths"] if takes_secret(path)]
+    declares = {"get", "post", "put", "patch", "delete", "head", "options", "api_route", "websocket",
+                "add_api_route", "add_api_websocket_route"}  # fmt: skip
+    for module in (ROOT / "backend/app").rglob("*.py"):
+        tree = ast.parse(module.read_text())
+        prefixes = {
+            target.id: keyword.value.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+            and getattr(node.value.func, "id", getattr(node.value.func, "attr", "")) == "APIRouter"
+            for keyword in node.value.keywords
+            if keyword.arg == "prefix" and isinstance(keyword.value, ast.Constant)
+            for target in node.targets
+            if isinstance(target, ast.Name)
+        }  # fmt: skip
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in declares and isinstance(node.func.value, ast.Name)):
+                continue  # fmt: skip
+            path = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "path"), None)
+            if isinstance(path, ast.Constant) and isinstance(path.value, str) and takes_secret(path.value):
+                paths.append("/api" + prefixes.get(node.func.value.id, "") + path.value)
+    app = ROOT / "frontend/src/app"
+    for page in app.rglob("*"):
+        if page.stem not in ("page", "route") or page.suffix not in (".tsx", ".ts", ".jsx", ".js", ".mdx"):
+            continue
+        segments = [
+            re.sub(r"^\[+(?:\.\.\.)?(\w+)\]+$", r"{\1}", s)
+            for s in page.parent.relative_to(app).parts
+            if not s.startswith(("(", "@"))
+        ]
+        if any(secret.search(param) for s in segments for param in re.findall(r"^\{(\w+)\}$", s)):
+            paths.append("/" + "/".join(segments))
+    assert len(paths) >= 4, paths
+    for path in paths:
+        sample = re.sub(r"\{(\w+)\}", lambda m: "S3CRET" if secret.search(m.group(1)) else "1", path)
+        assert "S3CRET" not in logged(sample), path
+
+
+def _tasks(items):
+    """Every task in a play's tasks, blocks flattened, in order."""
+    for item in items:
+        if "block" in item:
+            yield from _tasks(item["block"])
+        else:
+            yield item
+
+
+def test_caddy_is_checked_with_its_image_on_every_deploy():
+    """The template's validate runs only when the Caddyfile changes, and
+    with the image cached before the pull. So the Caddyfile is checked
+    again with the image just pulled, on every deploy, before `up`
+    recreates Caddy (#239's reviews): a new docker_image_caddy, a tag CI
+    moved, or an image without the rate-limit module stops the deploy."""
+    play = yaml.safe_load((DEPLOY / "ansible/playbook.yml").read_text())[0]
+    tasks = list(_tasks(play["tasks"]))
+    names = [task.get("name") for task in tasks]
+    render = tasks[names.index("Render Caddyfile")]
+    check_name = "Check the Caddyfile with the pulled Caddy image"
+    check = tasks[names.index(check_name)]
+    validate = render["ansible.builtin.template"]["validate"]
+    assert "{{ docker_image_caddy }}" in validate
+    assert check["ansible.builtin.command"]["cmd"] == validate.replace("%s", "{{ app_dir }}/Caddyfile")
+    assert "when" not in check
+    assert check["changed_when"] is False
+    order = [names.index(n) for n in ("Render Caddyfile", "Pull latest images", check_name, "Bring the stack up")]
+    assert order == sorted(order)
+    # Nothing between the pull and the check starts Caddy.
+    between = tasks[names.index("Pull latest images") + 1 : names.index(check_name)]
+    assert between == []
+
+
+def test_caddy_uses_the_same_image_for_validation_and_compose(compose):
+    _, prod = compose
+    assert prod["services"]["caddy"]["image"] == "${DOCKER_IMAGE_CADDY}"
+    assert "DOCKER_IMAGE_CADDY={{ docker_image_caddy }}" in (TEMPLATES / "env.j2").read_text()
+    assert re.search(r"docker_image_caddy\s*= var.docker_image_caddy", (DEPLOY / "locals.tf").read_text())
+
+
+def test_postgres_password_is_synced_before_ory_initialization():
+    play = yaml.safe_load((DEPLOY / "ansible/playbook.yml").read_text())[0]
+    names = [task["name"] for task in _tasks(play["tasks"])]
+    assert (names.index("Start the database")
+            < names.index("Keep the database password in step with .env")
+            < names.index("Create the app, kratos and hydra roles and databases"))

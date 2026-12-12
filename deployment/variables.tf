@@ -10,6 +10,17 @@ variable "docker_image_frontend" {
   default     = "ghcr.io/sight-hkust/haputele-frontend:latest"
 }
 
+variable "docker_image_caddy" {
+  description = "Pin the published Caddy build with the rate-limit module in terraform.tfvars before Ory cutover."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^ghcr[.]io/sight-hkust/haputele-caddy(:sha-[0-9a-f]{7,40}|:[0-9]+[.][0-9]+[.][0-9]+|@sha256:[0-9a-f]{64})$", var.docker_image_caddy))
+    error_message = "Pin a published haputele-caddy SHA tag, release or digest in terraform.tfvars. See docs/runbooks/ory-cutover.md section 1.1."
+  }
+}
+
 variable "postgres_db" {
   description = "PostgreSQL database name"
   type        = string
@@ -189,7 +200,7 @@ variable "availability_zone" {
 }
 
 variable "ansible_vault_password" {
-  description = "Password used to ansible-vault-encrypt the combined secrets file baked into cloud-init and to decrypt it during the Ansible run. Set via TF_VAR_ansible_vault_password (GitHub secret ANSIBLE_VAULT_PASSWORD)."
+  description = "Password used to ansible-vault-encrypt the combined secrets file (the vault_ciphertext output) and to decrypt it during the Ansible run. Set via TF_VAR_ansible_vault_password (GitHub secret ANSIBLE_VAULT_PASSWORD)."
   type        = string
   sensitive   = true
 }
