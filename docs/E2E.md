@@ -37,7 +37,7 @@ cd e2e && pytest
   run that one too.
 - **They won't take over your dev sys-admin.** The emergency command
   replaces the sys-admin's password and email, so the suite does it only to
-  a sys-admin an earlier run made (an `@e2e.example` address), and stops
+  a generated `sysadmin+<six hex digits>-<number>@e2e.example` address, and stops
   otherwise. Set `E2E_RESET_SYSADMIN=1` to allow it on a throwaway stack.
 - To keep your dev data apart, give the stack its own project:
   `export COMPOSE_PROJECT_NAME=haputele-e2e` before both commands.

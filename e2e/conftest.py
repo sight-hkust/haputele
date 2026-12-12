@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 from people import Person, create_account, signed_in
-from stack import API, E2E_DOMAIN, Browser, Mailpit, address, compose_exec, password, wait_until_ready
+from stack import API, Browser, Mailpit, address, compose_exec, is_suite_sysadmin, password, wait_until_ready
 
 
 @dataclass
@@ -68,7 +68,7 @@ def _refuse_a_real_sysadmin() -> None:
         "from app.services import first_run\n"
         "print(first_run.sysadmins(SessionLocal())[0].email or '')"
     )).strip()
-    if current.endswith(f"@{E2E_DOMAIN}") or os.environ.get("E2E_RESET_SYSADMIN") == "1":
+    if is_suite_sysadmin(current) or os.environ.get("E2E_RESET_SYSADMIN") == "1":
         return
     pytest.exit(
         f"This stack is already set up, with sys-admin {current}. The suite would replace "
