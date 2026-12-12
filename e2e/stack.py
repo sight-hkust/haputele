@@ -72,6 +72,16 @@ def compose_exec(*args: str) -> str:
     return done.stdout
 
 
+def setup_token() -> str:
+    """The first-run setup token, as an operator reads it on the server."""
+    return os.environ.get("E2E_SETUP_TOKEN") or compose_exec("cat", "/data/setup-token").strip()
+
+
+def setup_state() -> str:
+    """`unclaimed`, `claimed` or `ready` (plan §3.8)."""
+    return httpx.get(f"{API}/setup/status", timeout=10).json()["state"]
+
+
 class _LocalhostIsSecure(http.cookiejar.DefaultCookiePolicy):
     """Browsers treat `http://localhost` as a secure context, so they keep
     and send `Secure` cookies there; the api sets its cookies `Secure`."""

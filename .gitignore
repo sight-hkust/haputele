@@ -18,6 +18,8 @@ venv/
 .mypy_cache/
 .ruff_cache/
 .coverage
+# Playwright traces of failed e2e browser tests (docs/E2E.md)
+/e2e/test-results/
 htmlcov/
 
 # Node / Next.js

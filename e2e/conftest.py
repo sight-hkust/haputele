@@ -5,6 +5,11 @@ suite claims it with the setup token; on a stack it already claimed, the
 emergency command gives the sys-admin a new setup code under a new address.
 Everyone else is created through the app by an admin and chooses a password
 with their setup code, so the suite can run again on the same stack.
+
+Who claims a fresh stack: browser/test_first_run.py runs first in any run
+that includes it (browser/conftest.py orders it) and claims through the
+setup wizard, then hands its sys-admin over (`SYSADMIN_FROM_UI`). Otherwise
+`first_run` claims over HTTP when the first test asks for a person.
 """
 from __future__ import annotations
 
@@ -15,8 +20,19 @@ from dataclasses import dataclass, field
 import httpx
 import pytest
 
-from people import Person, create_account, signed_in
-from stack import API, Browser, Mailpit, address, compose_exec, is_suite_sysadmin, password, wait_until_ready
+from people import SYSADMIN_FROM_UI, Person, create_account, create_doctor, signed_in
+from stack import (
+    API,
+    Browser,
+    Mailpit,
+    address,
+    compose_exec,
+    is_suite_sysadmin,
+    password,
+    setup_state,
+    setup_token,
+    wait_until_ready,
+)
 
 
 @dataclass
@@ -28,10 +44,6 @@ class FirstRun:
     claim: dict = field(default_factory=dict)
     landed: str = ""
     token_after: int | None = None
-
-
-def _status() -> str:
-    return httpx.get(f"{API}/setup/status", timeout=10).json()["state"]
 
 
 def _claim(token: str, email: str) -> httpx.Response:
@@ -79,14 +91,18 @@ def _refuse_a_real_sysadmin() -> None:
 
 
 @pytest.fixture(scope="session")
-def first_run() -> FirstRun:
+def first_run(request: pytest.FixtureRequest) -> FirstRun:
     wait_until_ready()
+    handed_over = request.config.stash.get(SYSADMIN_FROM_UI, None)
+    if handed_over is not None:
+        # The setup wizard claimed this stack earlier in the run.
+        return FirstRun(sysadmin=handed_over, fresh=False)
     email, secret = address("sysadmin"), password()
-    state = _status()
+    state = setup_state()
     browser = Browser()
     try:
         if state == "unclaimed":
-            token = os.environ.get("E2E_SETUP_TOKEN") or compose_exec("cat", "/data/setup-token").strip()
+            token = setup_token()
             r = _claim(token, email)
             assert r.status_code == 201, r.text
             claim = r.json()
@@ -94,11 +110,11 @@ def first_run() -> FirstRun:
             assert claim.get("setup"), claim
             run = FirstRun(
                 sysadmin=Person(email, secret, claim["username"], "sys-admin"),
-                fresh=True, states=[state, _status()], claim=claim,
+                fresh=True, states=[state, setup_state()], claim=claim,
             )
             browser.redeem_setup_code(claim["setup"]["link"], claim["setup"]["code"], secret)
             run.landed = browser.sign_in(email, secret).url
-            run.states.append(_status())
+            run.states.append(setup_state())
             run.token_after = httpx.post(
                 f"{API}/setup/verify-token", json={"token": token}, timeout=10,
             ).status_code
@@ -155,4 +171,15 @@ def admin(first_run: FirstRun) -> Person:
 def healthworker(admin: Person, browsers, mail) -> Person:
     """A fresh one per test: tests disable it and change its password."""
     return create_account(signed_in(browsers, admin), "healthworker", mail)
+
+
+@pytest.fixture(scope="session")
+def doctor(admin: Person) -> Person:
+    """An approved doctor, made by the admin with the whole profile."""
+    b = Browser()
+    try:
+        assert b.sign_in(admin.email, admin.password).error is None
+        return create_doctor(b)
+    finally:
+        b.close()
 
