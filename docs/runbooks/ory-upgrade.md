@@ -83,7 +83,7 @@ One PR into `main`. Before the cutover, production doesn't run Ory yet: target `
    ```
    Do the same for `hydra.dump` with `hydra_rehearsal` and `hydra-migrate`. Every line of the status should end in `Applied`. `hapu`/`hapu` are the dev defaults; use yours if your `.env` sets others. The dumps hold staff emails and password hashes: delete every copy afterwards.
 
-CI runs `test_ory_prod_config.py` only when the PR touches `backend/**`, or, once #248 is merged, `ory/**` or `deployment/**`. A PR that bumps production's compose file does, after #248. Otherwise run it locally as in item 6.
+CI runs `test_ory_prod_config.py` for changes to `backend/`, `ory/`, `deployment/`, `docker-compose.yml`, `docker-compose.sso.yml` and `frontend/src/app/`. For other changes, run it locally as in item 6.
 
 ## 3. Back up
 

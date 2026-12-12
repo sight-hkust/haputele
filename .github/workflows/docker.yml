@@ -39,6 +39,7 @@ jobs:
       pull-requests: read
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
+      config: ${{ steps.filter.outputs.config }}
       frontend: ${{ steps.filter.outputs.frontend }}
       api-types: ${{ steps.filter.outputs.api-types }}
     steps:
@@ -49,12 +50,15 @@ jobs:
           filters: |
             backend:
               - 'backend/**'
-              # tests/test_ory_prod_config.py checks dev's Ory config against
-              # the production templates, compose file, .env and vault (#237).
-              # Without these, a PR that edits only one side skips
-              # backend-test and the drift ships.
+            # Inputs outside backend/ read by test_ory_prod_config.py,
+            # including Next.js routes checked for secrets in Caddy logs.
+            # Config changes alone should not publish application images.
+            config:
               - 'ory/**'
               - 'deployment/**'
+              - 'docker-compose.yml'
+              - 'docker-compose.sso.yml'
+              - 'frontend/src/app/**'
             frontend:
               - 'frontend/**'
             api-types:
@@ -81,7 +85,8 @@ jobs:
     if: >-
       github.ref_type == 'tag' ||
       github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.backend == 'true'
+      needs.changes.outputs.backend == 'true' ||
+      needs.changes.outputs.config == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
