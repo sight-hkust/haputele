@@ -10,6 +10,8 @@ Who claims a fresh stack: browser/test_first_run.py runs first in any run
 that includes it (browser/conftest.py orders it) and claims through the
 setup wizard, then hands its sys-admin over (`SYSADMIN_FROM_UI`). Otherwise
 `first_run` claims over HTTP when the first test asks for a person.
+
+The SSO tests' institutions are made here too (`clinic`), one per test.
 """
 from __future__ import annotations
 
@@ -20,6 +22,8 @@ from dataclasses import dataclass, field
 import httpx
 import pytest
 
+import institutions
+from institutions import Clinic
 from people import SYSADMIN_FROM_UI, Person, create_account, create_doctor, signed_in
 from stack import (
     API,
@@ -139,8 +143,10 @@ def sysadmin(first_run: FirstRun) -> Person:
 
 
 @pytest.fixture
-def mail() -> Mailpit:
-    return Mailpit()
+def mail():
+    inbox = Mailpit()
+    yield inbox
+    inbox.close()
 
 
 @pytest.fixture
@@ -159,12 +165,13 @@ def browsers():
 
 @pytest.fixture(scope="session")
 def admin(first_run: FirstRun) -> Person:
-    b = Browser()
+    b, inbox = Browser(), Mailpit()
     try:
         assert b.sign_in(first_run.sysadmin.email, first_run.sysadmin.password).error is None
-        return create_account(b, "admin", Mailpit())
+        return create_account(b, "admin", inbox)
     finally:
         b.close()
+        inbox.close()
 
 
 @pytest.fixture
@@ -183,3 +190,30 @@ def doctor(admin: Person) -> Person:
     finally:
         b.close()
 
+
+@pytest.fixture(scope="session")
+def sso(first_run: FirstRun) -> None:
+    """The stack offers sign-in with the mock IdP (docker-compose.sso.yml).
+    Without it the SSO tests skip, or fail where E2E_SSO=1 (CI)."""
+    if not institutions.sso_offered():
+        why = ("Kratos doesn't offer the `dev-clinic` provider: start the stack with "
+               "docker-compose.sso.yml (docs/E2E.md)")
+        if os.environ.get("E2E_SSO") == "1":
+            pytest.fail(why)
+        pytest.skip(why)
+    institutions.wait_for_idp()
+
+
+@pytest.fixture
+def clinic(sso, sysadmin: Person, browsers):
+    """An institution of the test's own, with the mock IdP as its provider,
+    removed afterwards."""
+    made = institutions.create(signed_in(browsers, sysadmin))
+    yield made
+    institutions.remove(made.ops, made.id, made.domain)
+
+
+@pytest.fixture
+def clinic_worker(clinic: Clinic, mail: Mailpit) -> Person:
+    """A health worker at `clinic`, with a password and nothing linked."""
+    return clinic.member(mail)

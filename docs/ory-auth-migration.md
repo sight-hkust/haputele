@@ -652,7 +652,7 @@ It's deliberately not a web endpoint. Shell access to the server is the trust th
   - first-run setup: claim, setup code, sign-in through Kratos, the checklist;
   - a cross-origin POST being rejected;
   - the SSO cases in §9.4.
-  - **Done (#254), except the SSO cases, which come with SSO-1:** `e2e/browser/`, Python Playwright on the contract tests' harness, run by the `browser` job of `.github/workflows/e2e.yml` with the frontend built against `http://localhost:4433` (`docs/E2E.md`). People are made over HTTP; each test drives the pages only for what it checks. A refused sign-in ends the Kratos and Hydra sessions behind it, so an approved doctor signs in with the form again. The cross-origin POST is tried from another site (SameSite=Lax keeps the cookie off: 401) and from another port of localhost, the same site (the Origin check: 403 `csrf_failed`).
+  - **Done (#254), except the SSO cases, which came with #264 (§9.4):** `e2e/browser/`, Python Playwright on the contract tests' harness, run by the `browser` job of `.github/workflows/e2e.yml` with the frontend built against `http://localhost:4433` (`docs/E2E.md`). People are made over HTTP; each test drives the pages only for what it checks. A refused sign-in ends the Kratos and Hydra sessions behind it, so an approved doctor signs in with the form again. The cross-origin POST is tried from another site (SameSite=Lax keeps the cookie off: 401) and from another port of localhost, the same site (the Origin check: 403 `csrf_failed`).
 
 ---
 
@@ -914,6 +914,10 @@ SSO uses Kratos OSS's OIDC providers. **SAML is not supported** (D15).
   - link from settings, then SSO login, then the callback with `amr=oidc`;
   - an unlinked SSO login landing on the error page;
   - an `sso_required` institution rejecting password login.
+- **Done (#264): the tests in CI.** Both jobs of `.github/workflows/e2e.yml` start the stack with `docker-compose.sso.yml` (`E2E_COMPOSE`), so Kratos offers `dev-clinic` and `navikt/mock-oauth2-server` 8.0.1 plays the institution's IdP; `E2E_SSO=1` makes the SSO tests fail rather than skip without it. The other tests are unchanged by it: their accounts belong to no institution. Each SSO test makes its own institution with `dev-clinic` and a health worker there, as the sys-admin, and deletes the institution afterwards (a provider belongs to one institution at most, D20). The audit trail and `accounts.sso_links` are read in the api container, since no API serves them. `docs/E2E.md` says how to run them locally.
+  - `e2e/contract/test_sso_flow.py`, over HTTP: discovery by domain only (an address is 422 `domain_invalid`); an unlinked SSO login back on the login flow with 4000001, not an error page, and nothing created or linked; a link through the settings flow with a password session, then SSO through Hydra into the app with `amr` `["oidc"]` and one `sso_link_accepted`; `sso_required` turned on signing a password session out, a password then refused (`sso_required`, this browser's Kratos session ended) while SSO still signs in; the bypass, a password-only Kratos session unlinking the owner's link and linking another subject, refused as `sso_link_unrecognised`; and "Reset institution sign-in" removing the links and ending the sessions, a password then `sso_link_needed` with nothing left signed in, and the next link accepted afresh.
+  - `e2e/browser/test_sso.py`, through the pages: "Continue with <name>" for an address at the institution's domain (discovery sent only the domain); signing in through the mock IdP's page to the role's home; "Link <name>" in Account security, back to "<name> linked."; and `sso_link_needed`: "Link your <name> account to continue", "Link your account", the password again, the link, and "Continue with <name>" to `next`.
+  - Still to come for #264: Caddy's callback route (runbook step 5).
 
 ---
 

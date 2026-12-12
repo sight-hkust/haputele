@@ -5,25 +5,13 @@ See docs/E2E.md for how to run it.
 """
 from __future__ import annotations
 
-import time
 from urllib.parse import urlsplit
 
 import httpx
 import pytest
 
 from people import create_account, signed_in
-from stack import APP, API, HYDRA_PUBLIC, KRATOS_ADMIN, address, password
-
-
-def _eventually(check, timeout: float = 20.0) -> bool:
-    """Kratos tells the api about password changes by webhook, which is
-    asynchronous (plan §5.1, D26)."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if check():
-            return True
-        time.sleep(0.5)
-    return check()
+from stack import APP, API, HYDRA_PUBLIC, KRATOS_ADMIN, address, eventually, password
 
 
 def test_first_run_setup(first_run):
@@ -116,8 +104,8 @@ def test_recovery_by_email_ends_other_sessions(healthworker, browsers, mail):
     assert elsewhere.kratos_session_alive()
     new = password()
     browsers().recover(healthworker.email, new, mail)
-    assert _eventually(lambda: elsewhere.me().status_code == 401)
-    assert _eventually(lambda: not elsewhere.kratos_session_alive())
+    assert eventually(lambda: elsewhere.me().status_code == 401)
+    assert eventually(lambda: not elsewhere.kratos_session_alive())
     assert browsers().sign_in(healthworker.email, healthworker.password).kratos_status == 400
     again = browsers()
     assert again.sign_in(healthworker.email, new).error is None
@@ -157,7 +145,7 @@ def test_sign_out_ends_the_kratos_session(healthworker, browsers):
     # Hydra ends the Kratos session just after its logout redirects, not
     # before: right after the redirects it was often still alive, and gone
     # within 0.2 s.
-    assert _eventually(lambda: not b.kratos_session_alive(), timeout=5)
+    assert eventually(lambda: not b.kratos_session_alive(), timeout=5)
     # A remembered login would skip the form; the password is asked again.
     assert b.sign_in(healthworker.email, "not-the-password").kratos_status == 400
 
