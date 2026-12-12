@@ -1,0 +1,76 @@
+name: End-to-end
+
+# Runs the real stack with docker compose and drives it from e2e/ (plan
+# §5.4): Postgres, rustfs, Kratos, Hydra, Mailpit, the api and the reconcile
+# loop, with nothing faked. docker compose, not service containers, because
+# service containers can't override the command Kratos and Hydra need.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, feature/issue-218-ory-auth]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      stack: ${{ steps.filter.outputs.stack }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            stack:
+              - 'backend/**'
+              - 'ory/**'
+              - 'docker-compose.yml'
+              - 'e2e/**'
+              - '.github/workflows/e2e.yml'
+
+  # Sign-in, setup codes, recovery, disabling and sign-out over HTTP, with
+  # the tests acting as the browser and the frontend's login page. No
+  # frontend runs: e2e/stack.py sends /api/* to the api as the Next rewrite
+  # does.
+  contract:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.stack == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The api delivers Kratos's mail, and its own, to Mailpit.
+      SMTP_URL: smtp://mailpit:1025
+      FRONTEND_BASE_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: e2e/requirements.txt
+      - name: Install test dependencies
+        run: pip install -r e2e/requirements.txt
+      - name: Start the stack
+        run: >-
+          docker compose --profile ory up -d --build --wait
+          db rustfs kratos hydra mailpit api identity-reconcile
+      # A one-shot: `up --wait` counts its exit as a failure.
+      - name: Register the app's OAuth2 client
+        run: docker compose --profile ory run --rm hydra-client
+      - name: Run the contract tests
+        working-directory: e2e
+        run: pytest -v
+      - name: Stack logs
+        if: failure()
+        run: docker compose --profile ory logs --no-color --timestamps

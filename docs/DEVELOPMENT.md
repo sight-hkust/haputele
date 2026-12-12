@@ -25,6 +25,7 @@ Every change in the codebase must correspond to an open GitHub issue.
 1. **Test-Driven Development (TDD)**:
    * Whenever fixing a bug or adding a feature, write a test first (in `backend/tests/` for Python, or frontend unit tests if applicable).
    * Run the test to ensure it fails as expected, then implement the minimal code required to pass the test.
+   * Sign-in and anything else that crosses Kratos, Hydra and the api is tested against the real stack in `e2e/` ([E2E.md](E2E.md)).
 2. **Local Pre-flight Checks**:
    * Before committing, verify the entire test suite passes locally.
    * Run code formatting and linting tools.
