@@ -3,8 +3,9 @@
 # `-e @vars.json` (the ansible_extra_vars output), which has higher precedence;
 # these values only fill gaps so templates never hit an undefined variable.
 # Keep in sync with deployment/variables.tf defaults. Secret values are NOT
-# here — they come from the ansible-vault file delivered by cloud-init and are
-# loaded into the `secrets` namespace by the playbook.
+# here — they come from the ansible-vault file Terraform outputs
+# (vault_ciphertext) and are loaded into the `secrets` namespace by the
+# playbook.
 
 # SSH login user for the Lightsail Debian 12 image.
 ansible_user: admin

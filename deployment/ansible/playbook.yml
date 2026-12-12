@@ -1,11 +1,15 @@
 ---
 # Provisions the HapuTele VM: everything the old cloud-init runcmd + Nomad jobs
-# used to do. Terraform now only creates the VM and ships an ansible-vault file
-# (/etc/haputele/vault.yml) via cloud-init; this playbook installs Docker,
-# decrypts that vault, renders config, and brings the docker compose stack up.
+# used to do. Terraform creates the VM and outputs the secrets as an
+# ansible-vault file (vault_ciphertext); this playbook installs Docker,
+# decrypts that vault on the controller, renders config, and brings the docker
+# compose stack up. Secrets never go through the VM's user_data (#234), so a
+# new or rotated secret is a re-run of this playbook, not a new VM.
 #
-# Run by CI with: ansible-playbook -i <inventory> playbook.yml
-#   --private-key <key> --vault-password-file <pwfile> -e @vars.json
+# Run by CI from deployment/ with:
+#   terraform output -raw vault_ciphertext > vault.yml
+#   ansible-playbook -i <inventory> ansible/playbook.yml
+#     --private-key <key> --vault-password-file <pwfile> -e @vars.json
 - name: Provision HapuTele stack
   hosts: haputele
   become: true
@@ -13,8 +17,8 @@
 
   vars:
     app_dir: /opt/haputele
-    vault_remote_path: /etc/haputele/vault.yml
-    vault_staged_path: "{{ playbook_dir }}/.vault.staged.yml"
+    # Written by CI next to vars.json; override with -e vault_file=<path>.
+    vault_file: "{{ playbook_dir }}/../vault.yml"
 
   tasks:
     # Authorize operator keys on the LIVE VM. Kept out of Terraform's user_data
@@ -158,29 +162,40 @@
         - /opt/postgres/data
         - /opt/caddy/data
 
-    - name: Read the encrypted vault placed on the VM by cloud-init
-      ansible.builtin.slurp:
-        src: "{{ vault_remote_path }}"
-      register: vault_blob
+    # The secrets come from Terraform's vault_ciphertext output, decrypted
+    # here on the controller with --vault-password-file (include_vars reads
+    # controller files). Checked first so a missing file says how to make it.
+    - name: Check for the vault file from Terraform
+      ansible.builtin.stat:
+        path: "{{ vault_file }}"
+      register: vault_stat
+      delegate_to: localhost
+      become: false
 
-    - name: Deploy stack with decrypted secrets
+    - name: Require the vault file
+      ansible.builtin.assert:
+        that: vault_stat.stat.exists
+        fail_msg: >-
+          {{ vault_file }} is missing. In deployment/, run
+          `terraform output -raw vault_ciphertext > vault.yml` (#234).
+        quiet: true
+
+    - name: Load + decrypt secrets
+      ansible.builtin.include_vars:
+        file: "{{ vault_file }}"
+        name: secrets
+
+    # VMs built before #234 got the vault through user_data, at this path, for
+    # the playbook to fetch. Nothing reads it now and it would only go stale,
+    # so it goes; the secrets the VM needs are in .env. (The same ciphertext
+    # stays in those VMs' instance metadata; see deployment/vm.tf.)
+    - name: Remove the vault copy older VMs received at first boot
+      ansible.builtin.file:
+        path: /etc/haputele/vault.yml
+        state: absent
+
+    - name: Configure and start the stack
       block:
-        # Stage the vault on the controller so include_vars can transparently
-        # decrypt it with --vault-password-file (vars files are loaded from the
-        # control node, not the remote).
-        - name: Stage the vault on the controller
-          ansible.builtin.copy:
-            content: "{{ vault_blob.content | b64decode }}"
-            dest: "{{ vault_staged_path }}"
-            mode: "0600"
-          delegate_to: localhost
-          become: false
-
-        - name: Load + decrypt secrets
-          ansible.builtin.include_vars:
-            file: "{{ vault_staged_path }}"
-            name: secrets
-
         # Ory's config (#237). Each holds secrets, so it's readable only by
         # the uid its container runs as (oryd images: Kratos 10000, Hydra
         # 65532 `nonroot`).
@@ -297,6 +312,20 @@
             chdir: "{{ app_dir }}"
           changed_when: false
 
+        # db-init connects over TCP using the new superuser password.
+        # Sync it over the local socket before db-init connects (#234).
+        - name: Keep the database password in step with .env
+          ansible.builtin.command:
+            cmd: >-
+              docker compose --env-file .env -f docker-compose.prod.yml exec -T db
+              sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+            stdin: |
+              \getenv role POSTGRES_USER
+              \getenv pw POSTGRES_PASSWORD
+              ALTER ROLE :"role" PASSWORD :'pw';
+            chdir: "{{ app_dir }}"
+          changed_when: false
+
         # Idempotent; also sets the roles' passwords from .env again, and
         # gives the app's role the app database before `up` starts the api
         # with it (#238).
@@ -379,11 +408,3 @@
             chdir: "{{ app_dir }}"
           register: oidc_client
           changed_when: "': unchanged' not in oidc_client.stdout"
-
-      always:
-        - name: Remove staged vault from controller
-          ansible.builtin.file:
-            path: "{{ vault_staged_path }}"
-            state: absent
-          delegate_to: localhost
-          become: false
