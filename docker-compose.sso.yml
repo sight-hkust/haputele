@@ -1,0 +1,43 @@
+# Institutional SSO in dev (plan §9, #264), opt-in on top of the `ory`
+# profile:
+#   docker compose -f docker-compose.yml -f docker-compose.sso.yml --profile ory up
+# or, in .env, COMPOSE_FILE=docker-compose.yml:docker-compose.sso.yml.
+# Without it, Kratos offers no SSO and nothing listens on 8090. To opt out
+# again, `up --remove-orphans` without it recreates Kratos and removes the IdP.
+#
+# Turns on Kratos's OIDC method, whose one provider, `dev-clinic` ("Dev
+# Clinic", ory/kratos/kratos.yml), is the mock IdP below. Signing in with it
+# works for an account that has linked it (Account security);
+# an unlinked one gets message 4000001, and nothing is created.
+services:
+  kratos:
+    environment:
+      # Overrides selfservice.methods.oidc.enabled in ory/kratos/kratos.yml.
+      SELFSERVICE_METHODS_OIDC_ENABLED: "true"
+    ports:
+      # The mock IdP's, which shares this container's network namespace.
+      # kratos.yml names http://localhost:8090, so the host's browser needs
+      # 8090; MOCK_IDP_PORT only moves it out of the way.
+      - "127.0.0.1:${MOCK_IDP_PORT:-8090}:8090"
+
+  # An institution's identity provider, navikt/mock-oauth2-server. Its
+  # sign-in page takes any username, which becomes the subject, and any
+  # claims as JSON.
+  #
+  # It derives its issuer from the Host header, so the browser and Kratos
+  # must use the same URL, http://localhost:8090/dev-clinic: it runs in
+  # Kratos's network namespace, where Kratos reaches it on localhost:8090,
+  # and the host's browser reaches it through the port `kratos` publishes.
+  # `up` restarts it when Kratos is recreated; after `docker compose restart
+  # kratos`, run `docker compose restart mock-idp` too.
+  mock-idp:
+    profiles: [ory]
+    image: ghcr.io/navikt/mock-oauth2-server:8.0.1
+    restart: unless-stopped
+    network_mode: "service:kratos"
+    environment:
+      SERVER_PORT: "8090"
+      JSON_CONFIG: '{"interactiveLogin": true}'
+    depends_on:
+      kratos:
+        condition: service_started

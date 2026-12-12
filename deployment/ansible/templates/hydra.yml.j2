@@ -1,0 +1,50 @@
+# Managed by Ansible (deployment/ansible/playbook.yml) — do not edit by hand.
+# Ory Hydra in production (#237). Rendered at mode 0600, owned by the uid
+# Hydra runs as, since it holds a secret. Matches the dev config in
+# ory/hydra/hydra.yml except for what differs by environment;
+# backend/tests/test_ory_prod_config.py holds the two in step. The DSN comes
+# from the environment.
+
+serve:
+  cookies:
+    same_site_mode: Lax
+  admin:
+    # Hydra's fixed address on ory_admin (docker-compose.prod.yml), so only
+    # that network reaches the admin API.
+    host: 10.251.1.11
+
+urls:
+  self:
+    # Hydra's public endpoints on the app's origin, under /.ory/hydra/
+    # (plan §2.7). The api reaches the token endpoint and JWKS over the
+    # compose network instead (HYDRA_PUBLIC_INTERNAL_URL).
+    issuer: {{ FRONTEND_BASE_URL }}/.ory/hydra/
+    public: {{ FRONTEND_BASE_URL }}/.ory/hydra/
+  login: {{ FRONTEND_BASE_URL }}/login
+  consent: {{ FRONTEND_BASE_URL }}/api/auth/consent
+  logout: {{ FRONTEND_BASE_URL }}/api/auth/logout/challenge
+  error: {{ FRONTEND_BASE_URL }}/error
+  post_logout_redirect: {{ FRONTEND_BASE_URL }}/login
+  identity_provider:
+    url: http://kratos-admin:4434
+
+oauth2:
+  pkce:
+    enforced: true
+
+# Hydra encrypts its signing keys and client secrets with this: a database
+# dump is only usable with it (plan §8.4). Rotate by putting the new value
+# first and keeping the old one after it.
+secrets:
+  system:
+    - {{ secrets.HYDRA_SECRETS_SYSTEM | tojson }}
+
+oidc:
+  subject_identifiers:
+    supported_types:
+      - public
+
+log:
+  level: info
+  format: json
+  leak_sensitive_values: false

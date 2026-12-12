@@ -207,3 +207,45 @@ def test_kratos_down_while_ending_a_browser_session_is_unavailable():
     rec = Recorder(httpx.ConnectError("down"))
     with pytest.raises(IdentityUnavailable):
         public_provider(rec).end_browser_session("c")
+
+
+# ── whose session a browser holds (#263) ─────────────────────────────
+
+
+def test_the_identity_of_a_browser_session_is_whoamis():
+    rec = Recorder(httpx.Response(200, json={"id": "sess-1", "identity": {"id": str(ID)}}))
+    assert public_provider(rec).session_identity("MTc2abc") == ID
+    (whoami,) = rec.requests
+    assert (whoami.method, str(whoami.url)) == ("GET", f"{PUBLIC}/sessions/whoami")
+    assert whoami.headers["cookie"] == "ory_kratos_session=MTc2abc"
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_cookie_naming_no_live_session_has_no_identity(status):
+    rec = Recorder(httpx.Response(status, json={"error": {"id": "session_inactive"}}))
+    assert public_provider(rec).session_identity("stale") is None
+
+
+@pytest.mark.parametrize("cookie", ["", "a;b", "a\r\nX-Evil: 1", "café"])
+def test_a_malformed_cookie_is_never_asked_about(cookie):
+    rec = Recorder()
+    assert public_provider(rec).session_identity(cookie) is None
+    assert rec.requests == []
+
+
+@pytest.mark.parametrize("body", [
+    {"id": "sess-1"},
+    {"id": "sess-1", "identity": None},
+    {"id": "sess-1", "identity": {"id": "not-a-uuid"}},
+    {"id": "sess-1", "identity": {}},
+], ids=["no-identity", "null-identity", "bad-id", "no-id"])
+def test_whoami_without_an_identity_id_is_unavailable(body):
+    rec = Recorder(httpx.Response(200, json=body))
+    with pytest.raises(IdentityUnavailable):
+        public_provider(rec).session_identity("c")
+
+
+@pytest.mark.parametrize("answer", [httpx.ConnectError("down"), httpx.Response(500)])
+def test_kratos_down_while_asking_whose_session_is_unavailable(answer):
+    with pytest.raises(IdentityUnavailable):
+        public_provider(Recorder(answer)).session_identity("c")

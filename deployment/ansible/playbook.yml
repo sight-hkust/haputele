@@ -117,6 +117,37 @@
       when: ipv6_ra.changed
       changed_when: true
 
+    # Every container logs to the journal (docker-compose.prod.yml, #240).
+    # Kept on disk, so it survives a reboot, for about 90 days, and capped by
+    # size, which wins if the two disagree.
+    - name: Create the journald drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/journald.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Keep the journal for about 90 days
+      ansible.builtin.copy:
+        dest: /etc/systemd/journald.conf.d/60-haputele.conf
+        mode: "0644"
+        content: |
+          # Managed by Ansible (deployment/ansible/playbook.yml), #240.
+          [Journal]
+          Storage=persistent
+          MaxRetentionSec={{ journald_max_retention }}
+          SystemMaxUse={{ journald_max_use }}
+          # Every container's lines arrive from docker.service, so its rate
+          # limit (10000 per 30 s) would drop them during the very burst of
+          # failed logins or 429s worth keeping. The size cap still holds.
+          RateLimitIntervalSec=0
+      register: journald_conf
+
+    - name: Apply the journal settings now
+      ansible.builtin.systemd:
+        name: systemd-journald
+        state: restarted
+      when: journald_conf.changed
+
     - name: Create app + data directories
       ansible.builtin.file:
         path: "{{ item }}"
@@ -150,16 +181,74 @@
             file: "{{ vault_staged_path }}"
             name: secrets
 
+        # Ory's config (#237). Each holds secrets, so it's readable only by
+        # the uid its container runs as (oryd images: Kratos 10000, Hydra
+        # 65532 `nonroot`).
+        - name: Create the Ory config directories
+          ansible.builtin.file:
+            path: "{{ app_dir }}/ory/{{ item.name }}"
+            state: directory
+            owner: "{{ item.uid }}"
+            group: "{{ item.uid }}"
+            mode: "0700"
+          loop: &ory_services
+            - { name: kratos, uid: 10000 }
+            - { name: hydra, uid: 65532 }
+          loop_control:
+            label: "{{ item.name }}"
+
+        - name: Render the Ory configs
+          ansible.builtin.template:
+            src: "{{ item.name }}.yml.j2"
+            dest: "{{ app_dir }}/ory/{{ item.name }}/{{ item.name }}.yml"
+            owner: "{{ item.uid }}"
+            group: "{{ item.uid }}"
+            mode: "0600"
+          loop: *ory_services
+          loop_control:
+            label: "{{ item.name }}"
+          register: ory_config
+
+        # The same files dev mounts, from ory/kratos/ at the repo root.
+        # oidc.jsonnet is the SSO providers' mapper (kratos.yml.j2, #264).
+        - name: Copy Kratos's identity schema, mail template and SSO mapper
+          ansible.builtin.copy:
+            src: "{{ playbook_dir }}/../../ory/kratos/{{ item }}"
+            dest: "{{ app_dir }}/ory/kratos/{{ item }}"
+            owner: "10000"
+            group: "10000"
+            mode: "0600"
+          loop:
+            - identity.schema.json
+            - courier.jsonnet
+            - oidc.jsonnet
+          register: kratos_files
+
+        # The checksums become labels on the kratos and hydra containers, so
+        # `up` recreates one exactly when its config changed: it notices a
+        # change in a container's definition, not in a file it mounts.
         - name: Render .env
           ansible.builtin.template:
             src: env.j2
             dest: "{{ app_dir }}/.env"
             mode: "0600"
+          vars:
+            kratos_config_checksum: >-
+              {{ (ory_config.results | selectattr('item.name', 'equalto', 'kratos') | map(attribute='checksum') | list
+                  + kratos_files.results | map(attribute='checksum') | list) | join(',') | hash('sha1') }}
+            hydra_config_checksum: >-
+              {{ ory_config.results | selectattr('item.name', 'equalto', 'hydra') | map(attribute='checksum') | first }}
 
         - name: Render Caddyfile
           ansible.builtin.template:
             src: Caddyfile.j2
             dest: "{{ app_dir }}/Caddyfile"
+            mode: "0644"
+
+        - name: Copy the database init script
+          ansible.builtin.copy:
+            src: init-databases.sh
+            dest: "{{ app_dir }}/init-databases.sh"
             mode: "0644"
 
         - name: Copy docker-compose.prod.yml
@@ -175,12 +264,94 @@
           register: compose_pull
           changed_when: "'Pulled' in compose_pull.stderr or 'Downloaded' in compose_pull.stderr"
 
+        - name: Start the database
+          ansible.builtin.command:
+            cmd: docker compose --env-file .env -f docker-compose.prod.yml up -d --wait db
+            chdir: "{{ app_dir }}"
+          changed_when: false
+
+        # Idempotent; also sets the roles' passwords from .env again, and
+        # gives the app's role the app database before `up` starts the api
+        # with it (#238).
+        - name: Create the app, kratos and hydra roles and databases
+          ansible.builtin.command:
+            cmd: docker compose --env-file .env -f docker-compose.prod.yml run --rm db-init
+            chdir: "{{ app_dir }}"
+          changed_when: false
+
+        # `status` exits 0 either way; its last column says which of
+        # Kratos's or Hydra's migrations are Applied and which Pending. It
+        # retries a refused connection for minutes, hence the timeout.
+        - name: Read the Ory migration status
+          ansible.builtin.command:
+            cmd: >-
+              timeout 120 docker compose --env-file .env -f docker-compose.prod.yml
+              run --rm {{ item }}-migrate migrate sql status --read-from-env
+            chdir: "{{ app_dir }}"
+          loop: [kratos, hydra]
+          register: ory_migrations
+          changed_when: false
+
+        # A fresh database is migrated here. An upgrade's migrations (some
+        # applied, more pending, after an Ory image bump) change data that
+        # holds every login, so they wait for an operator: back up the
+        # kratos and hydra databases, then rerun with
+        # -e ory_migrate_upgrade=true (plan §8.1, §8.5). A first migration
+        # that stopped partway looks the same and is resumed the same way.
+        - name: Check the migration status was read
+          ansible.builtin.assert:
+            that: applied | int + pending | int > 0
+            fail_msg: >-
+              Couldn't read {{ item.item }}'s migration status: no line ended in
+              Applied or Pending. Has `migrate sql status`'s output changed?
+            quiet: true
+          loop: "{{ ory_migrations.results }}"
+          loop_control: &migration_label
+            label: "{{ item.item }}: {{ applied }} applied, {{ pending }} pending"
+          vars: &migration_counts
+            states: "{{ item.stdout_lines | select | map('split') | map('last') | list }}"
+            applied: "{{ states | select('equalto', 'Applied') | list | length }}"
+            pending: "{{ states | select('equalto', 'Pending') | list | length }}"
+
+        - name: Stop before an Ory upgrade's migrations
+          ansible.builtin.fail:
+            msg: >-
+              {{ item.item }} has {{ pending }} pending migrations on a database
+              with {{ applied }} applied: an Ory upgrade, or a first migration
+              that stopped partway. Back up the kratos and hydra databases, then
+              rerun the playbook with -e ory_migrate_upgrade=true.
+          loop: "{{ ory_migrations.results }}"
+          loop_control: *migration_label
+          vars: *migration_counts
+          when: pending | int > 0 and applied | int > 0 and not (ory_migrate_upgrade | bool)
+
+        - name: Apply the Ory migrations
+          ansible.builtin.command:
+            cmd: >-
+              docker compose --env-file .env -f docker-compose.prod.yml
+              run --rm {{ item.item }}-migrate
+            chdir: "{{ app_dir }}"
+          loop: "{{ ory_migrations.results }}"
+          loop_control: *migration_label
+          vars: *migration_counts
+          when: pending | int > 0
+          changed_when: true
+
         - name: Bring the stack up
           ansible.builtin.command:
             cmd: docker compose --env-file .env -f docker-compose.prod.yml up -d --remove-orphans
             chdir: "{{ app_dir }}"
           register: compose_up
           changed_when: true
+
+        # Waits for Hydra to be healthy, then creates or updates the app's
+        # OAuth2 client; exits 1 if Hydra refuses it.
+        - name: Register the app's OAuth2 client with Hydra
+          ansible.builtin.command:
+            cmd: docker compose --env-file .env -f docker-compose.prod.yml run --rm hydra-client
+            chdir: "{{ app_dir }}"
+          register: oidc_client
+          changed_when: "': unchanged' not in oidc_client.stdout"
 
       always:
         - name: Remove staged vault from controller

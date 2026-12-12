@@ -14,16 +14,21 @@ with the change it records:
 - setup codes issued, and used as the webhook or the reconcile job reports;
 - Kratos's password and recovery events, and what the reconcile job fixes;
 - first-run setup: the claim, re-issues, completion and the emergency
-  command (#223 records these).
+  command (#223 records these);
+- institutions created, changed and deleted, and an account moved between
+  them (#261): an institution can require SSO of its accounts.
 
 Rows carry the request's id and client address when there is a request.
-Retention: proposed one year (§8.7); nothing prunes the table yet.
+Kept for AUTH_EVENTS_RETENTION_DAYS (a year, #240): the identity-reconcile
+loop prunes older rows with `prune`.
 """
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from ..models import Account, AuthEvent
@@ -67,6 +72,16 @@ SIGNED_OUT = "signed_out"
 # sign-in ended setup.
 SETUP_CLAIMED = "setup_claimed"
 SETUP_COMPLETED = "setup_completed"
+# Institutions (#261): they decide how their accounts may sign in (§9.3),
+# so who changed them, and which accounts belong to which, is recorded.
+INSTITUTION_CREATED = "institution_created"
+INSTITUTION_UPDATED = "institution_updated"
+INSTITUTION_DELETED = "institution_deleted"
+ACCOUNT_INSTITUTION_CHANGED = "account_institution_changed"
+# Institution sign-in (#262): the first link an account signed in with
+# was accepted as its own, and an admin reset them (§9.3).
+SSO_LINK_ACCEPTED = "sso_link_accepted"
+SSO_LINKS_RESET = "sso_links_reset"
 
 
 def record(
@@ -100,3 +115,17 @@ def record(
     )
     db.add(row)
     return row
+
+
+def prune(db: Session, *, keep_days: int, now: datetime | None = None) -> int:
+    """Delete events older than `keep_days` days; the caller commits.
+
+    Returns how many went. `keep_days` of 0 or less keeps everything.
+    Uses the index on `occurred_at`, so a run with nothing to delete is
+    cheap.
+    """
+    if keep_days <= 0:
+        return 0
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=keep_days)
+    result = db.execute(delete(AuthEvent).where(AuthEvent.occurred_at < cutoff))
+    return result.rowcount or 0

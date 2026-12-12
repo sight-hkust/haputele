@@ -7,8 +7,9 @@ identity instead (services/setup_codes.py): Kratos can't revoke a recovery
 code it has issued, and deleting the identity is the only way to end them.
 
 `OryIdentityProvider` is a thin httpx client on Kratos's admin API, plus
-Hydra's for login sessions and Kratos's public `whoami` for one lookup. `FakeIdentityProvider` keeps identities in
-memory for the tests. Routers get one through `get_identity_provider`, a
+Hydra's for login sessions and Kratos's public API for two lookups: `whoami`
+(whose session a browser holds) and the OIDC providers a login flow offers. `FakeIdentityProvider` keeps
+identities in memory for the tests. Routers get one through `get_identity_provider`, a
 FastAPI dependency; scripts call it directly.
 
 Failures surface as two exceptions: `IdentityConflict` when another identity
@@ -24,7 +25,7 @@ import secrets
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any, Protocol
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -113,6 +114,16 @@ def _timestamp(value: Any) -> datetime | None:
         return None
 
 
+# What the admin list's `include_credential` asks for. Naming any type lists
+# every credential's identifiers and timestamps, but only the named type's
+# `config`: naming `password` would return every `hashed_password`
+# [verified-live, Kratos v26.2.0, #276], and `oidc` the upstream tokens
+# [verified-live, #273]. `code` has no secret in its config, and the
+# password's `created_at`/`updated_at` and the oidc identifiers still come
+# back, which is all `_record` and `oidc_links_by_identity` read.
+_CREDENTIAL_METADATA = "code"
+
+
 def _record(body: dict[str, Any]) -> IdentityRecord:
     password = ((body.get("credentials") or {}).get("password")) or {}
     return IdentityRecord(
@@ -123,6 +134,16 @@ def _record(body: dict[str, Any]) -> IdentityRecord:
         password_updated_at=_timestamp(password.get("updated_at")),
         password_created_at=_timestamp(password.get("created_at")),
     )
+
+
+def _oidc_identifiers(credentials: dict[str, Any]) -> list[str]:
+    """An identity's institution links from its `credentials`: the `oidc`
+    credential's identifiers, none without one."""
+    oidc = credentials.get("oidc") or {}
+    identifiers = (oidc.get("identifiers") or []) if isinstance(oidc, dict) else None
+    if not isinstance(identifiers, list) or not all(isinstance(i, str) for i in identifiers):
+        raise IdentityUnavailable(f"unexpected oidc credential: {oidc!r}"[:300])
+    return list(identifiers)
 
 
 class IdentityProvider(Protocol):
@@ -170,6 +191,46 @@ class IdentityProvider(Protocol):
         itself: production keeps Kratos's `whoami` and logout off the public
         allowlist (plan §8.5).
         """
+        ...
+
+    def session_identity(self, cookie: str) -> uuid.UUID | None:
+        """The identity whose live Kratos session a browser's session cookie
+        names, as Kratos's `whoami` says; None if it names none. Raises
+        `IdentityUnavailable` if Kratos doesn't answer."""
+        ...
+
+    def configured_oidc_providers(self) -> frozenset[str]:
+        """The IDs of the OIDC providers Kratos offers at sign-in now (plan
+        §9.1): the `provider` values of a new login flow's `oidc` nodes.
+        Empty when the OIDC method is off. Raises `IdentityUnavailable` if
+        Kratos doesn't answer."""
+        ...
+
+    def oidc_links(self, identity_id: uuid.UUID) -> list[str]:
+        """The identity's institution links (plan §9.3): its `oidc`
+        credential's identifiers, each `<provider id>:<subject>`. Empty if
+        it has none, or there's no such identity. Raises
+        `IdentityUnavailable` if Kratos doesn't answer."""
+        ...
+
+    def oidc_links_by_identity(
+        self, identity_ids: Sequence[uuid.UUID],
+    ) -> dict[uuid.UUID, list[str]]:
+        """`oidc_links` for many identities at once (#273), in a few calls
+        rather than one each: every one asked about is in the answer, empty
+        for one that has none or doesn't exist. Raises
+        `IdentityUnavailable` if Kratos doesn't answer any of them."""
+        ...
+
+    def remove_oidc_link(self, identity_id: uuid.UUID, link: str) -> None:
+        """Remove one of `oidc_links`. Removing one that's already gone, or
+        from an identity that's gone, succeeds."""
+        ...
+
+    def end_login_session(self, sid: str) -> None:
+        """End the one Hydra login session an ID token's `sid` names, so
+        Hydra asks Kratos again instead of remembering that sign-in. The
+        identity's other sessions are left alone."""
         ...
 
 
@@ -278,10 +339,10 @@ class OryIdentityProvider:
     def list_all(self) -> Iterator[IdentityRecord]:
         # Keyset pagination: each page's Link header names the next one,
         # and the last page has none [verified-live, #222]. Credentials
-        # aren't listed unless asked for; their config (the hash) never is.
+        # aren't listed unless asked for (see `_CREDENTIAL_METADATA`).
         path: str | None = "/admin/identities"
         params: dict[str, Any] | None = {
-            "page_size": self.LIST_PAGE_SIZE, "include_credential": "password",
+            "page_size": self.LIST_PAGE_SIZE, "include_credential": _CREDENTIAL_METADATA,
         }
         seen: set[str] = set()
         while path is not None:
@@ -310,7 +371,7 @@ class OryIdentityProvider:
         # [verified-live, #223]. At most one: identifiers are unique.
         response = self._call(
             self._kratos, "GET", "/admin/identities", ok=(200,),
-            params={"credentials_identifier": email, "include_credential": "password"},
+            params={"credentials_identifier": email, "include_credential": _CREDENTIAL_METADATA},
         )
         try:
             page = response.json()
@@ -389,11 +450,13 @@ class OryIdentityProvider:
         except (KeyError, ValueError) as exc:
             raise IdentityUnavailable(f"unexpected recovery code response: {exc}") from exc
 
-    def end_browser_session(self, cookie: str) -> bool:
+    def _whoami(self, cookie: str) -> dict[str, Any] | None:
+        """Kratos's `whoami` for a browser's session cookie: the session, or
+        None if the cookie names no live one."""
         if self._kratos_public is None:
             raise IdentityUnavailable("KRATOS_PUBLIC_URL isn't set")
         if not cookie or not cookie.isascii() or not cookie.isprintable() or ";" in cookie:
-            return False
+            return None
         # 401: no session, or an expired or revoked one. 403: a session that
         # needs a second factor, which nothing here uses; treat it as none.
         response = self._call(
@@ -401,8 +464,14 @@ class OryIdentityProvider:
             headers={"Cookie": f"{SESSION_COOKIE}={cookie}"},
         )
         if response.status_code != 200:
+            return None
+        return self._json(response)
+
+    def end_browser_session(self, cookie: str) -> bool:
+        session = self._whoami(cookie)
+        if session is None:
             return False
-        session_id = self._json(response).get("id")
+        session_id = session.get("id")
         if not isinstance(session_id, str) or not session_id:
             raise IdentityUnavailable("whoami answered without a session id")
         self._call(
@@ -410,6 +479,127 @@ class OryIdentityProvider:
             ok=(204, 404),
         )
         return True
+
+    def session_identity(self, cookie: str) -> uuid.UUID | None:
+        session = self._whoami(cookie)
+        if session is None:
+            return None
+        identity = session.get("identity")
+        identity_id = identity.get("id") if isinstance(identity, dict) else None
+        try:
+            return uuid.UUID(str(identity_id))
+        except ValueError as exc:
+            raise IdentityUnavailable("whoami answered without an identity id") from exc
+
+    def configured_oidc_providers(self) -> frozenset[str]:
+        # Providers are static config (kratos.yml), and only a flow shows
+        # which are loaded: the login form lists each as an `oidc` node,
+        # `provider=<id>` [verified-live, SSO-1a], an API flow's as well as
+        # a browser's [verified-live on v26.2.0, #261]. An API flow needs
+        # no browser or cookie, and lapses unused.
+        if self._kratos_public is None:
+            raise IdentityUnavailable("KRATOS_PUBLIC_URL isn't set")
+        response = self._call(self._kratos_public, "GET", "/self-service/login/api", ok=(200,))
+        nodes = (self._json(response).get("ui") or {}).get("nodes")
+        if not isinstance(nodes, list):
+            raise IdentityUnavailable("login flow without ui.nodes")
+        providers: set[str] = set()
+        for node in nodes:
+            if not isinstance(node, dict) or node.get("group") != "oidc":
+                continue
+            attributes = node.get("attributes")
+            if not isinstance(attributes, dict) or attributes.get("name") != "provider":
+                continue
+            value = attributes.get("value")
+            if isinstance(value, str) and value:
+                providers.add(value)
+        return frozenset(providers)
+
+    def oidc_links(self, identity_id: uuid.UUID) -> list[str]:
+        # An identity's credentials come with their identifiers but without
+        # their config unless `include_credential` asks for it; the config
+        # holds the upstream tokens, which the app has no use for.
+        response = self._call(
+            self._kratos, "GET", f"/admin/identities/{identity_id}", ok=(200, 404),
+        )
+        if response.status_code == 404:
+            return []
+        # Every identity has a password credential, so `credentials` is
+        # never missing; one without an `oidc` credential has no links.
+        credentials = self._json(response).get("credentials")
+        if not isinstance(credentials, dict):
+            raise IdentityUnavailable(f"identity without credentials: {identity_id}")
+        return _oidc_identifiers(credentials)
+
+    # Identities per `oidc_links_by_identity` request. Kratos takes up to
+    # 500 `ids` [verified-live on v26.2.0]; 100 keeps the URL near 4 kB.
+    LINKS_BATCH_SIZE = 100
+
+    def oidc_links_by_identity(
+        self, identity_ids: Sequence[uuid.UUID],
+    ) -> dict[uuid.UUID, list[str]]:
+        # The admin list, filtered by `ids`; credentials aren't listed
+        # unless asked for (see `_CREDENTIAL_METADATA`).
+        wanted = list(dict.fromkeys(identity_ids))
+        links: dict[uuid.UUID, list[str]] = {}
+        for start in range(0, len(wanted), self.LINKS_BATCH_SIZE):
+            batch = wanted[start:start + self.LINKS_BATCH_SIZE]
+            params = [("ids", str(i)) for i in batch] + [
+                ("include_credential", _CREDENTIAL_METADATA), ("page_size", str(len(batch))),
+            ]
+            for body in self._identity_pages(params):
+                try:
+                    identity_id = uuid.UUID(str(body["id"]))
+                except (KeyError, ValueError, TypeError) as exc:
+                    raise IdentityUnavailable(f"identity without an id: {exc}") from exc
+                credentials = body.get("credentials")
+                # Every identity has a password credential: without one,
+                # the credentials weren't listed, and the links can't be
+                # told from none.
+                if not isinstance(credentials, dict) or "password" not in credentials:
+                    raise IdentityUnavailable(f"identity listed without credentials: {identity_id}")
+                links[identity_id] = _oidc_identifiers(credentials)
+        # One that isn't listed doesn't exist: no links, as for `oidc_links`.
+        return {i: links.get(i, []) for i in wanted}
+
+    def _identity_pages(self, params: list[tuple[str, str]]) -> Iterator[dict[str, Any]]:
+        """Every identity the admin list gives for `params`, page by page,
+        as `list_all` reads them."""
+        path: str | None = "/admin/identities"
+        query: list[tuple[str, str]] | None = params
+        seen: set[str] = set()
+        while path is not None:
+            response = self._call(self._kratos, "GET", path, ok=(200,), params=query)
+            try:
+                page = response.json()
+            except ValueError as exc:
+                raise IdentityUnavailable(f"not JSON: {response.text[:200]!r}") from exc
+            if not isinstance(page, list) or not all(isinstance(b, dict) for b in page):
+                raise IdentityUnavailable(f"unexpected identity page: {page!r}"[:300])
+            yield from page
+            following = response.links.get("next", {}).get("url")
+            if not page or not following or following in seen:
+                return
+            seen.add(following)
+            # The link carries every query parameter itself.
+            path, query = following, None
+
+    def remove_oidc_link(self, identity_id: uuid.UUID, link: str) -> None:
+        # One link per call, named by its identifier; without one Kratos
+        # answers 400. 404: the identifier, or the identity, is gone
+        # [verified-live on v26.2.0].
+        self._call(
+            self._kratos, "DELETE", f"/admin/identities/{identity_id}/credentials/oidc",
+            ok=(204, 404), params={"identifier": link},
+        )
+
+    def end_login_session(self, sid: str) -> None:
+        # By `sid` alone, Hydra ends that one login session; 204 whether or
+        # not it existed [verified-live on v26.2.0].
+        self._call(
+            self._hydra, "DELETE", "/admin/oauth2/auth/sessions/login",
+            ok=(204, 404), params={"sid": sid},
+        )
 
 
 def _now() -> datetime:
@@ -429,6 +619,8 @@ class FakeIdentity:
     # (#222). None: the identity's own created_at.
     password_created_at: datetime | None = None
     password_updated_at: datetime | None = None
+    # Institution links, `<provider id>:<subject>` (plan §9.3).
+    oidc_links: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.password_created_at = self.password_created_at or self.created_at
@@ -448,6 +640,10 @@ class FakeIdentityProvider:
         self.browser_sessions: dict[str, uuid.UUID] = {}
         self.fail: set[str] = set()
         self.calls: list[tuple[str, Any]] = []
+        # The OIDC providers this Kratos offers at sign-in (plan §9.1).
+        self.oidc_providers: set[str] = set()
+        # Hydra login sessions ended by `sid`, in order.
+        self.ended_login_sessions: list[str] = []
 
     def _enter(self, method: str, arg: Any) -> None:
         self.calls.append((method, arg))
@@ -551,6 +747,38 @@ class FakeIdentityProvider:
     def end_browser_session(self, cookie: str) -> bool:
         self._enter("end_browser_session", cookie)
         return self.browser_sessions.pop(cookie, None) is not None
+
+    def session_identity(self, cookie: str) -> uuid.UUID | None:
+        self._enter("session_identity", cookie)
+        return self.browser_sessions.get(cookie)
+
+    def configured_oidc_providers(self) -> frozenset[str]:
+        self._enter("configured_oidc_providers", None)
+        return frozenset(self.oidc_providers)
+
+    def oidc_links(self, identity_id: uuid.UUID) -> list[str]:
+        self._enter("oidc_links", identity_id)
+        identity = self.identities.get(identity_id)
+        return list(identity.oidc_links) if identity is not None else []
+
+    def oidc_links_by_identity(
+        self, identity_ids: Sequence[uuid.UUID],
+    ) -> dict[uuid.UUID, list[str]]:
+        self._enter("oidc_links_by_identity", list(identity_ids))
+        return {
+            i: list(self.identities[i].oidc_links) if i in self.identities else []
+            for i in identity_ids
+        }
+
+    def remove_oidc_link(self, identity_id: uuid.UUID, link: str) -> None:
+        self._enter("remove_oidc_link", (identity_id, link))
+        identity = self.identities.get(identity_id)
+        if identity is not None and link in identity.oidc_links:
+            identity.oidc_links.remove(link)
+
+    def end_login_session(self, sid: str) -> None:
+        self._enter("end_login_session", sid)
+        self.ended_login_sessions.append(sid)
 
     def sign_in_browser(self, identity_id: uuid.UUID) -> str:
         """Test helper: a Kratos session cookie value for this identity."""

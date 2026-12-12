@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ServerCog, Users } from "lucide-react";
+import { Landmark, ServerCog, Users } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 
 const NAV = [
   { href: "/sysadmin", label: "System", Icon: ServerCog, exact: true },
   { href: "/sysadmin/accounts", label: "Accounts", Icon: Users, exact: false },
+  { href: "/sysadmin/institutions", label: "Institutions", Icon: Landmark, exact: false },
 ];
 
 export function SysAdminNav() {

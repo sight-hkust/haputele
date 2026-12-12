@@ -1,0 +1,223 @@
+# Managed by Ansible (deployment/ansible/playbook.yml) — do not edit by hand.
+# Ory Kratos in production (#237). Rendered at mode 0600, owned by the uid
+# Kratos runs as, since it holds secrets. The flows, methods and hooks match
+# the dev config in ory/kratos/kratos.yml; only what differs by environment
+# (URLs, listeners, secrets, logging, SSO providers) differs here, and
+# backend/tests/test_ory_prod_config.py holds the two in step.
+#
+# Kratos and Hydra are served on the app's origin, under /.ory/ (plan §2.7);
+# Caddy proxies only the paths a browser needs. Their admin APIs listen only
+# on the internal ory_admin network (docker-compose.prod.yml), which Caddy,
+# the frontend and LiveKit don't join. The DSN comes from the environment.
+
+serve:
+  public:
+    base_url: {{ FRONTEND_BASE_URL }}/.ory/kratos/public/
+  admin:
+    base_url: http://kratos-admin:4434/
+    # Kratos's fixed address on ory_admin: nothing on another network can
+    # reach the admin API, even by this container's other addresses.
+    host: 10.251.1.10
+
+oauth2_provider:
+  url: http://hydra-admin:4445
+  # Recovery/settings started inside an OAuth2 login return to Hydra.
+  override_return_to: true
+
+identity:
+  default_schema_id: staff
+  schemas:
+    - id: staff
+      url: file:///etc/config/kratos/identity.schema.json
+
+selfservice:
+  default_browser_return_url: {{ FRONTEND_BASE_URL }}/
+  allowed_return_urls:
+    # The whole origin, Hydra's /.ory/hydra/ included, which
+    # oauth2_provider.override_return_to needs.
+    - {{ FRONTEND_BASE_URL }}
+
+  methods:
+    password:
+      enabled: true
+      config:
+        min_password_length: 10
+        identifier_similarity_check_enabled: true
+    code:
+      enabled: true
+      config:
+        lifespan: 15m
+    profile:
+      enabled: false
+    link:
+      enabled: false
+    # Institutional SSO (plan §9, #264): one provider per institution, from
+    # group_vars' kratos_oidc_providers, off while that's empty; each
+    # client secret from the vault, by provider id. Signing in with one
+    # works only for an account that has linked it in settings:
+    # registration stays disabled. Caddy must serve each provider's
+    # callback, /self-service/methods/oidc/callback/<id>.
+{# Stops the render, with `reason` in the error: Ansible and Jinja both fail
+   on an undefined value and name it. The template task fails, so nothing is
+   written or restarted. #}
+{% macro refuse(reason) %}{{ {}["kratos_oidc_providers: " ~ reason] }}{% endmacro %}
+    oidc:
+{% if kratos_oidc_providers %}
+{% set client_secrets = secrets.KRATOS_OIDC_CLIENT_SECRETS | default({}) %}
+{% if kratos_oidc_providers | map(attribute='id') | unique | list | length != kratos_oidc_providers | length %}
+{{ refuse("two providers have the same id") }}
+{% endif %}
+      enabled: true
+      config:
+        providers:
+{% for p in kratos_oidc_providers %}
+{#- The id is in URLs and in secrets.yaml's dotted keys (locals.tf). -#}
+{% if p.id is not string or p.id is not match('^[a-z0-9]+(-[a-z0-9]+)*$') %}
+{{ refuse(p.id ~ ": an id is lowercase letters, digits and hyphens") }}
+{% endif %}
+{% if p.provider not in ['generic', 'microsoft'] %}
+{{ refuse(p.id ~ ": provider is generic or microsoft") }}
+{% endif %}
+{% for key in ['label', 'client_id'] %}
+{% if p[key] is not defined or p[key] is not string or not p[key] %}
+{{ refuse(p.id ~ ": " ~ key ~ " must be a string; quote it") }}
+{% endif %}
+{% endfor %}
+{#- A string would pass the `in` checks below as a substring. -#}
+{% if p.scope is string or p.scope is mapping or p.scope is not sequence or p.scope | reject('string') | list %}
+{{ refuse(p.id ~ ": scope is a list of strings, e.g. [openid, email]") }}
+{% endif %}
+{#- D20: a multi-tenant Entra provider would accept any tenant's
+    accounts, and the app can't tell them apart (plan §9.2). The GUID
+    is `consumers`, the issuer of every personal Microsoft account. -#}
+{% if p.provider == 'microsoft' and (p.microsoft_tenant | string | trim | lower) in ['organizations', 'common', 'consumers', '9188040d-6c67-4c5b-b112-36a304b66dad'] %}
+{{ refuse(p.id ~ ": microsoft_tenant must be the institution's own tenant id, never " ~ p.microsoft_tenant ~ " (D20)") }}
+{% endif %}
+{% if p.provider == 'microsoft' and (p.microsoft_tenant is not string or p.microsoft_tenant is not match('^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')) %}
+{{ refuse(p.id ~ ": microsoft_tenant is the institution's tenant id, a lowercase GUID") }}
+{% endif %}
+{% if p.provider == 'microsoft' and 'profile' not in p.scope %}
+{{ refuse(p.id ~ ": a microsoft provider's scope needs profile, for the oid claim") }}
+{% endif %}
+{% if p.provider == 'generic' and (p.issuer_url is not string or p.issuer_url is not match('^https://')) %}
+{{ refuse(p.id ~ ": issuer_url is the IdP's https issuer") }}
+{% endif %}
+{% if 'openid' not in p.scope %}
+{{ refuse(p.id ~ ": scope needs openid") }}
+{% endif %}
+{% if not client_secrets[p.id] | default('') %}
+{{ refuse(p.id ~ ": no client secret: add kratos_oidc." ~ p.id ~ ".client_secret to secrets.yaml") }}
+{% endif %}
+          - id: {{ p.id }}
+            provider: {{ p.provider }}
+            label: {{ p.label | tojson }}
+            client_id: {{ p.client_id | tojson }}
+            client_secret: {{ client_secrets[p.id] | tojson }}
+{% if p.provider == 'microsoft' %}
+            # Kratos sends the browser to this tenant's own endpoints
+            # (login.microsoftonline.com/<tenant>/), so only its accounts
+            # get a token.
+            microsoft_tenant: {{ p.microsoft_tenant }}
+            # The account's object id, the same for every app registered
+            # in the tenant (Entra's `sub` differs per app). Changing it
+            # would orphan every link.
+            subject_source: oid
+{% else %}
+            issuer_url: {{ p.issuer_url | tojson }}
+{% endif %}
+            mapper_url: file:///etc/config/kratos/oidc.jsonnet
+            scope: {{ p.scope | list | tojson }}
+{% endfor %}
+{% else %}
+      enabled: false
+{% endif %}
+
+  flows:
+    login:
+      ui_url: {{ FRONTEND_BASE_URL }}/login
+      lifespan: 10m
+    registration:
+      enabled: false
+    settings:
+      ui_url: {{ FRONTEND_BASE_URL }}/settings
+      privileged_session_max_age: 5m
+      after:
+        password:
+          hooks:
+            - hook: revoke_active_sessions
+            # The api's internal listener, by its alias on ory_admin (§2.7).
+            - hook: web_hook
+              config: &app_event
+                url: http://api-internal:8001/internal/kratos/events
+                method: POST
+                # function(ctx) { event: "password_changed", identity_id: ctx.identity.id }
+                body: base64://ZnVuY3Rpb24oY3R4KSB7IGV2ZW50OiAicGFzc3dvcmRfY2hhbmdlZCIsIGlkZW50aXR5X2lkOiBjdHguaWRlbnRpdHkuaWQgfQ==
+                response:
+                  ignore: true
+                  parse: false
+                auth: &app_secret
+                  type: api_key
+                  config:
+                    name: X-Kratos-Webhook-Secret
+                    value: {{ secrets.KRATOS_WEBHOOK_SECRET | tojson }}
+                    in: header
+    recovery:
+      enabled: true
+      use: code
+      ui_url: {{ FRONTEND_BASE_URL }}/recovery
+      notify_unknown_recipients: false
+      after:
+        hooks:
+          - hook: revoke_active_sessions
+          - hook: web_hook
+            config:
+              <<: *app_event
+              # function(ctx) { event: "recovered", identity_id: ctx.identity.id }
+              body: base64://ZnVuY3Rpb24oY3R4KSB7IGV2ZW50OiAicmVjb3ZlcmVkIiwgaWRlbnRpdHlfaWQ6IGN0eC5pZGVudGl0eS5pZCB9
+    verification:
+      enabled: false
+    logout:
+      after:
+        default_browser_return_url: {{ FRONTEND_BASE_URL }}/login
+    error:
+      ui_url: {{ FRONTEND_BASE_URL }}/error
+
+session:
+  # In step with the api's KRATOS_SESSION_LIFESPAN_MIN (env.j2).
+  lifespan: {{ KRATOS_SESSION_LIFESPAN_MIN }}m
+
+hashers:
+  algorithm: bcrypt
+  bcrypt:
+    cost: 12
+
+ciphers:
+  algorithm: xchacha20-poly1305
+
+# Rotate by putting the new value first and keeping the old one after it
+# until nothing signed or encrypted with it is left (plan §8.4).
+secrets:
+  cookie:
+    - {{ secrets.KRATOS_SECRETS_COOKIE | tojson }}
+  cipher:
+    - {{ secrets.KRATOS_SECRETS_CIPHER | tojson }}
+  default:
+    - {{ secrets.KRATOS_SECRETS_DEFAULT | tojson }}
+
+# Kratos decides what to mail and when; the api delivers it through Resend
+# (plan §3.5). No Mailpit in production.
+courier:
+  delivery_strategy: http
+  message_retries: 300
+  http:
+    request_config:
+      url: http://api-internal:8001/internal/kratos/courier
+      method: POST
+      body: file:///etc/config/kratos/courier.jsonnet
+      auth: *app_secret
+
+# JSON for the host's journal (plan §8.7).
+log:
+  level: info
+  format: json
+  leak_sensitive_values: false
