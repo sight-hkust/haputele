@@ -10,6 +10,12 @@ variable "docker_image_frontend" {
   default     = "ghcr.io/sight-hkust/haputele-frontend:latest"
 }
 
+variable "docker_image_caddy" {
+  description = "Docker image for Caddy. Pin a ghcr.io/sight-hkust/haputele-caddy tag (deployment/caddy/, built by CI) once one exists: it adds the rate-limit module the Ory routes need (#235). Until then the default is the stock image, floating within Caddy 2 so patches still arrive; it lacks the module."
+  type        = string
+  default     = "caddy:2-alpine"
+}
+
 variable "postgres_db" {
   description = "PostgreSQL database name"
   type        = string

@@ -1,8 +1,9 @@
 name: Build Docker images
 
-# Builds the frontend (Next.js) and backend (FastAPI) images in parallel.
-# PRs build both images for validation but do not push; pushes to main and
-# version tags (v*) publish to GitHub Container Registry.
+# Builds the frontend (Next.js) and backend (FastAPI) images in parallel, and
+# production's Caddy build (deployment/caddy/) when it changes. PRs build for
+# validation but do not push; pushes to main and version tags (v*) publish to
+# GitHub Container Registry.
 #
 # Path filtering lives in the `changes` job, NOT in `on.push.paths`: GitHub's
 # push path filter is unreliable for tag pushes (no well-defined base to diff
@@ -16,10 +17,15 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Cancel an in-flight run when a newer commit lands on the same ref.
+# Cancel an in-flight PR run when a newer commit lands on the same PR. Runs
+# for main and tags finish: every one pushes images tagged with its commit,
+# and a cancelled Caddy build wouldn't run again, because the next push's
+# path filter sees no change under deployment/caddy/ (#235).
 concurrency:
   group: docker-${{ github.ref }}
-  cancel-in-progress: true
+  # The default single pending slot drops a queued publish on the next push.
+  queue: ${{ github.event_name == 'pull_request' && 'single' || 'max' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -38,6 +44,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       api-types: ${{ steps.filter.outputs.api-types }}
+      caddy: ${{ steps.filter.outputs.caddy }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -62,6 +69,8 @@ jobs:
               - 'frontend/package-lock.json'
               - 'frontend/src/gen/**'
               - 'frontend/src/types/**'
+            caddy:
+              - 'deployment/caddy/**'
 
   # Backend test gate: pytest against a real Postgres + S3 store.
   #   - Postgres: the suite's conftest creates the test DB, runs Alembic
@@ -364,3 +373,51 @@ jobs:
             ${{ matrix.name == 'backend' && format('BUILD_VERSION={0}', steps.provenance.outputs.version) || '' }}
             ${{ matrix.name == 'backend' && format('BUILD_DATE={0}', steps.provenance.outputs.date) || '' }}
             ${{ matrix.name == 'backend' && format('BUILD_COMMIT={0}', steps.provenance.outputs.commit) || '' }}
+
+  # Production's Caddy: the stock release plus the rate-limit module, which
+  # Caddy needs to throttle Kratos's login and recovery (#235, plan §3.7). It
+  # has no tests of its own; its Dockerfile fails the build if the module is
+  # missing. Built only when deployment/caddy/ changes, on version tags and on
+  # manual runs, and tagged like the app images, so production pins its
+  # :sha-<commit> in deployment/terraform.tfvars.
+  build-caddy:
+    needs: changes
+    if: >-
+      github.ref_type == 'tag' ||
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.caddy == 'true'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/sight-hkust/haputele-caddy
+          flavor: |
+            latest=false
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=sha,prefix=sha-
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: ./deployment/caddy
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=caddy
+          cache-to: type=gha,mode=max,scope=caddy

@@ -42,6 +42,7 @@ locals {
     domain                = var.domain
     docker_image_backend  = var.docker_image_backend
     docker_image_frontend = var.docker_image_frontend
+    docker_image_caddy    = var.docker_image_caddy
 
     LIVEKIT_URL              = local.livekit_url
     FRONTEND_BASE_URL        = local.frontend_base_url
