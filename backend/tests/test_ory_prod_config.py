@@ -325,18 +325,24 @@ def _caddy_directives(text: str) -> str:
     return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
 
 
-@pytest.fixture(scope="module")
-def caddy():
-    """(production's rendered Caddyfile, the Phase 0 spike's, group_vars)."""
-    group_vars = yaml.safe_load((DEPLOY / "ansible/group_vars/all.yml").read_text())
-    env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
-    prod = env.from_string((TEMPLATES / "Caddyfile.j2").read_text()).render(
+def _render_caddy(group_vars, providers):
+    prod = _render(
+        "Caddyfile.j2",
+        kratos_oidc_providers=providers,
         domain="haputele.example",
         caddy_rate_limits=group_vars["caddy_rate_limits"],
         caddy_log_redact=group_vars["caddy_log_redact"],
     )
+    return _caddy_directives(prod)
+
+
+@pytest.fixture(scope="module")
+def caddy():
+    """(production's rendered Caddyfile, the Phase 0 spike's, group_vars)."""
+    group_vars = yaml.safe_load((DEPLOY / "ansible/group_vars/all.yml").read_text())
+    prod = _render_caddy(group_vars, group_vars["kratos_oidc_providers"])
     spike = (ROOT / "ory/spikes/subpath/Caddyfile").read_text()
-    return _caddy_directives(prod), _caddy_directives(spike), group_vars
+    return prod, _caddy_directives(spike), group_vars
 
 
 SAME_ORIGIN = '{header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "%s"]' % APP
@@ -358,24 +364,24 @@ def _zones(text: str) -> dict[str, dict[str, str]]:
     }
 
 
-# Kratos's OIDC callback, `<public base>/self-service/methods/oidc/callback/<id>`
-# [verified-live, SSO-1a], under production's /.ory/kratos/public.
-SSO_CALLBACK = "/.ory/kratos/public/self-service/methods/oidc/callback/*"
-
-
-def test_caddy_serves_ory_on_the_allowlist_phase_0_verified(caddy):
+@pytest.mark.parametrize("providers", [None, [], [GENERIC], [GENERIC, MICROSOFT]])
+def test_caddy_serves_ory_on_the_allowlist_phase_0_verified(caddy, providers):
     """Production's Caddyfile (#239) proxies the paths, with the cross-site
     check, that probe.py and smoke.py verified on the spike's in Phase 0
     (ory/spikes/subpath/Caddyfile, plan §8.5); writes only from the app's
     own origin (plan §2.5)."""
-    prod, spike, _ = caddy
+    prod, spike, group_vars = caddy
+    if providers is None:
+        providers = group_vars["kratos_oidc_providers"]
+    else:
+        prod = _render_caddy(group_vars, providers)
+    callbacks = {
+        f"/.ory/kratos/public/self-service/methods/oidc/callback/{p['id']}" for p in providers
+    }
     for name in ("kratos", "hydra"):
         prod_paths, prod_check = _matcher(prod, name)
         spike_paths, spike_check = _matcher(spike, name)
-        # Production adds institutional SSO's callback, which Phase 0's
-        # spike predates (plan §9, #264); everything else is as verified.
-        assert prod_paths - spike_paths == ({SSO_CALLBACK} if name == "kratos" else set()), name
-        assert spike_paths <= prod_paths, name
+        assert prod_paths == spike_paths | (callbacks if name == "kratos" else set()), name
         assert prod_check == spike_check.replace("http://localhost:8080", APP), name
         assert prod_check == f'{{method}} in ["GET", "HEAD"] || ({SAME_ORIGIN})', name
     assert "handle /.ory/* {\n\t\trespond 404" in prod
@@ -706,9 +712,12 @@ def test_caddy_logs_keep_no_header_and_no_secret_in_urls(caddy):
     assert logged("/api/auth/callback?code=c&state=s") == "/api/auth/callback?code=REDACTED&state=REDACTED"
     assert logged("/livekit/rtc?eyJ.a.b&x=1") == "/livekit/rtc?REDACTED&x=REDACTED"
     assert logged("/x?=v&tok") == "/x?=REDACTED&REDACTED"
-    assert logged("https://h.example/capture/tok-1?search=K") == "https://h.example/capture/REDACTED?search=REDACTED"
+    assert logged("https://h.example/capture/tok-1?search=K") == "REDACTED?search=REDACTED"
     for path in ("/capture/", "/api/capture/", "/doctor-onboarding/", "/api/doctor-onboarding/"):
         assert logged(f"{path}tok-123") == f"{path}REDACTED", path
+        for raw in (path + "/tok-123", path.replace("c", "%63") + "tok-123",
+                    path + "./tok-123", path + "unused/../tok-123", path + "%2Ftok-123"):
+            assert logged(raw + "?code=secret") == "REDACTED?code=REDACTED", raw
     assert logged("/api/patients/42") == "/api/patients/42"
 
     # Every path, in the api or the app, that takes a secret in a segment
@@ -793,3 +802,18 @@ def test_caddy_is_checked_with_its_image_on_every_deploy():
     # Nothing between the pull and the check starts Caddy.
     between = tasks[names.index("Pull latest images") + 1 : names.index(check_name)]
     assert between == []
+
+
+def test_caddy_uses_the_same_image_for_validation_and_compose(compose):
+    _, prod = compose
+    assert prod["services"]["caddy"]["image"] == "${DOCKER_IMAGE_CADDY}"
+    assert "DOCKER_IMAGE_CADDY={{ docker_image_caddy }}" in (TEMPLATES / "env.j2").read_text()
+    assert re.search(r"docker_image_caddy\s*= var.docker_image_caddy", (DEPLOY / "locals.tf").read_text())
+
+
+def test_postgres_password_is_synced_before_ory_initialization():
+    play = yaml.safe_load((DEPLOY / "ansible/playbook.yml").read_text())[0]
+    names = [task["name"] for task in _tasks(play["tasks"])]
+    assert (names.index("Start the database")
+            < names.index("Keep the database password in step with .env")
+            < names.index("Create the app, kratos and hydra roles and databases"))

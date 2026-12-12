@@ -92,7 +92,7 @@ Any other OIDC IdP:
 
 ## 5. The Caddy route for the callback
 
-Nothing to do: production's Caddyfile (`deployment/ansible/templates/Caddyfile.j2`) passes every provider's callback, `/.ory/kratos/public/self-service/methods/oidc/callback/<id>`, to Kratos (#264, with #251). The IdP sends the browser there from its own site with a GET, which the allowlist lets through; Kratos refuses an id it doesn't have. A provider set to `response_mode=form_post` would POST cross-site and be refused, so leave the response mode at its default (query).
+Ansible renders the callback path for each ID in `kratos_oidc_providers` into the production Caddyfile. There is no separate list to edit. With no providers configured, Caddy serves no callbacks. Keep the default query response mode so the IdP returns by GET. Caddy rejects cross-site POSTs (`response_mode=form_post`).
 
 ## 6. Deploy
 
@@ -169,7 +169,7 @@ After a reset or a move, they link again themselves, with the requirement on or 
 2. Move its accounts to another institution, or none, and remove the institution (pending #261).
 3. In one PR into `main`, remove its entry from `kratos_oidc_providers` in `deployment/ansible/group_vars/all.yml` and its `kratos_oidc.<id>` key from `secrets.yaml` (`sops secrets.yaml`). A secret without an entry is harmless; an entry without a secret fails the deploy.
 4. Deploy as in step 6 (`intent=plan`, then `intent=apply`). Kratos is recreated without the provider, and `/login` and Account security stop offering it.
-5. Nothing: Caddy passes every provider's callback (step 5).
+5. Ansible updates Caddy's callback paths from the provider list (step 5).
 6. Ask the institution to delete HapuTele's app registration.
 
 The identities keep their `<id>:<subject>` links. They do nothing while no provider has that id, which is why an id is never reused.

@@ -19,7 +19,8 @@
   searches, and the capture and doctor-onboarding links' tokens, in the
   path: so every query value is replaced (the keys stay, for debugging),
   and so are those two paths' tokens (caddy_log_redact), in the URL and in
-  the Location kept. Verified on Caddy v2.11.9.
+  the Location kept. For noncanonical paths and absolute redirects, drop
+  the path in full before filtering query values.
 #}
 {% set log_filter %}
 		format filter {
@@ -164,7 +165,9 @@
 		# a cross-site GET, which the expression lets through. A provider
 		# using response_mode=form_post would POST cross-site and be refused;
 		# generic and microsoft providers use the default query mode.
-		path /.ory/kratos/public/self-service/methods/oidc/callback/*
+{% for provider in kratos_oidc_providers %}
+		path /.ory/kratos/public/self-service/methods/oidc/callback/{{ provider.id }}
+{% endfor %}
 		expression `{method} in ["GET", "HEAD"] || ({{ same_origin }})`
 	}
 	handle @kratos {
