@@ -355,7 +355,8 @@ services:
   # so Caddy doesn't re-provision from Let's Encrypt (rate limits) every boot.
   caddy:
     logging: *journal
-    image: caddy:2-alpine
+    # Caddy with the rate-limit module (deployment/caddy/, #235).
+    image: ${DOCKER_IMAGE_CADDY}
     restart: unless-stopped
     # The Caddyfile's checksum (env.j2): recreated when it changes.
     labels:
