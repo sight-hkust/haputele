@@ -106,10 +106,9 @@ sign in as a new subject each time, with the account's email as the
   provider belongs to one institution at most (D20), so the fixture moves
   the institution's accounts to none and deletes it afterwards, and the SSO
   tests can't run in parallel on one stack. One an interrupted run left
-  behind is removed at the next run. One the suite didn't make (domains
-  outside `.e2e.example`) is never touched: the SSO tests fail instead, so
-  don't run them on a dev stack where your own institution has
-  `dev-clinic`.
+  behind is removed only if its generated name and domain match and
+  `dev-clinic` is its only provider. Cleanup checks every member's generated
+  email against the same run ID before moving anyone. A mismatch stops the test.
 - **What they cover** (plan §9.3, §9.4): `contract/test_sso_flow.py`
   checks discovery by domain (an address is refused), an unlinked SSO login
   (back to the login flow with 4000001, nothing created), linking through
@@ -119,7 +118,8 @@ sign in as a new subject each time, with the account's email as the
   (`sso_link_unrecognised`), and "Reset institution sign-in" (links gone,
   sessions ended, then `sso_link_needed` and a fresh link accepted).
   `browser/test_sso.py` checks "Continue with <institution>" from a typed
-  address, signing in through the IdP's page to the role's home, "Link
+  address, the guidance after an unlinked login, a linked account's
+  `sso_required` refusal and retry, signing in through the IdP, "Link
   <institution>" in Account security, and the `sso_link_needed` path:
   "Link your account", the password again, the link, and "Continue with
   <institution>" to the page the person was going to.

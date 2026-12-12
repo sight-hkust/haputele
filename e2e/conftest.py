@@ -210,7 +210,7 @@ def clinic(sso, sysadmin: Person, browsers):
     removed afterwards."""
     made = institutions.create(signed_in(browsers, sysadmin))
     yield made
-    institutions.remove(made.ops, made.id)
+    institutions.remove(made.ops, made.id, made.domain)
 
 
 @pytest.fixture

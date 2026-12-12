@@ -8,6 +8,7 @@ moving its accounts out first.
 """
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -97,15 +98,21 @@ def create(ops: Browser) -> Clinic:
     return Clinic(id=body["id"], name=body["name"], slug=body["slug"], domain=domain, ops=ops)
 
 
-def remove(ops: Browser, institution_id: str) -> None:
+def remove(ops: Browser, institution_id: str, domain: str) -> None:
     """Move its accounts to no institution, which unlinks them (§9.3),
     then delete it."""
     r = ops.api("GET", "/accounts")
     assert r.status_code == 200, r.text
-    for row in r.json():
-        if (row["institution"] or {}).get("id") == institution_id:
-            moved = ops.api("PATCH", f"/accounts/{row['username']}", json={"institutionId": None})
-            assert moved.status_code == 200, moved.text
+    members = [row for row in r.json() if (row["institution"] or {}).get("id") == institution_id]
+    # Check the whole roster before unlinking even one account. The worker
+    # and its clinic have the same run id, including after an interrupted run.
+    run = domain.split("-")[1]
+    worker = re.compile(rf"someone\+{re.escape(run)}-[1-9][0-9]*@{re.escape(domain)}")
+    if any(not worker.fullmatch(row["email"] or "") for row in members):
+        pytest.fail(f"An account at {domain} was not made by this suite. Refusing cleanup.")
+    for row in members:
+        moved = ops.api("PATCH", f"/accounts/{row['username']}", json={"institutionId": None})
+        assert moved.status_code == 200, moved.text
     r = ops.api("DELETE", f"/institutions/{institution_id}")
     assert r.status_code == 204, r.text
 
@@ -116,16 +123,19 @@ def _free_the_provider(ops: Browser) -> None:
     r = ops.api("GET", "/institutions")
     assert r.status_code == 200, r.text
     for institution in r.json():
-        if SSO_PROVIDER not in [p["id"] for p in institution["kratosProviders"]]:
+        providers = [p["id"] for p in institution["kratosProviders"]]
+        if SSO_PROVIDER not in providers:
             continue
         domains = institution["emailDomains"]
-        if not domains or not all(d.endswith(f".{E2E_DOMAIN}") for d in domains):
+        label = re.fullmatch(r"Clinic ([0-9a-f]{6}-[1-9][0-9]*)", institution["name"])
+        if (not label or providers != [SSO_PROVIDER]
+                or domains != [f"clinic-{label[1]}.{E2E_DOMAIN}"]):
             pytest.fail(
                 f"Institution {institution['name']} has the provider {SSO_PROVIDER}, which "
                 "the SSO tests need for institutions of their own. Run them on a stack of "
                 "their own (docs/E2E.md), or take the provider off it."
             )
-        remove(ops, institution["id"])
+        remove(ops, institution["id"], domains[0])
 
 
 def in_app(url: str) -> bool:

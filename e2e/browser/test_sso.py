@@ -10,6 +10,7 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from institutions import link_and_accept
 from people import signed_in
 from screens import (
     at,
@@ -56,6 +57,41 @@ def test_signing_in_with_the_institution(clinic, clinic_worker, browsers, page: 
     expect(page.get_by_text(person.username, exact=True)).to_be_visible()
     me = page.request.get("/api/auth/me")
     assert me.ok and me.json() == {"username": person.username, "role": "healthworker"}
+
+
+def test_an_unlinked_sign_in_explains_how_to_link(clinic, clinic_worker, page: Page):
+    page.goto("/login")
+    sign_in_form(page)
+    page.get_by_label("Email").fill(clinic_worker.email)
+    continue_with(page, clinic.name).click()
+    institution_sign_in(page, unique("stranger"), address("stranger", clinic.domain))
+
+    expect(page.get_by_text(
+        "Your institution account isn't linked yet. Sign in with your email and password, "
+        "then link it under Account security, or ask your administrator.", exact=True,
+    )).to_be_visible()
+    sign_in_form(page)
+    assert page.request.get("/api/auth/me").status == 401
+
+
+def test_a_linked_account_must_use_required_sso(clinic, clinic_worker, browsers, page: Page):
+    person = clinic_worker
+    subject = link_and_accept(browsers, person)
+    clinic.require_sso()
+    sign_in_from_start(page, person.email, person.password)
+
+    expect(heading(page, "Sign in with your institution")).to_be_visible()
+    assert query(page.url)["error"] == "sso_required"
+    assert query(page.url)["institution"] == clinic.slug
+    assert page.request.get("/api/auth/me").status == 401
+
+    page.get_by_role("button", name="Sign in again").click()
+    sign_in_form(page)
+    continue_with(page, clinic.name).click()
+    institution_sign_in(page, subject, person.email)
+    expect(page).to_have_url(home("healthworker"))
+    me = page.request.get("/api/auth/me")
+    assert me.ok and me.json()["username"] == person.username
 
 
 def test_linking_from_account_security(clinic, clinic_worker, page: Page):
