@@ -20,7 +20,7 @@ type HealthHealthGetOptions = {
 
 export const healthHealthGetQueryKey = ({ query }: Omit<HealthHealthGetOptions, 'headers'> = {}) => [{ url: '/health' }, ...(query ? [query] : [])] as const
 
-type HealthHealthGetQueryKey = ReturnType<typeof healthHealthGetQueryKey>
+export type HealthHealthGetQueryKey = ReturnType<typeof healthHealthGetQueryKey>
 
 export function healthHealthGetQueryOptions({ query }: HealthHealthGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = healthHealthGetQueryKey({ query })

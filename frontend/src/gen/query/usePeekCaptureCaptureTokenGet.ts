@@ -20,7 +20,7 @@ type PeekCaptureCaptureTokenGetOptions = {
 
 export const peekCaptureCaptureTokenGetQueryKey = ({ path }: Omit<PeekCaptureCaptureTokenGetOptions, 'headers'>) => [{ url: '/capture/:token', params: path }] as const
 
-type PeekCaptureCaptureTokenGetQueryKey = ReturnType<typeof peekCaptureCaptureTokenGetQueryKey>
+export type PeekCaptureCaptureTokenGetQueryKey = ReturnType<typeof peekCaptureCaptureTokenGetQueryKey>
 
 export function peekCaptureCaptureTokenGetQueryOptions({ path }: PeekCaptureCaptureTokenGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = peekCaptureCaptureTokenGetQueryKey({ path })

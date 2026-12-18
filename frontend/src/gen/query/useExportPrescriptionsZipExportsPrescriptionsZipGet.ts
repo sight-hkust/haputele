@@ -22,7 +22,7 @@ type ExportPrescriptionsZipExportsPrescriptionsZipGetOptions = {
 
 export const exportPrescriptionsZipExportsPrescriptionsZipGetQueryKey = ({ query, headers }: Omit<ExportPrescriptionsZipExportsPrescriptionsZipGetOptions, 'headers'> & { headers?: ExportPrescriptionsZipExportsPrescriptionsZipGetOptions['headers'] }) => [{ url: '/exports/prescriptions.zip' }, ...(query ? [query] : [])] as const
 
-type ExportPrescriptionsZipExportsPrescriptionsZipGetQueryKey = ReturnType<typeof exportPrescriptionsZipExportsPrescriptionsZipGetQueryKey>
+export type ExportPrescriptionsZipExportsPrescriptionsZipGetQueryKey = ReturnType<typeof exportPrescriptionsZipExportsPrescriptionsZipGetQueryKey>
 
 export function exportPrescriptionsZipExportsPrescriptionsZipGetQueryOptions({ query, headers }: ExportPrescriptionsZipExportsPrescriptionsZipGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = exportPrescriptionsZipExportsPrescriptionsZipGetQueryKey({ query, headers })

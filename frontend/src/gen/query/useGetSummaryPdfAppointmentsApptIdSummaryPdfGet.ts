@@ -21,7 +21,7 @@ type GetSummaryPdfAppointmentsApptIdSummaryPdfGetOptions = {
 
 export const getSummaryPdfAppointmentsApptIdSummaryPdfGetQueryKey = ({ path, headers }: Omit<GetSummaryPdfAppointmentsApptIdSummaryPdfGetOptions, 'headers'> & { headers?: GetSummaryPdfAppointmentsApptIdSummaryPdfGetOptions['headers'] }) => [{ url: '/appointments/:appt_id/summary.pdf', params: path }] as const
 
-type GetSummaryPdfAppointmentsApptIdSummaryPdfGetQueryKey = ReturnType<typeof getSummaryPdfAppointmentsApptIdSummaryPdfGetQueryKey>
+export type GetSummaryPdfAppointmentsApptIdSummaryPdfGetQueryKey = ReturnType<typeof getSummaryPdfAppointmentsApptIdSummaryPdfGetQueryKey>
 
 export function getSummaryPdfAppointmentsApptIdSummaryPdfGetQueryOptions({ path, headers }: GetSummaryPdfAppointmentsApptIdSummaryPdfGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getSummaryPdfAppointmentsApptIdSummaryPdfGetQueryKey({ path, headers })
