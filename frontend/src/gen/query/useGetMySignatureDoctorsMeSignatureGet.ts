@@ -19,7 +19,7 @@ type GetMySignatureDoctorsMeSignatureGetOptions = {
 
 export const getMySignatureDoctorsMeSignatureGetQueryKey = ({ headers }: Omit<GetMySignatureDoctorsMeSignatureGetOptions, 'headers'> & { headers?: GetMySignatureDoctorsMeSignatureGetOptions['headers'] } = {}) => [{ url: '/doctors/me/signature' }] as const
 
-type GetMySignatureDoctorsMeSignatureGetQueryKey = ReturnType<typeof getMySignatureDoctorsMeSignatureGetQueryKey>
+export type GetMySignatureDoctorsMeSignatureGetQueryKey = ReturnType<typeof getMySignatureDoctorsMeSignatureGetQueryKey>
 
 export function getMySignatureDoctorsMeSignatureGetQueryOptions({ headers }: GetMySignatureDoctorsMeSignatureGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getMySignatureDoctorsMeSignatureGetQueryKey({ headers })

@@ -30,7 +30,7 @@ type ListQueueQueueGetStatus200 = QueueEntryOut[]
 
 export const listQueueQueueGetQueryKey = ({ query, headers }: Omit<ListQueueQueueGetOptions, 'headers'> & { headers?: ListQueueQueueGetOptions['headers'] } = {}) => [{ url: '/queue' }, ...(query ? [query] : [])] as const
 
-type ListQueueQueueGetQueryKey = ReturnType<typeof listQueueQueueGetQueryKey>
+export type ListQueueQueueGetQueryKey = ReturnType<typeof listQueueQueueGetQueryKey>
 
 export function listQueueQueueGetQueryOptions({ query, headers }: ListQueueQueueGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listQueueQueueGetQueryKey({ query, headers })

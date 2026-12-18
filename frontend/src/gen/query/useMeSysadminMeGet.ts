@@ -20,7 +20,7 @@ type MeSysadminMeGetOptions = {
 
 export const meSysadminMeGetQueryKey = ({ headers }: Omit<MeSysadminMeGetOptions, 'headers'> & { headers?: MeSysadminMeGetOptions['headers'] } = {}) => [{ url: '/sysadmin/me' }] as const
 
-type MeSysadminMeGetQueryKey = ReturnType<typeof meSysadminMeGetQueryKey>
+export type MeSysadminMeGetQueryKey = ReturnType<typeof meSysadminMeGetQueryKey>
 
 export function meSysadminMeGetQueryOptions({ headers }: MeSysadminMeGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = meSysadminMeGetQueryKey({ headers })

@@ -20,7 +20,7 @@ type MeAuthMeGetOptions = {
 
 export const meAuthMeGetQueryKey = ({ headers }: Omit<MeAuthMeGetOptions, 'headers'> & { headers?: MeAuthMeGetOptions['headers'] } = {}) => [{ url: '/auth/me' }] as const
 
-type MeAuthMeGetQueryKey = ReturnType<typeof meAuthMeGetQueryKey>
+export type MeAuthMeGetQueryKey = ReturnType<typeof meAuthMeGetQueryKey>
 
 export function meAuthMeGetQueryOptions({ headers }: MeAuthMeGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = meAuthMeGetQueryKey({ headers })

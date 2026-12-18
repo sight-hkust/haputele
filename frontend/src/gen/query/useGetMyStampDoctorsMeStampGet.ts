@@ -19,7 +19,7 @@ type GetMyStampDoctorsMeStampGetOptions = {
 
 export const getMyStampDoctorsMeStampGetQueryKey = ({ headers }: Omit<GetMyStampDoctorsMeStampGetOptions, 'headers'> & { headers?: GetMyStampDoctorsMeStampGetOptions['headers'] } = {}) => [{ url: '/doctors/me/stamp' }] as const
 
-type GetMyStampDoctorsMeStampGetQueryKey = ReturnType<typeof getMyStampDoctorsMeStampGetQueryKey>
+export type GetMyStampDoctorsMeStampGetQueryKey = ReturnType<typeof getMyStampDoctorsMeStampGetQueryKey>
 
 export function getMyStampDoctorsMeStampGetQueryOptions({ headers }: GetMyStampDoctorsMeStampGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getMyStampDoctorsMeStampGetQueryKey({ headers })

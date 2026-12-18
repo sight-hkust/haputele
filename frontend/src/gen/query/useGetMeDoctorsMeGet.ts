@@ -20,7 +20,7 @@ type GetMeDoctorsMeGetOptions = {
 
 export const getMeDoctorsMeGetQueryKey = ({ headers }: Omit<GetMeDoctorsMeGetOptions, 'headers'> & { headers?: GetMeDoctorsMeGetOptions['headers'] } = {}) => [{ url: '/doctors/me' }] as const
 
-type GetMeDoctorsMeGetQueryKey = ReturnType<typeof getMeDoctorsMeGetQueryKey>
+export type GetMeDoctorsMeGetQueryKey = ReturnType<typeof getMeDoctorsMeGetQueryKey>
 
 export function getMeDoctorsMeGetQueryOptions({ headers }: GetMeDoctorsMeGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getMeDoctorsMeGetQueryKey({ headers })

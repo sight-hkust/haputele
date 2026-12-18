@@ -20,7 +20,7 @@ type PeekDoctorOnboardingTokenGetOptions = {
 
 export const peekDoctorOnboardingTokenGetQueryKey = ({ path }: Omit<PeekDoctorOnboardingTokenGetOptions, 'headers'>) => [{ url: '/doctor-onboarding/:token', params: path }] as const
 
-type PeekDoctorOnboardingTokenGetQueryKey = ReturnType<typeof peekDoctorOnboardingTokenGetQueryKey>
+export type PeekDoctorOnboardingTokenGetQueryKey = ReturnType<typeof peekDoctorOnboardingTokenGetQueryKey>
 
 export function peekDoctorOnboardingTokenGetQueryOptions({ path }: PeekDoctorOnboardingTokenGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = peekDoctorOnboardingTokenGetQueryKey({ path })

@@ -22,7 +22,7 @@ type GetAppointmentAppointmentsApptIdGetOptions = {
 
 export const getAppointmentAppointmentsApptIdGetQueryKey = ({ path, headers }: Omit<GetAppointmentAppointmentsApptIdGetOptions, 'headers'> & { headers?: GetAppointmentAppointmentsApptIdGetOptions['headers'] }) => [{ url: '/appointments/:appt_id', params: path }] as const
 
-type GetAppointmentAppointmentsApptIdGetQueryKey = ReturnType<typeof getAppointmentAppointmentsApptIdGetQueryKey>
+export type GetAppointmentAppointmentsApptIdGetQueryKey = ReturnType<typeof getAppointmentAppointmentsApptIdGetQueryKey>
 
 export function getAppointmentAppointmentsApptIdGetQueryOptions({ path, headers }: GetAppointmentAppointmentsApptIdGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getAppointmentAppointmentsApptIdGetQueryKey({ path, headers })
