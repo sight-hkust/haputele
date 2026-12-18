@@ -26,7 +26,7 @@ type ListAvailabilityAvailabilityGetStatus200 = AvailabilityOut[]
 
 export const listAvailabilityAvailabilityGetQueryKey = ({ query, headers }: Omit<ListAvailabilityAvailabilityGetOptions, 'headers'> & { headers?: ListAvailabilityAvailabilityGetOptions['headers'] } = {}) => [{ url: '/availability' }, ...(query ? [query] : [])] as const
 
-type ListAvailabilityAvailabilityGetQueryKey = ReturnType<typeof listAvailabilityAvailabilityGetQueryKey>
+export type ListAvailabilityAvailabilityGetQueryKey = ReturnType<typeof listAvailabilityAvailabilityGetQueryKey>
 
 export function listAvailabilityAvailabilityGetQueryOptions({ query, headers }: ListAvailabilityAvailabilityGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listAvailabilityAvailabilityGetQueryKey({ query, headers })

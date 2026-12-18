@@ -13,7 +13,7 @@ type ListSignInInstitutionsAuthSsoInstitutionsGetStatus200 = SsoInstitutionOut[]
 
 export const listSignInInstitutionsAuthSsoInstitutionsGetQueryKey = () => [{ url: '/auth/sso/institutions' }] as const
 
-type ListSignInInstitutionsAuthSsoInstitutionsGetQueryKey = ReturnType<typeof listSignInInstitutionsAuthSsoInstitutionsGetQueryKey>
+export type ListSignInInstitutionsAuthSsoInstitutionsGetQueryKey = ReturnType<typeof listSignInInstitutionsAuthSsoInstitutionsGetQueryKey>
 
 export function listSignInInstitutionsAuthSsoInstitutionsGetQueryOptions(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listSignInInstitutionsAuthSsoInstitutionsGetQueryKey()

@@ -28,7 +28,7 @@ type ListAppointmentsAppointmentsGetStatus200 = CalendarAppointmentOut[]
 
 export const listAppointmentsAppointmentsGetQueryKey = ({ query, headers }: Omit<ListAppointmentsAppointmentsGetOptions, 'headers'> & { headers?: ListAppointmentsAppointmentsGetOptions['headers'] } = {}) => [{ url: '/appointments' }, ...(query ? [query] : [])] as const
 
-type ListAppointmentsAppointmentsGetQueryKey = ReturnType<typeof listAppointmentsAppointmentsGetQueryKey>
+export type ListAppointmentsAppointmentsGetQueryKey = ReturnType<typeof listAppointmentsAppointmentsGetQueryKey>
 
 export function listAppointmentsAppointmentsGetQueryOptions({ query, headers }: ListAppointmentsAppointmentsGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listAppointmentsAppointmentsGetQueryKey({ query, headers })

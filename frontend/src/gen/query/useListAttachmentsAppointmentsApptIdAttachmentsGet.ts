@@ -24,7 +24,7 @@ type ListAttachmentsAppointmentsApptIdAttachmentsGetStatus200 = AttachmentMetaOu
 
 export const listAttachmentsAppointmentsApptIdAttachmentsGetQueryKey = ({ path, headers }: Omit<ListAttachmentsAppointmentsApptIdAttachmentsGetOptions, 'headers'> & { headers?: ListAttachmentsAppointmentsApptIdAttachmentsGetOptions['headers'] }) => [{ url: '/appointments/:appt_id/attachments', params: path }] as const
 
-type ListAttachmentsAppointmentsApptIdAttachmentsGetQueryKey = ReturnType<typeof listAttachmentsAppointmentsApptIdAttachmentsGetQueryKey>
+export type ListAttachmentsAppointmentsApptIdAttachmentsGetQueryKey = ReturnType<typeof listAttachmentsAppointmentsApptIdAttachmentsGetQueryKey>
 
 export function listAttachmentsAppointmentsApptIdAttachmentsGetQueryOptions({ path, headers }: ListAttachmentsAppointmentsApptIdAttachmentsGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listAttachmentsAppointmentsApptIdAttachmentsGetQueryKey({ path, headers })

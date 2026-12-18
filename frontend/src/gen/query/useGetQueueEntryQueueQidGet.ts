@@ -22,7 +22,7 @@ type GetQueueEntryQueueQidGetOptions = {
 
 export const getQueueEntryQueueQidGetQueryKey = ({ path, headers }: Omit<GetQueueEntryQueueQidGetOptions, 'headers'> & { headers?: GetQueueEntryQueueQidGetOptions['headers'] }) => [{ url: '/queue/:qid', params: path }] as const
 
-type GetQueueEntryQueueQidGetQueryKey = ReturnType<typeof getQueueEntryQueueQidGetQueryKey>
+export type GetQueueEntryQueueQidGetQueryKey = ReturnType<typeof getQueueEntryQueueQidGetQueryKey>
 
 export function getQueueEntryQueueQidGetQueryOptions({ path, headers }: GetQueueEntryQueueQidGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getQueueEntryQueueQidGetQueryKey({ path, headers })

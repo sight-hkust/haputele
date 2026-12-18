@@ -11,7 +11,7 @@ import { queryOptions } from '@tanstack/react-query'
 
 export const kratosSessionInstitutionAuthKratosInstitutionGetQueryKey = () => [{ url: '/auth/kratos/institution' }] as const
 
-type KratosSessionInstitutionAuthKratosInstitutionGetQueryKey = ReturnType<typeof kratosSessionInstitutionAuthKratosInstitutionGetQueryKey>
+export type KratosSessionInstitutionAuthKratosInstitutionGetQueryKey = ReturnType<typeof kratosSessionInstitutionAuthKratosInstitutionGetQueryKey>
 
 export function kratosSessionInstitutionAuthKratosInstitutionGetQueryOptions(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = kratosSessionInstitutionAuthKratosInstitutionGetQueryKey()

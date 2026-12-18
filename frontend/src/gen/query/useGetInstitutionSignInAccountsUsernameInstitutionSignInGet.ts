@@ -22,7 +22,7 @@ type GetInstitutionSignInAccountsUsernameInstitutionSignInGetOptions = {
 
 export const getInstitutionSignInAccountsUsernameInstitutionSignInGetQueryKey = ({ path, headers }: Omit<GetInstitutionSignInAccountsUsernameInstitutionSignInGetOptions, 'headers'> & { headers?: GetInstitutionSignInAccountsUsernameInstitutionSignInGetOptions['headers'] }) => [{ url: '/accounts/:username/institution-sign-in', params: path }] as const
 
-type GetInstitutionSignInAccountsUsernameInstitutionSignInGetQueryKey = ReturnType<typeof getInstitutionSignInAccountsUsernameInstitutionSignInGetQueryKey>
+export type GetInstitutionSignInAccountsUsernameInstitutionSignInGetQueryKey = ReturnType<typeof getInstitutionSignInAccountsUsernameInstitutionSignInGetQueryKey>
 
 export function getInstitutionSignInAccountsUsernameInstitutionSignInGetQueryOptions({ path, headers }: GetInstitutionSignInAccountsUsernameInstitutionSignInGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getInstitutionSignInAccountsUsernameInstitutionSignInGetQueryKey({ path, headers })

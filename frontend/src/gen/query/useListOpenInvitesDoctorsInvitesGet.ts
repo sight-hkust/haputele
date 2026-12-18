@@ -22,7 +22,7 @@ type ListOpenInvitesDoctorsInvitesGetStatus200 = DoctorInviteOut[]
 
 export const listOpenInvitesDoctorsInvitesGetQueryKey = ({ headers }: Omit<ListOpenInvitesDoctorsInvitesGetOptions, 'headers'> & { headers?: ListOpenInvitesDoctorsInvitesGetOptions['headers'] } = {}) => [{ url: '/doctors/invites' }] as const
 
-type ListOpenInvitesDoctorsInvitesGetQueryKey = ReturnType<typeof listOpenInvitesDoctorsInvitesGetQueryKey>
+export type ListOpenInvitesDoctorsInvitesGetQueryKey = ReturnType<typeof listOpenInvitesDoctorsInvitesGetQueryKey>
 
 export function listOpenInvitesDoctorsInvitesGetQueryOptions({ headers }: ListOpenInvitesDoctorsInvitesGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listOpenInvitesDoctorsInvitesGetQueryKey({ headers })

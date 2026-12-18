@@ -22,7 +22,7 @@ type GetDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetOptions = {
 
 export const getDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetQueryKey = ({ path, headers }: Omit<GetDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetOptions, 'headers'> & { headers?: GetDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetOptions['headers'] }) => [{ url: '/doctors/:doctor_id/institution-sign-in', params: path }] as const
 
-type GetDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetQueryKey = ReturnType<typeof getDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetQueryKey>
+export type GetDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetQueryKey = ReturnType<typeof getDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetQueryKey>
 
 export function getDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetQueryOptions({ path, headers }: GetDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getDoctorInstitutionSignInDoctorsDoctorIdInstitutionSignInGetQueryKey({ path, headers })

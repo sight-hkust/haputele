@@ -20,7 +20,7 @@ type DiscoverAuthSsoDiscoverGetOptions = {
 
 export const discoverAuthSsoDiscoverGetQueryKey = ({ query }: Omit<DiscoverAuthSsoDiscoverGetOptions, 'headers'>) => [{ url: '/auth/sso/discover' }, ...(query ? [query] : [])] as const
 
-type DiscoverAuthSsoDiscoverGetQueryKey = ReturnType<typeof discoverAuthSsoDiscoverGetQueryKey>
+export type DiscoverAuthSsoDiscoverGetQueryKey = ReturnType<typeof discoverAuthSsoDiscoverGetQueryKey>
 
 export function discoverAuthSsoDiscoverGetQueryOptions({ query }: DiscoverAuthSsoDiscoverGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = discoverAuthSsoDiscoverGetQueryKey({ query })
