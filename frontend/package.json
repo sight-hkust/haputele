@@ -46,9 +46,9 @@
     "@kubb/plugin-fetch": "^6.9.0",
     "@kubb/plugin-react-query": "^5.14.11",
     "@kubb/plugin-ts": "^6.0.13",
-    "@storybook/addon-a11y": "10.6.7",
-    "@storybook/addon-docs": "10.6.7",
-    "@storybook/nextjs-vite": "10.6.7",
+    "@storybook/addon-a11y": "11.0.3",
+    "@storybook/addon-docs": "11.0.3",
+    "@storybook/nextjs-vite": "11.0.3",
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
@@ -57,15 +57,13 @@
     "msw": "3.0.10",
     "msw-storybook-addon": "3.0.3",
     "postcss": "8.5.34",
-    "storybook": "10.6.7",
+    "react-docgen": "8.0.4",
+    "storybook": "11.0.3",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "vite": "8.4.2"
   },
   "overrides": {
-    "@joshwooding/vite-plugin-react-docgen-typescript": {
-      "glob": "14.0.2"
-    },
     "@kubb/react-fabric": {
       "ws@8.18.0": "^8.21.0"
     },
