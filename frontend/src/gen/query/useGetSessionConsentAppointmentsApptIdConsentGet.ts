@@ -24,7 +24,7 @@ type GetSessionConsentAppointmentsApptIdConsentGetStatus200 = ConsentOut | null
 
 export const getSessionConsentAppointmentsApptIdConsentGetQueryKey = ({ path, headers }: Omit<GetSessionConsentAppointmentsApptIdConsentGetOptions, 'headers'> & { headers?: GetSessionConsentAppointmentsApptIdConsentGetOptions['headers'] }) => [{ url: '/appointments/:appt_id/consent', params: path }] as const
 
-type GetSessionConsentAppointmentsApptIdConsentGetQueryKey = ReturnType<typeof getSessionConsentAppointmentsApptIdConsentGetQueryKey>
+export type GetSessionConsentAppointmentsApptIdConsentGetQueryKey = ReturnType<typeof getSessionConsentAppointmentsApptIdConsentGetQueryKey>
 
 export function getSessionConsentAppointmentsApptIdConsentGetQueryOptions({ path, headers }: GetSessionConsentAppointmentsApptIdConsentGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getSessionConsentAppointmentsApptIdConsentGetQueryKey({ path, headers })

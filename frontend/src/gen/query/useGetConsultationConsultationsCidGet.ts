@@ -22,7 +22,7 @@ type GetConsultationConsultationsCidGetOptions = {
 
 export const getConsultationConsultationsCidGetQueryKey = ({ path, headers }: Omit<GetConsultationConsultationsCidGetOptions, 'headers'> & { headers?: GetConsultationConsultationsCidGetOptions['headers'] }) => [{ url: '/consultations/:cid', params: path }] as const
 
-type GetConsultationConsultationsCidGetQueryKey = ReturnType<typeof getConsultationConsultationsCidGetQueryKey>
+export type GetConsultationConsultationsCidGetQueryKey = ReturnType<typeof getConsultationConsultationsCidGetQueryKey>
 
 export function getConsultationConsultationsCidGetQueryOptions({ path, headers }: GetConsultationConsultationsCidGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getConsultationConsultationsCidGetQueryKey({ path, headers })

@@ -21,7 +21,7 @@ type PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions = {
 
 export const pullCaptureRelayCaptureSessionsSessionIdRelayGetQueryKey = ({ path, headers }: Omit<PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions, 'headers'> & { headers?: PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions['headers'] }) => [{ url: '/capture/sessions/:session_id/relay', params: path }] as const
 
-type PullCaptureRelayCaptureSessionsSessionIdRelayGetQueryKey = ReturnType<typeof pullCaptureRelayCaptureSessionsSessionIdRelayGetQueryKey>
+export type PullCaptureRelayCaptureSessionsSessionIdRelayGetQueryKey = ReturnType<typeof pullCaptureRelayCaptureSessionsSessionIdRelayGetQueryKey>
 
 export function pullCaptureRelayCaptureSessionsSessionIdRelayGetQueryOptions({ path, headers }: PullCaptureRelayCaptureSessionsSessionIdRelayGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = pullCaptureRelayCaptureSessionsSessionIdRelayGetQueryKey({ path, headers })

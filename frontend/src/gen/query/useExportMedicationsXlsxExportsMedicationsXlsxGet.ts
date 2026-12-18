@@ -22,7 +22,7 @@ type ExportMedicationsXlsxExportsMedicationsXlsxGetOptions = {
 
 export const exportMedicationsXlsxExportsMedicationsXlsxGetQueryKey = ({ query, headers }: Omit<ExportMedicationsXlsxExportsMedicationsXlsxGetOptions, 'headers'> & { headers?: ExportMedicationsXlsxExportsMedicationsXlsxGetOptions['headers'] }) => [{ url: '/exports/medications.xlsx' }, ...(query ? [query] : [])] as const
 
-type ExportMedicationsXlsxExportsMedicationsXlsxGetQueryKey = ReturnType<typeof exportMedicationsXlsxExportsMedicationsXlsxGetQueryKey>
+export type ExportMedicationsXlsxExportsMedicationsXlsxGetQueryKey = ReturnType<typeof exportMedicationsXlsxExportsMedicationsXlsxGetQueryKey>
 
 export function exportMedicationsXlsxExportsMedicationsXlsxGetQueryOptions({ query, headers }: ExportMedicationsXlsxExportsMedicationsXlsxGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = exportMedicationsXlsxExportsMedicationsXlsxGetQueryKey({ query, headers })

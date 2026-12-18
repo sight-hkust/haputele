@@ -22,7 +22,7 @@ type CaptureSessionStatusCaptureSessionsSessionIdGetOptions = {
 
 export const captureSessionStatusCaptureSessionsSessionIdGetQueryKey = ({ path, headers }: Omit<CaptureSessionStatusCaptureSessionsSessionIdGetOptions, 'headers'> & { headers?: CaptureSessionStatusCaptureSessionsSessionIdGetOptions['headers'] }) => [{ url: '/capture/sessions/:session_id', params: path }] as const
 
-type CaptureSessionStatusCaptureSessionsSessionIdGetQueryKey = ReturnType<typeof captureSessionStatusCaptureSessionsSessionIdGetQueryKey>
+export type CaptureSessionStatusCaptureSessionsSessionIdGetQueryKey = ReturnType<typeof captureSessionStatusCaptureSessionsSessionIdGetQueryKey>
 
 export function captureSessionStatusCaptureSessionsSessionIdGetQueryOptions({ path, headers }: CaptureSessionStatusCaptureSessionsSessionIdGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = captureSessionStatusCaptureSessionsSessionIdGetQueryKey({ path, headers })
