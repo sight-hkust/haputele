@@ -22,6 +22,11 @@ on:
         description: "Image tag to deploy, e.g. 2608.0.0 or sha-abc1234 (emergency override; blank = use the terraform.tfvars pin)"
         required: false
         default: ""
+      ory_migrate_upgrade:
+        type: boolean
+        description: "Allow pending Kratos/Hydra upgrade migrations (apply only; back up kratos and hydra DBs first)"
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -186,6 +191,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event.inputs.intent == 'apply'
         env:
           ANSIBLE_CONFIG: ${{ github.workspace }}/deployment/ansible/ansible.cfg
+          ORY_MIGRATE_UPGRADE: ${{ inputs.ory_migrate_upgrade }}
         run: |
           trap 'rm -f vaultpass ssh_key vault.yml' EXIT
           IP="$(terraform output -raw vm_public_ip)"
@@ -197,11 +203,16 @@ jobs:
           # keeps it out of the script's text.
           printf '%s' "$TF_VAR_ansible_vault_password" > vaultpass
           printf '[haputele]\n%s\n' "$IP" > inventory.ini
+          EXTRA_ARGS=()
+          if [ "${ORY_MIGRATE_UPGRADE}" = "true" ]; then
+            EXTRA_ARGS+=(-e ory_migrate_upgrade=true)
+          fi
           ansible-playbook -i inventory.ini ansible/playbook.yml \
             --private-key ssh_key \
             --vault-password-file vaultpass \
             -e @vars.json \
-            -e vault_file="$PWD/vault.yml"
+            -e vault_file="$PWD/vault.yml" \
+            "${EXTRA_ARGS[@]}"
 
       - name: Terraform Destroy
         if: github.ref == 'refs/heads/main' && github.event.inputs.intent == 'destroy'

@@ -4,10 +4,6 @@ Staff of an institution sign in with their institution's account through one Kra
 
 Nothing here creates accounts. Staff keep the accounts an admin made, and their passwords (D16); they link their institution account to it themselves (D17).
 
-**Pending** marks a step that depends on work not merged yet:
-- **#251**: Caddy serving Kratos under `/.ory/kratos/public/`. Without it, no browser reaches Kratos in production at all.
-- **#261** (SSO-1b): the Institutions screen and its "Require sign-in with the institution" setting.
-
 ## Before you start
 
 - **Adding a secret must not replace the VM.** Until #234 (PR #243), every secret reaches the VM in its `user_data`, so changing one replaces the VM, and Postgres on its disk with it. Check #234 is on `main`:
@@ -16,7 +12,7 @@ Nothing here creates accounts. Staff keep the accounts an admin made, and their 
   ```
   It must print a line with `ignore_changes = [user_data]`. If it prints nothing, stop.
 - You can edit `secrets.yaml` with [sops](https://github.com/getsops/sops): you hold the age key for the recipient in its `sops:` block.
-- **Pending (#251, #261):** both are merged and deployed.
+- Ory auth and institutional SSO (#251, #261, #264) are deployed in production.
 
 ## 1. Choose the provider id
 
@@ -118,7 +114,7 @@ Ansible renders the callback path for each ID in `kratos_oidc_providers` into th
 
 **Rotating the client secret** (Entra's expire): the institution adds a new one, you replace the value in `secrets.yaml` (step 3), deploy (step 6), and the institution then deletes the old one.
 
-## 7. Create the institution in the app (pending #261)
+## 7. Create the institution in the app
 
 As the sys-admin, on the **Institutions** screen: the name, the email domains its staff use, and the provider id from step 1 under its Kratos providers. Leave **Require sign-in with the institution** off.
 
@@ -145,7 +141,7 @@ Then have each person **sign in once with "Continue with <institution>"**. That 
 
 **The first-use risk** stays after the requirement is on (step 9): for an account with no accepted link (never linked, reset, or moved), a password sign-in is sent to link ("Link your <institution> account to continue", then the password again), and whoever does that first, with the institution account they sign in with, is accepted. Someone with the password could always have done the same through Kratos directly; the page only makes it easy for the owner. So do this step before step 9, and keep passwords private.
 
-## 9. Require sign-in with the institution (pending #261)
+## 9. Require sign-in with the institution
 
 **Only once everyone at the institution has linked and signed in with the institution once** (step 8): from then on, its accounts can't sign in with a password, and an account with no link can't sign in at all. On the Institutions screen, turn on **Require sign-in with the institution**. The form warns before saving that everyone at the institution will be signed out: saving ends their sessions, so a password sign-in from before doesn't carry on.
 
@@ -165,8 +161,8 @@ After a reset or a move, they link again themselves, with the requirement on or 
 
 ## Removing an institution
 
-1. **Turn off "Require sign-in with the institution"** on the Institutions screen (pending #261), so its staff can sign in with their passwords. Anyone who doesn't know theirs gets a setup code from an admin.
-2. Move its accounts to another institution, or none, and remove the institution (pending #261).
+1. **Turn off "Require sign-in with the institution"** on the Institutions screen, so its staff can sign in with their passwords. Anyone who doesn't know theirs gets a setup code from an admin.
+2. Move its accounts to another institution, or none, and remove the institution.
 3. In one PR into `main`, remove its entry from `kratos_oidc_providers` in `deployment/ansible/group_vars/all.yml` and its `kratos_oidc.<id>` key from `secrets.yaml` (`sops secrets.yaml`). A secret without an entry is harmless; an entry without a secret fails the deploy.
 4. Deploy as in step 6 (`intent=plan`, then `intent=apply`). Kratos is recreated without the provider, and `/login` and Account security stop offering it.
 5. Ansible updates Caddy's callback paths from the provider list (step 5).

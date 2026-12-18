@@ -152,25 +152,22 @@ Pick a quiet hour. Sessions people already have keep working; new sign-ins wait 
 
 ## 5. Migrate
 
-**Gap: the workflow can't pass `ory_migrate_upgrade` (#268).** The playbook migrates past the stop only when run with `-e ory_migrate_upgrade=true` (`playbook.yml`, `group_vars/all.yml`). The Deployment workflow's Ansible step has fixed arguments and no input for it, and running the playbook elsewhere needs the Terraform state and the vault password that the workflow sets up. Until the workflow has an input for it, run the playbook's remaining steps on the VM by hand. They're the same commands the playbook runs.
-
-On the VM, after step 3's backup:
+Once step 3's backup is off the VM, rerun the Deployment workflow from `main` with `ory_migrate_upgrade=true` (#268):
 
 ```sh
-dc run --rm kratos-migrate
-dc run --rm hydra-migrate
+gh workflow run deploy.yml --ref main -f intent=apply -f ory_migrate_upgrade=true
+gh run list --workflow deploy.yml --limit 1
+gh run watch <run-id>
+```
+
+That passes `-e ory_migrate_upgrade=true` to the playbook, which runs `kratos-migrate` and `hydra-migrate`, recreates the containers (`up -d --remove-orphans`), and re-registers the OAuth2 client (`hydra-client`). The workflow should end green.
+
+Optionally verify on the VM that every migration is `Applied` and none are `Pending`:
+
+```sh
 dc run --rm kratos-migrate migrate sql status --read-from-env | awk '{print $NF}' | sort | uniq -c
 dc run --rm hydra-migrate migrate sql status --read-from-env | awk '{print $NF}' | sort | uniq -c
 ```
-
-Every migration should now be `Applied`, none `Pending`. Then start the new Kratos and Hydra, and register the OAuth2 client, as the playbook's last two tasks do:
-
-```sh
-dc up -d --remove-orphans
-dc run --rm hydra-client
-```
-
-Then run the Deployment workflow's `apply` again, as in step 4. With nothing pending it no longer stops, and it should end green.
 
 ## 6. Check
 
