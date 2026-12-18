@@ -325,18 +325,24 @@ def _caddy_directives(text: str) -> str:
     return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
 
 
-@pytest.fixture(scope="module")
-def caddy():
-    """(production's rendered Caddyfile, the Phase 0 spike's, group_vars)."""
-    group_vars = yaml.safe_load((DEPLOY / "ansible/group_vars/all.yml").read_text())
-    env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
-    prod = env.from_string((TEMPLATES / "Caddyfile.j2").read_text()).render(
+def _render_caddy(group_vars, providers):
+    prod = _render(
+        "Caddyfile.j2",
+        kratos_oidc_providers=providers,
         domain="haputele.example",
         caddy_rate_limits=group_vars["caddy_rate_limits"],
         caddy_log_redact=group_vars["caddy_log_redact"],
     )
+    return _caddy_directives(prod)
+
+
+@pytest.fixture(scope="module")
+def caddy():
+    """(production's rendered Caddyfile, the Phase 0 spike's, group_vars)."""
+    group_vars = yaml.safe_load((DEPLOY / "ansible/group_vars/all.yml").read_text())
+    prod = _render_caddy(group_vars, group_vars["kratos_oidc_providers"])
     spike = (ROOT / "ory/spikes/subpath/Caddyfile").read_text()
-    return _caddy_directives(prod), _caddy_directives(spike), group_vars
+    return prod, _caddy_directives(spike), group_vars
 
 
 SAME_ORIGIN = '{header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "%s"]' % APP
@@ -358,16 +364,24 @@ def _zones(text: str) -> dict[str, dict[str, str]]:
     }
 
 
-def test_caddy_serves_ory_on_the_allowlist_phase_0_verified(caddy):
+@pytest.mark.parametrize("providers", [None, [], [GENERIC], [GENERIC, MICROSOFT]])
+def test_caddy_serves_ory_on_the_allowlist_phase_0_verified(caddy, providers):
     """Production's Caddyfile (#239) proxies the paths, with the cross-site
     check, that probe.py and smoke.py verified on the spike's in Phase 0
     (ory/spikes/subpath/Caddyfile, plan §8.5); writes only from the app's
     own origin (plan §2.5)."""
-    prod, spike, _ = caddy
+    prod, spike, group_vars = caddy
+    if providers is None:
+        providers = group_vars["kratos_oidc_providers"]
+    else:
+        prod = _render_caddy(group_vars, providers)
+    callbacks = {
+        f"/.ory/kratos/public/self-service/methods/oidc/callback/{p['id']}" for p in providers
+    }
     for name in ("kratos", "hydra"):
         prod_paths, prod_check = _matcher(prod, name)
         spike_paths, spike_check = _matcher(spike, name)
-        assert prod_paths == spike_paths, name
+        assert prod_paths == spike_paths | (callbacks if name == "kratos" else set()), name
         assert prod_check == spike_check.replace("http://localhost:8080", APP), name
         assert prod_check == f'{{method}} in ["GET", "HEAD"] || ({SAME_ORIGIN})', name
     assert "handle /.ory/* {\n\t\trespond 404" in prod
