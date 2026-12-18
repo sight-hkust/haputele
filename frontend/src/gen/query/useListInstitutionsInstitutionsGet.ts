@@ -22,7 +22,7 @@ type ListInstitutionsInstitutionsGetStatus200 = InstitutionOut[]
 
 export const listInstitutionsInstitutionsGetQueryKey = ({ headers }: Omit<ListInstitutionsInstitutionsGetOptions, 'headers'> & { headers?: ListInstitutionsInstitutionsGetOptions['headers'] } = {}) => [{ url: '/institutions' }] as const
 
-type ListInstitutionsInstitutionsGetQueryKey = ReturnType<typeof listInstitutionsInstitutionsGetQueryKey>
+export type ListInstitutionsInstitutionsGetQueryKey = ReturnType<typeof listInstitutionsInstitutionsGetQueryKey>
 
 export function listInstitutionsInstitutionsGetQueryOptions({ headers }: ListInstitutionsInstitutionsGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listInstitutionsInstitutionsGetQueryKey({ headers })

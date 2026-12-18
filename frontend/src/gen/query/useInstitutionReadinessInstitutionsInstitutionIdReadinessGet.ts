@@ -22,7 +22,7 @@ type InstitutionReadinessInstitutionsInstitutionIdReadinessGetOptions = {
 
 export const institutionReadinessInstitutionsInstitutionIdReadinessGetQueryKey = ({ path, headers }: Omit<InstitutionReadinessInstitutionsInstitutionIdReadinessGetOptions, 'headers'> & { headers?: InstitutionReadinessInstitutionsInstitutionIdReadinessGetOptions['headers'] }) => [{ url: '/institutions/:institution_id/readiness', params: path }] as const
 
-type InstitutionReadinessInstitutionsInstitutionIdReadinessGetQueryKey = ReturnType<typeof institutionReadinessInstitutionsInstitutionIdReadinessGetQueryKey>
+export type InstitutionReadinessInstitutionsInstitutionIdReadinessGetQueryKey = ReturnType<typeof institutionReadinessInstitutionsInstitutionIdReadinessGetQueryKey>
 
 export function institutionReadinessInstitutionsInstitutionIdReadinessGetQueryOptions({ path, headers }: InstitutionReadinessInstitutionsInstitutionIdReadinessGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = institutionReadinessInstitutionsInstitutionIdReadinessGetQueryKey({ path, headers })
