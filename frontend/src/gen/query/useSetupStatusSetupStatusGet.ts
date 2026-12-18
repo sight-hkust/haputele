@@ -11,7 +11,7 @@ import { queryOptions } from '@tanstack/react-query'
 
 export const setupStatusSetupStatusGetQueryKey = () => [{ url: '/setup/status' }] as const
 
-type SetupStatusSetupStatusGetQueryKey = ReturnType<typeof setupStatusSetupStatusGetQueryKey>
+export type SetupStatusSetupStatusGetQueryKey = ReturnType<typeof setupStatusSetupStatusGetQueryKey>
 
 export function setupStatusSetupStatusGetQueryOptions(config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = setupStatusSetupStatusGetQueryKey()

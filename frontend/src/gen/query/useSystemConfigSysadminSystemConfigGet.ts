@@ -20,7 +20,7 @@ type SystemConfigSysadminSystemConfigGetOptions = {
 
 export const systemConfigSysadminSystemConfigGetQueryKey = ({ headers }: Omit<SystemConfigSysadminSystemConfigGetOptions, 'headers'> & { headers?: SystemConfigSysadminSystemConfigGetOptions['headers'] } = {}) => [{ url: '/sysadmin/system-config' }] as const
 
-type SystemConfigSysadminSystemConfigGetQueryKey = ReturnType<typeof systemConfigSysadminSystemConfigGetQueryKey>
+export type SystemConfigSysadminSystemConfigGetQueryKey = ReturnType<typeof systemConfigSysadminSystemConfigGetQueryKey>
 
 export function systemConfigSysadminSystemConfigGetQueryOptions({ headers }: SystemConfigSysadminSystemConfigGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = systemConfigSysadminSystemConfigGetQueryKey({ headers })
