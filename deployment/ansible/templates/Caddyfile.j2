@@ -5,26 +5,203 @@
 # point at this VM's public IP and ports 80+443 reachable. Upstreams use the
 # docker compose service names (not 127.0.0.1) since Caddy resolves them over
 # the compose network.
+#
+# Needs the Caddy build with the rate-limit module (deployment/caddy/, #235);
+# stock Caddy refuses `rate_limit`.
+{#
+  What the logs keep (#240, #239's reviews). Headers carry secrets and
+  health data: the CSRF token, webhook signatures, Next.js's copies of the
+  page URL (Referer, Next-Url, Next-Router-State-Tree, Refresh), a
+  download's file name (Content-Disposition). A list of headers to hide
+  missed one after another, so both logs drop every header, and the access
+  log adds back the few it needs, by name (log_append, in the site). URLs
+  carry OAuth2 codes and verifiers, LiveKit's access_token, patient
+  searches, and the capture and doctor-onboarding links' tokens, in the
+  path: so every query value is replaced (the keys stay, for debugging),
+  and so are those two paths' tokens (caddy_log_redact), in the URL and in
+  the Location kept. For noncanonical paths and absolute redirects, drop
+  the path in full before filtering query values.
+#}
+{% set log_filter %}
+		format filter {
+			wrap json
+			request>uri regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
+			request>headers delete
+			resp_headers delete
+			location regexp "{{ caddy_log_redact }}" "${1}${2}${3}REDACTED"
+		}
+{%- endset %}
+{
+	# Nothing reloads Caddy through its API: the playbook recreates the
+	# container when this file changes.
+	admin off
+	order rate_limit before handle
+	# Caddy's own log, to the journal through stderr. It writes a request
+	# that failed (an upstream down, say) whole, so it gets the access
+	# log's filter.
+	log default {
+		output stderr
+{{ log_filter }}
+	}
+}
+
 {{ domain }} {
-    # Strip /livekit so the signaling WS (e.g. /livekit/rtc) reaches the server
-    # at /rtc. handle_path must match subpaths, not just bare /livekit.
-    handle_path /livekit/* {
-        reverse_proxy livekit:7880
-    }
+	# JSON access logs, to the host's journal (#240): every request, so a
+	# 429 and the client it refused are on record (plan §8.7). What they
+	# keep is above, with the filter; these are the headers they keep.
+	log {
+		output stdout
+{{ log_filter }}
+	}
+	# `<` takes a request's field before it's handled, so it's kept even
+	# when the response is cut off (a cancelled download); the response's
+	# fields are lost then.
+	log_append <user_agent {http.request.header.User-Agent}
+	log_append <origin {http.request.header.Origin}
+	log_append <sec_fetch_site {http.request.header.Sec-Fetch-Site}
+	log_append request_id {http.response.header.X-Request-Id}
+	log_append retry_after {http.response.header.Retry-After}
+	log_append location {http.response.header.Location}
 
-    # Backend routers are mounted without an /api prefix (auth lives at /auth,
-    # etc.), mirroring the next.config.mjs rewrite that strips /api in dev.
-    # handle_path strips the prefix; a plain handle would forward /api/* verbatim
-    # and 404 at the backend.
-    #
-    # Only api:8000. Never add a route to api:8001: that is the api's internal
-    # listener for Kratos's webhook and courier (plan §2.7), and the public app
-    # on 8000 has no /internal routes, so nothing here can reach them.
-    handle_path /api/* {
-        reverse_proxy api:8000
-    }
+	# Kratos and Hydra are served on this origin, under /.ory/ (plan §2.7),
+	# as Phase 0 verified (ory/spikes/subpath/). Kratos has no rate limits
+	# of its own (plan §3.7), so they're here. Clinic staff often share one
+	# public IP, so the per-client limits are generous.
+	#
+	# Who a client is: Caddy is the edge and sees each client's own address
+	# (#236). For IPv6 that's its /64, since one host usually holds a whole
+	# /64 and would otherwise get a fresh limit from each address in it.
+	# {remote_host} is in RFC 5952 form, so these rules cover every way the
+	# first four groups can be written: all four, or k of them then "::"
+	# (the rest of the prefix is zeros), or for k < 2 a "::" that ends inside
+	# the prefix. Exactly one rule matches each IPv6 address; an IPv4 address
+	# matches none and stays as it is.
+	map {remote_host} {rate_limit_client} {
+		~^([0-9a-f]+):([0-9a-f]+):([0-9a-f]+):([0-9a-f]+): "${1}:${2}:${3}:${4}::/64"
+		~^([0-9a-f]+):([0-9a-f]+):([0-9a-f]+):: "${1}:${2}:${3}:0::/64"
+		~^([0-9a-f]+):([0-9a-f]+):: "${1}:${2}:0:0::/64"
+		~^([0-9a-f]+)::([0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)$ "${1}:0:0:${2}::/64"
+		~^([0-9a-f]+)::(?:[0-9a-f]+(?::[0-9a-f]+)?(?::[0-9a-f]+)?(?::[0-9a-f]+)?)?$ "${1}:0:0:0::/64"
+		~^::([0-9a-f]+):([0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)$ "0:0:${1}:${2}::/64"
+		~^::([0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)(?::[0-9a-f]+)$ "0:0:0:${1}::/64"
+		~^::(?:[0-9a-f]+(?::[0-9a-f]+)?(?::[0-9a-f]+)?(?::[0-9a-f]+)?)?$ "0:0:0:0::/64"
+		default {remote_host}
+	}
 
-    handle {
-        reverse_proxy frontend:3000
-    }
+{# A write from this origin's own pages: the only kind the allowlist below
+   lets through to Kratos or Hydra (plan §2.5). #}
+{% set same_origin = '{header.Sec-Fetch-Site} in ["", "same-origin", "none"] && {header.Origin} in ["", "https://' ~ domain ~ '"]' %}
+
+	# Only the POSTs the allowlist lets through count, so a cross-site page
+	# can't use up a clinic's shared limit with POSTs refused anyway. Each
+	# client's own limit comes first, in its own block: in one block
+	# caddy-ratelimit checks the most permissive zone first, so a request
+	# one client's limit refuses would still take a slot in the global cap.
+	rate_limit {
+		# Password guessing.
+		zone kratos_login {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/login
+				expression `{{ same_origin }}`
+			}
+			key {rate_limit_client}
+			events {{ caddy_rate_limits.login }}
+			window 1m
+		}
+		# A recovery POST either mails a code or checks one (6 digits).
+		zone kratos_recovery_ip {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/recovery
+				expression `{{ same_origin }}`
+			}
+			key {rate_limit_client}
+			events {{ caddy_rate_limits.recovery }}
+			window 1m
+		}
+		# Password changes need a session already; per client is enough.
+		zone kratos_settings {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/settings
+				expression `{{ same_origin }}`
+			}
+			key {rate_limit_client}
+			events {{ caddy_rate_limits.settings }}
+			window 1m
+		}
+	}
+	# Recovery across all clients, so an attacker spread over many addresses
+	# can neither guess codes nor flood a mailbox. While this cap is hit,
+	# recovery and setup codes wait for everyone (plan §3.7); sign-in
+	# doesn't.
+	rate_limit {
+		zone kratos_recovery_all {
+			match {
+				method POST
+				path /.ory/kratos/public/self-service/recovery
+				expression `{{ same_origin }}`
+			}
+			key recovery
+			events {{ caddy_rate_limits.recovery_all }}
+			window 1m
+		}
+	}
+
+	# Only the paths a browser needs (plan §8.5, D1): Kratos's login,
+	# recovery and settings flows and its error page. Everything else under
+	# /.ory/ is a 404, so a bug in an endpoint we don't use isn't reachable;
+	# server-to-server calls (Hydra's token endpoint and JWKS, the admin
+	# APIs) go over the compose networks instead. A write must come from
+	# this origin's own pages (plan §2.5): no cross-site or same-site
+	# Sec-Fetch-Site, and no foreign Origin. Kratos's own CSRF check stays.
+	@kratos {
+		path /.ory/kratos/public/self-service/login/browser /.ory/kratos/public/self-service/login/flows /.ory/kratos/public/self-service/login
+		path /.ory/kratos/public/self-service/recovery/browser /.ory/kratos/public/self-service/recovery/flows /.ory/kratos/public/self-service/recovery
+		path /.ory/kratos/public/self-service/settings/browser /.ory/kratos/public/self-service/settings/flows /.ory/kratos/public/self-service/settings
+		path /.ory/kratos/public/self-service/errors
+		expression `{method} in ["GET", "HEAD"] || ({{ same_origin }})`
+	}
+	handle @kratos {
+		uri strip_prefix /.ory/kratos/public
+		reverse_proxy kratos:4433
+	}
+
+	# Hydra's authorization endpoint (the login and consent round trips) and
+	# RP-initiated logout, which also ends the Kratos session.
+	@hydra {
+		path /.ory/hydra/oauth2/auth /.ory/hydra/oauth2/sessions/logout
+		expression `{method} in ["GET", "HEAD"] || ({{ same_origin }})`
+	}
+	handle @hydra {
+		uri strip_prefix /.ory/hydra
+		reverse_proxy hydra:4444
+	}
+
+	handle /.ory/* {
+		respond 404
+	}
+
+	# Strip /livekit so the signaling WS (e.g. /livekit/rtc) reaches the server
+	# at /rtc. handle_path must match subpaths, not just bare /livekit.
+	handle_path /livekit/* {
+		reverse_proxy livekit:7880
+	}
+
+	# Backend routers are mounted without an /api prefix (auth lives at /auth,
+	# etc.), mirroring the next.config.mjs rewrite that strips /api in dev.
+	# handle_path strips the prefix; a plain handle would forward /api/* verbatim
+	# and 404 at the backend.
+	#
+	# Only api:8000. Never add a route to api:8001: that is the api's internal
+	# listener for Kratos's webhook and courier (plan §2.7), and the public app
+	# on 8000 has no /internal routes, so nothing here can reach them.
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
 }

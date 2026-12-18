@@ -1,23 +1,31 @@
-"""Phase 0 spike (#212): probe the Caddy in front of Kratos and Hydra.
+"""Probe the Caddy in front of Kratos and Hydra (Phase 0 spike #212; #239).
 
-Checks, through http://localhost:8080 (ory/spikes/subpath/Caddyfile):
+Checks, through ORIGIN:
   1. every path the browser doesn't need answers 404, including the
      server-to-server ones (token, JWKS, whoami, the admin APIs) and the
      API flows;
   2. path tricks (.., encoded slashes, //, case, ;, NUL) reach nothing new;
   3. writes from another site, by Sec-Fetch-Site or Origin, are refused;
-  4. login POSTs past the per-IP limit get 429 with Retry-After, and GETs
-     don't count;
-  5. recovery POSTs are limited per IP and across all IPs: requests from
-     inside Caddy's container (a second client address) hit the global cap
-     while still under their own per-IP limit.
+  4. those refused writes don't count towards the limits; login POSTs past
+     the per-client limit get 429 with Retry-After, and GETs don't count;
+  5. recovery POSTs are limited per client and across all clients. POSTs
+     refused by one client's own limit take no slot in the global cap, so
+     a second client address (SECOND_CLIENT) still gets the rest of it, and
+     is then cut off by the cap while under its own limit.
 
-Start Caddy with low limits, and run the probe at most once a minute:
+The reference is production's Caddyfile (deployment/ansible/templates/
+Caddyfile.j2). Render it with low limits, then point the probe at it: an
+https ORIGIN uses SSL_CERT_FILE's CA, and SECOND_CLIENT is a container on
+another address that reaches it at SECOND_ORIGIN. Run it at most once a
+minute:
 
-    export POSTGRES_PORT=55432
-    LOGIN_EVENTS=5 RECOVERY_EVENTS=3 RECOVERY_GLOBAL_EVENTS=5 docker compose -p haputele-spike \\
-      --profile ory -f docker-compose.yml -f ory/spikes/subpath/compose.yml up -d --wait kratos hydra caddy
-    python3 ory/spikes/subpath/probe.py
+    ORIGIN=https://haputele.internal LOGIN_EVENTS=5 RECOVERY_EVENTS=3 \\
+      RECOVERY_GLOBAL_EVENTS=5 SECOND_CLIENT=rh-tool \\
+      SECOND_ORIGIN=https://haputele.internal python3 probe.py
+
+Phase 0's spike (ory/spikes/subpath/Caddyfile, the defaults here) counts
+refused writes and lets one client's refused POSTs fill the global cap, so
+it fails checks 4 and 5; #239's review found both.
 
 Standard library only. Exits non-zero on any failure.
 """
@@ -28,16 +36,32 @@ import re
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.cookiejar import CookieJar
 from typing import Any
 
-HOST, PORT = "localhost", 8080
-ORIGIN = f"http://{HOST}:{PORT}"
+ORIGIN = os.environ.get("ORIGIN", "http://localhost:8080")
+_origin = urllib.parse.urlsplit(ORIGIN)
+HTTPS, HOST = _origin.scheme == "https", _origin.hostname
+PORT = _origin.port or (443 if HTTPS else 80)
 K, H = "/.ory/kratos/public", "/.ory/hydra"
-LIMIT = 5  # LOGIN_EVENTS the stack was started with
-RECOVERY_LIMIT, RECOVERY_GLOBAL = 3, 5  # RECOVERY_EVENTS, RECOVERY_GLOBAL_EVENTS
-CADDY = f"{os.environ.get('COMPOSE_PROJECT_NAME', 'haputele-spike')}-caddy-1"
+# The limits Caddy was started with.
+LIMIT = int(os.environ.get("LOGIN_EVENTS", "5"))
+RECOVERY_LIMIT = int(os.environ.get("RECOVERY_EVENTS", "3"))
+RECOVERY_GLOBAL = int(os.environ.get("RECOVERY_GLOBAL_EVENTS", "5"))
+# Check 5 cuts the second client off by the global cap before its own limit.
+assert RECOVERY_LIMIT < RECOVERY_GLOBAL < 2 * RECOVERY_LIMIT, "need RECOVERY_EVENTS < RECOVERY_GLOBAL_EVENTS < 2 × RECOVERY_EVENTS"
+# A container on another client address, and the origin as it reaches it:
+# by default Caddy's own container, on its plain-HTTP listener. An https
+# ORIGIN (production's Caddyfile) serves only its own site name, so the
+# second client reaches the same origin.
+SECOND_CLIENT = os.environ.get(
+    "SECOND_CLIENT", f"{os.environ.get('COMPOSE_PROJECT_NAME', 'haputele-spike')}-caddy-1"
+)
+SECOND_ORIGIN = os.environ.get(
+    "SECOND_ORIGIN", ORIGIN if ORIGIN.startswith("https://") else f"http://127.0.0.1:{PORT}"
+)
 failures = 0
 
 
@@ -49,7 +73,7 @@ def check(label, ok, detail=""):
 
 def raw_status(method, path, headers=None):
     """Send `path` byte for byte (urllib would normalise it)."""
-    conn = http.client.HTTPConnection(HOST, PORT, timeout=10)
+    conn = (http.client.HTTPSConnection if HTTPS else http.client.HTTPConnection)(HOST, PORT, timeout=10)
     conn.putrequest(method, path, skip_accept_encoding=True)
     for name, value in {"Accept": "application/json", **(headers or {})}.items():
         conn.putheader(name, value)
@@ -132,15 +156,16 @@ status, _, _ = call("POST", f"{K}/self-service/login?flow={flow['id']}", attempt
                     {"Sec-Fetch-Site": "same-origin", "Origin": ORIGIN})
 check("a same-origin login POST reaches Kratos", status == 400, f"status {status} (400: wrong password)")
 
-# 4. Rate limit. The limit runs before routing, so check 3's four POSTs
-#    count too. Rerun the probe a minute apart.
+# 4. Rate limit. Of check 3's four POSTs only the same-origin one counts.
+#    Rerun the probe a minute apart.
 statuses, retry_after = [], None
 for _ in range(LIMIT + 2):
     status, headers, _ = call("POST", f"{K}/self-service/login?flow={flow['id']}", attempt)
     statuses.append(status)
     retry_after = retry_after or headers.get("Retry-After")
+check("the refused cross-site POSTs didn't count", statuses[: LIMIT - 1] == [400] * (LIMIT - 1), f"{statuses}")
 check(f"login POSTs past {LIMIT} a minute get 429 with Retry-After",
-      statuses.count(429) >= 2 and statuses[0] == 400 and bool(retry_after), f"{statuses}, Retry-After {retry_after}")
+      statuses[LIMIT - 1 :] == [429] * 3 and bool(retry_after), f"{statuses}, Retry-After {retry_after}")
 status, _, _ = call("GET", f"{K}/self-service/login/flows?id={flow['id']}")
 check("GETs aren't limited", status == 200, f"status {status}")
 
@@ -154,24 +179,27 @@ status, _, _ = call("POST", rpath, {"method": "code", "email": "nobody@example.o
 check("a cross-site recovery POST is refused", status == 404, f"status {status}")
 
 
-def from_caddy():
-    """A recovery POST from inside Caddy's container: another client address."""
-    out = subprocess.run(["docker", "exec", CADDY, "wget", "-S", "-q", "-O", "/dev/null",
+def from_second_client():
+    """A recovery POST from SECOND_CLIENT's container: another client address."""
+    out = subprocess.run(["docker", "exec", SECOND_CLIENT, "wget", "-S", "-q", "-O", "/dev/null",
+                          "--no-check-certificate",
                           "--header", "Content-Type: application/json", "--header", "Accept: application/json",
                           "--post-data", json.dumps({"method": "code", "email": "nobody@example.org"}),
-                          f"http://127.0.0.1:{PORT}{rpath}"], capture_output=True, text=True)
+                          f"{SECOND_ORIGIN}{rpath}"], capture_output=True, text=True)
     found = re.findall(r"HTTP/1\.1 (\d{3})", out.stderr)
     return int(found[-1]) if found else None
 
 
+# The refused cross-site POST didn't count. The host uses its whole limit,
+# then goes past it twice; those two refusals take no global slot.
 host = [call("POST", rpath, {"method": "code", "email": "nobody@example.org", "csrf_token": rtoken})[0]
-        for _ in range(RECOVERY_LIMIT - 1)]  # the refused cross-site POST counted too
-other = [from_caddy() for _ in range(RECOVERY_LIMIT)]
-check(f"the host stays under its own limit of {RECOVERY_LIMIT}", 429 not in host, f"{host}")
-check(f"a second address is cut off by the global cap of {RECOVERY_GLOBAL} before its own limit",
-      429 not in other[:RECOVERY_GLOBAL - RECOVERY_LIMIT] and other[-1] == 429, f"{other}")
-status, _, _ = call("POST", rpath, {"method": "code", "email": "nobody@example.org", "csrf_token": rtoken})
-check("the host's next recovery POST gets 429", status == 429, f"status {status}")
+        for _ in range(RECOVERY_LIMIT + 2)]
+check(f"the host gets 429 past its own limit of {RECOVERY_LIMIT}",
+      429 not in host[:RECOVERY_LIMIT] and host[RECOVERY_LIMIT:] == [429, 429], f"{host}")
+free = RECOVERY_GLOBAL - RECOVERY_LIMIT
+other = [from_second_client() for _ in range(free + 1)]
+check(f"a second address gets the {free} global slots left, then the global cap of {RECOVERY_GLOBAL} "
+      f"cuts it off before its own limit", 429 not in other[:free] and other[free] == 429, f"{other}")
 
 print("\nALL CHECKS PASSED" if not failures else f"\n{failures} CHECK(S) FAILED")
 sys.exit(1 if failures else 0)

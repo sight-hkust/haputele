@@ -7,9 +7,10 @@
 # bash script is the mechanism Lightsail runs dependably (and cloud-init, if
 # present, also executes #! user-data scripts), so it works either way.
 #
-# Both heredocs are quoted ('PUBKEY' / 'VAULT') so the shell does not expand
-# anything inside them — critical for the vault ciphertext, which contains a
-# literal "$ANSIBLE_VAULT" marker.
+# Only the deploy key goes here. Secrets come with the Ansible run (#234):
+# user_data is ForceNew, so a secret in it would rebuild the VM, and the
+# database with it, whenever the secret changed. The heredoc is quoted
+# ('PUBKEY') so the shell expands nothing inside it.
 set -euo pipefail
 
 # --- SSH access for Ansible (Debian's default Lightsail user is "admin") ---
@@ -19,11 +20,3 @@ ${public_key}
 PUBKEY
 chown admin:admin /home/admin/.ssh/authorized_keys
 chmod 600 /home/admin/.ssh/authorized_keys
-
-# --- Encrypted secrets, decrypted later by the Ansible playbook ---
-install -d -m 0755 /etc/haputele
-cat > /etc/haputele/vault.yml <<'VAULT'
-${vault_ciphertext}
-VAULT
-chown root:root /etc/haputele/vault.yml
-chmod 600 /etc/haputele/vault.yml

@@ -3,8 +3,9 @@
 # `-e @vars.json` (the ansible_extra_vars output), which has higher precedence;
 # these values only fill gaps so templates never hit an undefined variable.
 # Keep in sync with deployment/variables.tf defaults. Secret values are NOT
-# here — they come from the ansible-vault file delivered by cloud-init and are
-# loaded into the `secrets` namespace by the playbook.
+# here — they come from the ansible-vault file Terraform outputs
+# (vault_ciphertext) and are loaded into the `secrets` namespace by the
+# playbook.
 
 # SSH login user for the Lightsail Debian 12 image.
 ansible_user: admin
@@ -25,6 +26,7 @@ operator_authorized_keys:
 # Container images.
 docker_image_backend: ghcr.io/sight-hkust/haputele-backend:latest
 docker_image_frontend: ghcr.io/sight-hkust/haputele-frontend:latest
+# docker_image_caddy must come from Terraform. Stock Caddy lacks rate_limit.
 
 # Public-facing.
 domain: haputele.sightprojects.app
@@ -63,6 +65,26 @@ AUTH_EVENTS_RETENTION_DAYS: "365"
 # by size so it can't fill the disk.
 journald_max_retention: 90day
 journald_max_use: 2G
+
+# What Caddy's logs hide in a URL (Caddyfile.j2), and keep:
+#   Discard the entire path for ambiguous raw URLs (escaped bytes, repeated
+#   slashes, dot segments, absolute redirects). Never try to match a token
+#   against a different spelling of the path than the router sees.
+#   1: a query key and its `=`; its value goes;
+#   2: the capture or doctor-onboarding path before its token; the token goes;
+#   3: the `?` or `&` before a query item with no `=`; the item goes.
+# test_ory_prod_config.py checks every route whose path takes a secret.
+caddy_log_redact: '^[^?]*(?:[^A-Za-z0-9_./?~-]|//|/[.][.]?/)[^?]*|([?&][^=&]*=)[^&]*|(/(?:api/)?(?:capture|doctor-onboarding)/)[^/?]+|([?&])[^=&]+'
+
+# Caddy's limits on Kratos's POSTs, per minute (Caddyfile.j2, plan §3.7,
+# #239). Per client address, except recovery_all, which caps recovery
+# across all of them: past it, recovery and setup codes wait for everyone.
+caddy_rate_limits:
+  login: 30
+  recovery: 10
+  recovery_all: 30
+  settings: 10
+
 # The playbook migrates a fresh Ory database itself but stops before an
 # upgrade's migrations. After backing up the kratos and hydra databases,
 # rerun it with -e ory_migrate_upgrade=true.

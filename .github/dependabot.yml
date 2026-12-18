@@ -105,6 +105,22 @@ updates:
       - dependency-name: node
         update-types: ["version-update:semver-major"]
 
+  # deployment/caddy/Dockerfile — production's Caddy build (#235). Both
+  # stages use the same release (caddy:X-builder-alpine, caddy:X-alpine), and
+  # xcaddy builds the builder's own release, so a bump moves both together.
+  # The rate-limit module's tag (in the RUN line) isn't tracked; bump it by
+  # hand.
+  - package-ecosystem: docker
+    directory: /deployment/caddy
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Colombo
+    ignore:
+      - dependency-name: caddy
+        update-types: ["version-update:semver-major"]
+
   # docker-compose.yml — postgres:16-alpine. rustfs/rustfs:latest is a moving
   # tag and cannot be tracked by Dependabot at all.
   - package-ecosystem: docker-compose

@@ -148,16 +148,32 @@ jobs:
         run: terraform apply -auto-approve ${{ steps.img.outputs.vars }}
 
       # --- Provision the VM with Ansible (apply only) ---
+      # The launch script (user_data) only authorizes the deploy key, so the
+      # key working means it ran. Then wait, for at most 10 minutes, for the
+      # rest of cloud-init's first boot, so the playbook's apt tasks don't race
+      # its package updates; a cloud-init that ends badly or not at all is
+      # reported and left to the playbook. On a VM that booted long ago both
+      # pass at once.
       - name: Wait for VM SSH + cloud-init
         if: github.ref == 'refs/heads/main' && github.event.inputs.intent == 'apply'
         run: |
+          trap '[ $? -eq 0 ] || rm -f ssh_key' EXIT
           IP="$(terraform output -raw vm_public_ip)"
           terraform output -raw ssh_private_key > ssh_key
           chmod 600 ssh_key
           for i in $(seq 1 60); do
             if ssh -i ssh_key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-                 -o ConnectTimeout=5 "admin@${IP}" 'test -f /etc/haputele/vault.yml'; then
-              echo "VM ready (cloud-init wrote the vault file)."
+                 -o ConnectTimeout=5 -o BatchMode=yes \
+                 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "admin@${IP}" '
+                   command -v cloud-init >/dev/null || exit 0
+                   sudo timeout 600 cloud-init status --wait >/dev/null
+                   rc=$?
+                   if [ "$rc" -ne 0 ]; then
+                     echo "::warning::cloud-init status exited $rc"
+                     sudo cloud-init status --long || true
+                   fi
+                   exit 0'; then
+              echo "VM ready."
               exit 0
             fi
             echo "Waiting for VM ${IP} ($i/60)..."
@@ -171,15 +187,21 @@ jobs:
         env:
           ANSIBLE_CONFIG: ${{ github.workspace }}/deployment/ansible/ansible.cfg
         run: |
+          trap 'rm -f vaultpass ssh_key vault.yml' EXIT
           IP="$(terraform output -raw vm_public_ip)"
           terraform output -raw ansible_extra_vars > vars.json
-          printf '%s' '${{ secrets.ANSIBLE_VAULT_PASSWORD }}' > vaultpass
+          # The secrets, still encrypted; the playbook decrypts them with
+          # vaultpass (#234). They no longer reach the VM through user_data.
+          terraform output -raw vault_ciphertext > vault.yml
+          # The job's env carries the vault password; reading it from there
+          # keeps it out of the script's text.
+          printf '%s' "$TF_VAR_ansible_vault_password" > vaultpass
           printf '[haputele]\n%s\n' "$IP" > inventory.ini
           ansible-playbook -i inventory.ini ansible/playbook.yml \
             --private-key ssh_key \
             --vault-password-file vaultpass \
-            -e @vars.json
-          rm -f vaultpass ssh_key
+            -e @vars.json \
+            -e vault_file="$PWD/vault.yml"
 
       - name: Terraform Destroy
         if: github.ref == 'refs/heads/main' && github.event.inputs.intent == 'destroy'

@@ -1,11 +1,15 @@
 ---
 # Provisions the HapuTele VM: everything the old cloud-init runcmd + Nomad jobs
-# used to do. Terraform now only creates the VM and ships an ansible-vault file
-# (/etc/haputele/vault.yml) via cloud-init; this playbook installs Docker,
-# decrypts that vault, renders config, and brings the docker compose stack up.
+# used to do. Terraform creates the VM and outputs the secrets as an
+# ansible-vault file (vault_ciphertext); this playbook installs Docker,
+# decrypts that vault on the controller, renders config, and brings the docker
+# compose stack up. Secrets never go through the VM's user_data (#234), so a
+# new or rotated secret is a re-run of this playbook, not a new VM.
 #
-# Run by CI with: ansible-playbook -i <inventory> playbook.yml
-#   --private-key <key> --vault-password-file <pwfile> -e @vars.json
+# Run by CI from deployment/ with:
+#   terraform output -raw vault_ciphertext > vault.yml
+#   ansible-playbook -i <inventory> ansible/playbook.yml
+#     --private-key <key> --vault-password-file <pwfile> -e @vars.json
 - name: Provision HapuTele stack
   hosts: haputele
   become: true
@@ -13,8 +17,8 @@
 
   vars:
     app_dir: /opt/haputele
-    vault_remote_path: /etc/haputele/vault.yml
-    vault_staged_path: "{{ playbook_dir }}/.vault.staged.yml"
+    # Written by CI next to vars.json; override with -e vault_file=<path>.
+    vault_file: "{{ playbook_dir }}/../vault.yml"
 
   tasks:
     # Authorize operator keys on the LIVE VM. Kept out of Terraform's user_data
@@ -158,29 +162,40 @@
         - /opt/postgres/data
         - /opt/caddy/data
 
-    - name: Read the encrypted vault placed on the VM by cloud-init
-      ansible.builtin.slurp:
-        src: "{{ vault_remote_path }}"
-      register: vault_blob
+    # The secrets come from Terraform's vault_ciphertext output, decrypted
+    # here on the controller with --vault-password-file (include_vars reads
+    # controller files). Checked first so a missing file says how to make it.
+    - name: Check for the vault file from Terraform
+      ansible.builtin.stat:
+        path: "{{ vault_file }}"
+      register: vault_stat
+      delegate_to: localhost
+      become: false
 
-    - name: Deploy stack with decrypted secrets
+    - name: Require the vault file
+      ansible.builtin.assert:
+        that: vault_stat.stat.exists
+        fail_msg: >-
+          {{ vault_file }} is missing. In deployment/, run
+          `terraform output -raw vault_ciphertext > vault.yml` (#234).
+        quiet: true
+
+    - name: Load + decrypt secrets
+      ansible.builtin.include_vars:
+        file: "{{ vault_file }}"
+        name: secrets
+
+    # VMs built before #234 got the vault through user_data, at this path, for
+    # the playbook to fetch. Nothing reads it now and it would only go stale,
+    # so it goes; the secrets the VM needs are in .env. (The same ciphertext
+    # stays in those VMs' instance metadata; see deployment/vm.tf.)
+    - name: Remove the vault copy older VMs received at first boot
+      ansible.builtin.file:
+        path: /etc/haputele/vault.yml
+        state: absent
+
+    - name: Configure and start the stack
       block:
-        # Stage the vault on the controller so include_vars can transparently
-        # decrypt it with --vault-password-file (vars files are loaded from the
-        # control node, not the remote).
-        - name: Stage the vault on the controller
-          ansible.builtin.copy:
-            content: "{{ vault_blob.content | b64decode }}"
-            dest: "{{ vault_staged_path }}"
-            mode: "0600"
-          delegate_to: localhost
-          become: false
-
-        - name: Load + decrypt secrets
-          ansible.builtin.include_vars:
-            file: "{{ vault_staged_path }}"
-            name: secrets
-
         # Ory's config (#237). Each holds secrets, so it's readable only by
         # the uid its container runs as (oryd images: Kratos 10000, Hydra
         # 65532 `nonroot`).
@@ -224,9 +239,27 @@
             - oidc.jsonnet
           register: kratos_files
 
-        # The checksums become labels on the kratos and hydra containers, so
-        # `up` recreates one exactly when its config changed: it notices a
-        # change in a container's definition, not in a file it mounts.
+        # Checked before it replaces the live file, with the image cached
+        # under docker_image_caddy: stock Caddy lacks the rate-limit module
+        # (#235), and a Caddyfile it refuses would take the site down when
+        # `up` recreates Caddy. The deploy stops here instead, with the old
+        # Caddy serving. The image `up` runs is checked after the pull. (A
+        # tag CI moves can stop the deploy here until the host pulls it, so
+        # pin a sha- tag.)
+        - name: Render Caddyfile
+          ansible.builtin.template:
+            src: Caddyfile.j2
+            dest: "{{ app_dir }}/Caddyfile"
+            mode: "0644"
+            validate: >-
+              docker run --rm --network none -v %s:/etc/caddy/Caddyfile:ro {{ docker_image_caddy }}
+              caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          register: caddyfile
+
+        # The checksums become labels on the kratos, hydra and caddy
+        # containers, so `up` recreates one exactly when its config changed:
+        # it notices a change in a container's definition, not in a file it
+        # mounts.
         - name: Render .env
           ansible.builtin.template:
             src: env.j2
@@ -238,12 +271,7 @@
                   + kratos_files.results | map(attribute='checksum') | list) | join(',') | hash('sha1') }}
             hydra_config_checksum: >-
               {{ ory_config.results | selectattr('item.name', 'equalto', 'hydra') | map(attribute='checksum') | first }}
-
-        - name: Render Caddyfile
-          ansible.builtin.template:
-            src: Caddyfile.j2
-            dest: "{{ app_dir }}/Caddyfile"
-            mode: "0644"
+            caddy_config_checksum: "{{ caddyfile.checksum }}"
 
         - name: Copy the database init script
           ansible.builtin.copy:
@@ -264,9 +292,37 @@
           register: compose_pull
           changed_when: "'Pulled' in compose_pull.stderr or 'Downloaded' in compose_pull.stderr"
 
+        # The template checks a new Caddyfile with whatever image is cached
+        # under docker_image_caddy, and only when the Caddyfile changes. The
+        # image `up` will run is the one just pulled (a tag CI moves, or a
+        # new docker_image_caddy, or one without the module), so the pair
+        # is checked again here, on every deploy, before `up` recreates
+        # Caddy. If it fails, the deploy stops and the running Caddy keeps
+        # the config it loaded.
+        - name: Check the Caddyfile with the pulled Caddy image
+          ansible.builtin.command:
+            cmd: >-
+              docker run --rm --network none -v {{ app_dir }}/Caddyfile:/etc/caddy/Caddyfile:ro {{ docker_image_caddy }}
+              caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          changed_when: false
+
         - name: Start the database
           ansible.builtin.command:
             cmd: docker compose --env-file .env -f docker-compose.prod.yml up -d --wait db
+            chdir: "{{ app_dir }}"
+          changed_when: false
+
+        # db-init connects over TCP using the new superuser password.
+        # Sync it over the local socket before db-init connects (#234).
+        - name: Keep the database password in step with .env
+          ansible.builtin.command:
+            cmd: >-
+              docker compose --env-file .env -f docker-compose.prod.yml exec -T db
+              sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+            stdin: |
+              \getenv role POSTGRES_USER
+              \getenv pw POSTGRES_PASSWORD
+              ALTER ROLE :"role" PASSWORD :'pw';
             chdir: "{{ app_dir }}"
           changed_when: false
 
@@ -352,11 +408,3 @@
             chdir: "{{ app_dir }}"
           register: oidc_client
           changed_when: "': unchanged' not in oidc_client.stdout"
-
-      always:
-        - name: Remove staged vault from controller
-          ansible.builtin.file:
-            path: "{{ vault_staged_path }}"
-            state: absent
-          delegate_to: localhost
-          become: false

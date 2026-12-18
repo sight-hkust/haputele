@@ -32,9 +32,8 @@ locals {
 
   # Secrets only. Flat ENVVAR -> value map (KRATOS_OIDC_CLIENT_SECRETS alone
   # is a map by provider id); yamlencoded, ansible-vault-encrypted
-  # (see vault.tf), and shipped to the VM via cloud-init. The Ansible playbook
-  # decrypts it and merges it into /opt/haputele/.env. DATABASE_URL lives here
-  # because it embeds the postgres password.
+  # (see vault.tf). Ansible reads the vault_ciphertext output on the
+  # controller and renders the .env and Ory files without replacing the VM.
   vault_secrets = {
     POSTGRES_PASSWORD     = local.postgres_password
     DATABASE_URL          = local.database_url
@@ -73,6 +72,7 @@ locals {
     domain                = var.domain
     docker_image_backend  = var.docker_image_backend
     docker_image_frontend = var.docker_image_frontend
+    docker_image_caddy    = var.docker_image_caddy
 
     LIVEKIT_URL              = local.livekit_url
     FRONTEND_BASE_URL        = local.frontend_base_url
