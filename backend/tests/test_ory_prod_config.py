@@ -817,3 +817,26 @@ def test_postgres_password_is_synced_before_ory_initialization():
     assert (names.index("Start the database")
             < names.index("Keep the database password in step with .env")
             < names.index("Create the app, kratos and hydra roles and databases"))
+
+
+def test_deploy_workflow_passes_ory_migrate_upgrade_only_when_ticked():
+    """#268: the Deployment workflow exposes a boolean ory_migrate_upgrade
+    input (default false) and passes -e ory_migrate_upgrade=true to Ansible
+    only when ticked, so a normal apply still stops before upgrade migrations."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/deploy.yml").read_text())
+    # PyYAML parses top-level `on:` as boolean True.
+    inputs = workflow[True]["workflow_dispatch"]["inputs"]
+    opt = inputs["ory_migrate_upgrade"]
+    assert opt["type"] == "boolean"
+    assert opt["default"] is False
+    assert opt["required"] is False
+
+    steps = workflow["jobs"]["deploy"]["steps"]
+    (ansible,) = [step for step in steps if step.get("name") == "Run Ansible playbook"]
+    assert ansible["env"]["ORY_MIGRATE_UPGRADE"] == "${{ inputs.ory_migrate_upgrade }}"
+    run = ansible["run"]
+    assert 'if [ "${ORY_MIGRATE_UPGRADE}" = "true" ]; then' in run
+    assert "EXTRA_ARGS+=(-e ory_migrate_upgrade=true)" in run
+    assert '"${EXTRA_ARGS[@]}"' in run
+    # Never passed unconditionally outside the guard.
+    assert run.count("ory_migrate_upgrade=true") == 1

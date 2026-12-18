@@ -63,6 +63,7 @@ jobs:
             config:
               - 'ory/**'
               - 'deployment/**'
+              - '.github/workflows/deploy.yml'
               - 'docker-compose.yml'
               - 'docker-compose.sso.yml'
               - 'frontend/src/app/**'
