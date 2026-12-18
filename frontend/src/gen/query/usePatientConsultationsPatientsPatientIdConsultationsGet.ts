@@ -24,7 +24,7 @@ type PatientConsultationsPatientsPatientIdConsultationsGetStatus200 = HistoryCon
 
 export const patientConsultationsPatientsPatientIdConsultationsGetQueryKey = ({ path, headers }: Omit<PatientConsultationsPatientsPatientIdConsultationsGetOptions, 'headers'> & { headers?: PatientConsultationsPatientsPatientIdConsultationsGetOptions['headers'] }) => [{ url: '/patients/:patient_id/consultations', params: path }] as const
 
-type PatientConsultationsPatientsPatientIdConsultationsGetQueryKey = ReturnType<typeof patientConsultationsPatientsPatientIdConsultationsGetQueryKey>
+export type PatientConsultationsPatientsPatientIdConsultationsGetQueryKey = ReturnType<typeof patientConsultationsPatientsPatientIdConsultationsGetQueryKey>
 
 export function patientConsultationsPatientsPatientIdConsultationsGetQueryOptions({ path, headers }: PatientConsultationsPatientsPatientIdConsultationsGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = patientConsultationsPatientsPatientIdConsultationsGetQueryKey({ path, headers })

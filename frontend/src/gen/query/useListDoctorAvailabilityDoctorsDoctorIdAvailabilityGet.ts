@@ -27,7 +27,7 @@ type ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetStatus200 = Availabilit
 
 export const listDoctorAvailabilityDoctorsDoctorIdAvailabilityGetQueryKey = ({ path, query, headers }: Omit<ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetOptions, 'headers'> & { headers?: ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetOptions['headers'] }) => [{ url: '/doctors/:doctor_id/availability', params: path }, ...(query ? [query] : [])] as const
 
-type ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetQueryKey = ReturnType<typeof listDoctorAvailabilityDoctorsDoctorIdAvailabilityGetQueryKey>
+export type ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetQueryKey = ReturnType<typeof listDoctorAvailabilityDoctorsDoctorIdAvailabilityGetQueryKey>
 
 export function listDoctorAvailabilityDoctorsDoctorIdAvailabilityGetQueryOptions({ path, query, headers }: ListDoctorAvailabilityDoctorsDoctorIdAvailabilityGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listDoctorAvailabilityDoctorsDoctorIdAvailabilityGetQueryKey({ path, query, headers })

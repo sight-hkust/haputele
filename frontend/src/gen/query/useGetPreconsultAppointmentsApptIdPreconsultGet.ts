@@ -22,7 +22,7 @@ type GetPreconsultAppointmentsApptIdPreconsultGetOptions = {
 
 export const getPreconsultAppointmentsApptIdPreconsultGetQueryKey = ({ path, headers }: Omit<GetPreconsultAppointmentsApptIdPreconsultGetOptions, 'headers'> & { headers?: GetPreconsultAppointmentsApptIdPreconsultGetOptions['headers'] }) => [{ url: '/appointments/:appt_id/preconsult', params: path }] as const
 
-type GetPreconsultAppointmentsApptIdPreconsultGetQueryKey = ReturnType<typeof getPreconsultAppointmentsApptIdPreconsultGetQueryKey>
+export type GetPreconsultAppointmentsApptIdPreconsultGetQueryKey = ReturnType<typeof getPreconsultAppointmentsApptIdPreconsultGetQueryKey>
 
 export function getPreconsultAppointmentsApptIdPreconsultGetQueryOptions({ path, headers }: GetPreconsultAppointmentsApptIdPreconsultGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = getPreconsultAppointmentsApptIdPreconsultGetQueryKey({ path, headers })

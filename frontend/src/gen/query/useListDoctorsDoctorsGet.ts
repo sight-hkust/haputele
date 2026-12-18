@@ -25,7 +25,7 @@ type ListDoctorsDoctorsGetStatus200 = DoctorOut[]
 
 export const listDoctorsDoctorsGetQueryKey = ({ query, headers }: Omit<ListDoctorsDoctorsGetOptions, 'headers'> & { headers?: ListDoctorsDoctorsGetOptions['headers'] } = {}) => [{ url: '/doctors' }, ...(query ? [query] : [])] as const
 
-type ListDoctorsDoctorsGetQueryKey = ReturnType<typeof listDoctorsDoctorsGetQueryKey>
+export type ListDoctorsDoctorsGetQueryKey = ReturnType<typeof listDoctorsDoctorsGetQueryKey>
 
 export function listDoctorsDoctorsGetQueryOptions({ query, headers }: ListDoctorsDoctorsGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listDoctorsDoctorsGetQueryKey({ query, headers })

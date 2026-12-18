@@ -24,7 +24,7 @@ type ListPatientsPatientsGetOptions = {
 
 export const listPatientsPatientsGetQueryKey = ({ query, headers }: Omit<ListPatientsPatientsGetOptions, 'headers'> & { headers?: ListPatientsPatientsGetOptions['headers'] } = {}) => [{ url: '/patients' }, ...(query ? [query] : [])] as const
 
-type ListPatientsPatientsGetQueryKey = ReturnType<typeof listPatientsPatientsGetQueryKey>
+export type ListPatientsPatientsGetQueryKey = ReturnType<typeof listPatientsPatientsGetQueryKey>
 
 export function listPatientsPatientsGetQueryOptions({ query, headers }: ListPatientsPatientsGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listPatientsPatientsGetQueryKey({ query, headers })

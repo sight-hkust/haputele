@@ -22,7 +22,7 @@ type StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions = {
 
 export const streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetQueryKey = ({ path, headers }: Omit<StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions, 'headers'> & { headers?: StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions['headers'] }) => [{ url: '/appointments/:appt_id/attachments/:attachment_id', params: path }] as const
 
-type StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetQueryKey = ReturnType<typeof streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetQueryKey>
+export type StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetQueryKey = ReturnType<typeof streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetQueryKey>
 
 export function streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetQueryOptions({ path, headers }: StreamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetOptions, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = streamAttachmentAppointmentsApptIdAttachmentsAttachmentIdGetQueryKey({ path, headers })

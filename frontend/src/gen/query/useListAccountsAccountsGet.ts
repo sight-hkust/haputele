@@ -22,7 +22,7 @@ type ListAccountsAccountsGetStatus200 = AccountRow[]
 
 export const listAccountsAccountsGetQueryKey = ({ headers }: Omit<ListAccountsAccountsGetOptions, 'headers'> & { headers?: ListAccountsAccountsGetOptions['headers'] } = {}) => [{ url: '/accounts' }] as const
 
-type ListAccountsAccountsGetQueryKey = ReturnType<typeof listAccountsAccountsGetQueryKey>
+export type ListAccountsAccountsGetQueryKey = ReturnType<typeof listAccountsAccountsGetQueryKey>
 
 export function listAccountsAccountsGetQueryOptions({ headers }: ListAccountsAccountsGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = listAccountsAccountsGetQueryKey({ headers })

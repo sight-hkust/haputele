@@ -20,7 +20,7 @@ type DoctorSummaryDoctorsSummaryGetOptions = {
 
 export const doctorSummaryDoctorsSummaryGetQueryKey = ({ headers }: Omit<DoctorSummaryDoctorsSummaryGetOptions, 'headers'> & { headers?: DoctorSummaryDoctorsSummaryGetOptions['headers'] } = {}) => [{ url: '/doctors/summary' }] as const
 
-type DoctorSummaryDoctorsSummaryGetQueryKey = ReturnType<typeof doctorSummaryDoctorsSummaryGetQueryKey>
+export type DoctorSummaryDoctorsSummaryGetQueryKey = ReturnType<typeof doctorSummaryDoctorsSummaryGetQueryKey>
 
 export function doctorSummaryDoctorsSummaryGetQueryOptions({ headers }: DoctorSummaryDoctorsSummaryGetOptions = {}, config: Partial<Omit<RequestConfig, 'path' | 'query' | 'body' | 'headers' | 'cookies' | 'url' | 'throwOnError'>> = {}) {
   const queryKey = doctorSummaryDoctorsSummaryGetQueryKey({ headers })
