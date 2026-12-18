@@ -16,5 +16,6 @@ const config: StorybookConfig = {
     };
     return config;
   },
+  storySorts: [{ order: ["Start here", "Journeys", "Screens", "Clinical", "Primitives", "Shell"] }],
 };
 export default config;
