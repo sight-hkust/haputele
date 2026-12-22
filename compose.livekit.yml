@@ -1,7 +1,7 @@
 # Same-machine development. Run through scripts/local-livekit.
 services:
   livekit:
-    # LiveKit 1.14.0. The two-browser Docker Desktop call test last ran on 1.13.11.
+    # LiveKit 1.14.1. The two-browser Docker Desktop call test last ran on 1.13.11.
     image: livekit/livekit-server@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
     environment:
       LIVEKIT_CONFIG: |
