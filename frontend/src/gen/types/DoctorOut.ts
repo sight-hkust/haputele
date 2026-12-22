@@ -34,7 +34,6 @@ export type DoctorOut = {
    */
   onboardingStatus?: DoctorOutOnboardingStatusEnumKey | undefined;
   /**
-   * @description
    * Format: `date-time`
    */
   submittedAt: string;

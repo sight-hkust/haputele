@@ -13,7 +13,6 @@ export type PreconsultOut = {
   temperature?: (number | null) | undefined;
   primaryComplaint?: (string | null) | undefined;
   /**
-   * @description
    * Format: `date-time`
    */
   submittedAt: string;

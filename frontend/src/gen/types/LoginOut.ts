@@ -16,7 +16,6 @@ export type LoginOut = {
   username: string;
   role: LoginOutRoleEnumKey;
   /**
-   * @description
    * Format: `date-time`
    */
   expiresAt: string;

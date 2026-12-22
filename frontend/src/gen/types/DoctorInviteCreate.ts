@@ -11,7 +11,6 @@
  */
 export type DoctorInviteCreate = {
   /**
-   * @description
    * Format: `email`
    */
   email: string;

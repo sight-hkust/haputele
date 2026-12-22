@@ -39,7 +39,6 @@ export type DoctorDetailOut = {
    */
   onboardingStatus?: DoctorDetailOutOnboardingStatusEnumKey | undefined;
   /**
-   * @description
    * Format: `date-time`
    */
   submittedAt: string;

@@ -8,7 +8,6 @@ export type InitializeOut = {
   username: string;
   role: 'sys-admin';
   /**
-   * @description
    * Format: `date-time`
    */
   expiresAt: string;

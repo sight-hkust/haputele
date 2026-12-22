@@ -41,7 +41,6 @@ export type QueueEntryOut = {
   appointmentId?: (number | null) | undefined;
   createdBy: string;
   /**
-   * @description
    * Format: `date-time`
    */
   createdAt: string;

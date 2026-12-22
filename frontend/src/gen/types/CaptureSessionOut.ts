@@ -19,7 +19,6 @@ export type CaptureSessionOut = {
   token: string;
   purpose: CaptureSessionOutPurposeEnumKey;
   /**
-   * @description
    * Format: `date-time`
    */
   expiresAt: string;

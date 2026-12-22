@@ -5,12 +5,10 @@
 
 export type AvailabilityCreate = {
   /**
-   * @description
    * Format: `date-time`
    */
   startAt: string;
   /**
-   * @description
    * Format: `date-time`
    */
   endAt: string;

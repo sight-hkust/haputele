@@ -5,7 +5,6 @@
 
 export type BodyUploadCaptureCaptureTokenPost = {
   /**
-   * @description
    * Format: `binary`
    * @remarks Pass a `File` to send its filename. A plain `Blob` is sent with the filename `blob`.
    */

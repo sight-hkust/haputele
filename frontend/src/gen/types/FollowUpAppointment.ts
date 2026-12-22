@@ -6,7 +6,6 @@
 export type FollowUpAppointment = {
   kind: 'appointment';
   /**
-   * @description
    * Format: `date-time`
    */
   scheduledAt: string;

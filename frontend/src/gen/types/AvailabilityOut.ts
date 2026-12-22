@@ -7,19 +7,16 @@ export type AvailabilityOut = {
   id: number;
   doctorId: number;
   /**
-   * @description
    * Format: `date-time`
    */
   startAt: string;
   /**
-   * @description
    * Format: `date-time`
    */
   endAt: string;
   note?: (string | null) | undefined;
   createdBy: string;
   /**
-   * @description
    * Format: `date-time`
    */
   createdAt: string;

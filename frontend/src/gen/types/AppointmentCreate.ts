@@ -7,7 +7,6 @@ export type AppointmentCreate = {
   patientId: number;
   doctorId: number;
   /**
-   * @description
    * Format: `date-time`
    */
   scheduledAt: string;

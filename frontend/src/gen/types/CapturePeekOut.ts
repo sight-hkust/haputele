@@ -18,7 +18,6 @@ export type CapturePeekOutPurposeEnumKey = (typeof capturePeekOutPurposeEnum)[ke
 export type CapturePeekOut = {
   purpose: CapturePeekOutPurposeEnumKey;
   /**
-   * @description
    * Format: `date-time`
    */
   expiresAt: string;

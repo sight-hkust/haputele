@@ -11,7 +11,6 @@ export type HistoryConsultationItem = {
   consultationId: number;
   appointmentId: number;
   /**
-   * @description
    * Format: `date-time`
    */
   date: string;

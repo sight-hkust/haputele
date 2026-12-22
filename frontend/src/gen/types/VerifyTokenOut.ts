@@ -5,7 +5,6 @@
 
 export type VerifyTokenOut = {
   /**
-   * @description
    * Format: `date-time`
    */
   expiresAt: string;
