@@ -6,7 +6,6 @@
 export type QueueBookIn = {
   doctorId: number;
   /**
-   * @description
    * Format: `date-time`
    */
   scheduledAt: string;

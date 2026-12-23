@@ -17,7 +17,6 @@ export type ProfileOut = {
   medications?: ExistingMedicationEntry[] | undefined;
   lifestyle?: Lifestyle | undefined;
   /**
-   * @description
    * Format: `date-time`
    */
   updatedAt: string;

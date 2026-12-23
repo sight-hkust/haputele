@@ -23,12 +23,10 @@ export type DoctorInviteOut = {
   email: string;
   familyName?: (string | null) | undefined;
   /**
-   * @description
    * Format: `date-time`
    */
   createdAt: string;
   /**
-   * @description
    * Format: `date-time`
    */
   expiresAt: string;

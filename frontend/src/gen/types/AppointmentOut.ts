@@ -20,14 +20,12 @@ export type AppointmentOut = {
   patientId: number;
   doctorId: number;
   /**
-   * @description
    * Format: `date-time`
    */
   scheduledAt: string;
   status: AppointmentOutStatusEnumKey;
   cancellationReason?: (string | null) | undefined;
   /**
-   * @description
    * Format: `date-time`
    */
   createdAt: string;

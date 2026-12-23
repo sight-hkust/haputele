@@ -8,7 +8,6 @@ export type DoctorCreate = {
   familyName: string;
   contact: string;
   /**
-   * @description
    * Format: `email`
    */
   email: string;

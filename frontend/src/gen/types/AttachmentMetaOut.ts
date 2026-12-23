@@ -17,7 +17,6 @@ export type AttachmentMetaOut = {
   caption?: (string | null) | undefined;
   uploadedBy: string;
   /**
-   * @description
    * Format: `date-time`
    */
   uploadedAt: string;

@@ -16,7 +16,6 @@ export type PatientOut = {
   address?: (string | null) | undefined;
   masterConsentId?: (number | null) | undefined;
   /**
-   * @description
    * Format: `date-time`
    */
   createdAt: string;

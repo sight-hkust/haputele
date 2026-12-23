@@ -18,7 +18,6 @@ export type CaptureSessionStatusOut = {
   id: number;
   purpose: CaptureSessionStatusOutPurposeEnumKey;
   /**
-   * @description
    * Format: `date-time`
    */
   expiresAt: string;

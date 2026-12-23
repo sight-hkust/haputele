@@ -18,7 +18,6 @@ export type ConsentOut = {
   agreed: boolean;
   appointmentId?: (number | null) | undefined;
   /**
-   * @description
    * Format: `date-time`
    */
   capturedAt: string;

@@ -19,7 +19,6 @@ export type PatientCreate = {
   family: string;
   gender: string;
   /**
-   * @description
    * Format: `date`
    */
   dob: string;

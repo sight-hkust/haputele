@@ -14,7 +14,6 @@ export type InstituteIdentityIn = {
    */
   contactPhone: string;
   /**
-   * @description
    * Format: `email`
    */
   contactEmail: string;
